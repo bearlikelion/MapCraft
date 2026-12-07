@@ -196,7 +196,7 @@ impl<'a> Library<'a> {
         packed.or_else(|| self.files.read(path)).or_else(|| self.files.read(&format!("download/{path}"))).map(|d| (Cow::Owned(d), Origin::Game))
     }
 
-    /// The textures that picture the material, Hammer's `%tooltexture` first, following `include` through patch materials.
+    /// The textures that picture the material, Hammer's `%tooltexture` last, following `include` through patch materials.
     fn textures(&self, material: &str) -> Vec<String> {
         let mut name = material.to_string();
         for depth in 0..MAX_INCLUDES {
@@ -206,7 +206,7 @@ impl<'a> Library<'a> {
             };
             let text = String::from_utf8_lossy(&vmt);
             let tokens = tokens(&text);
-            let found: Vec<String> = ["%tooltexture", "$basetexture"]
+            let found: Vec<String> = ["$basetexture", "%tooltexture"]
                 .iter()
                 .filter_map(|key| value(&tokens, key))
                 .map(|t| normalize(t).trim_start_matches("materials/").trim_end_matches(".vtf").to_string())
@@ -402,6 +402,17 @@ mod tests {
         assert!(!library.blends("brick/wall") && !library.blends("missing"));
         assert_eq!(library.second_texture("nature/patched").as_deref(), Some("b"));
         assert_eq!(library.second_texture("brick/wall"), None);
+    }
+
+    #[test]
+    fn the_game_texture_pictures_a_material_before_hammers() {
+        let files = Loose(HashMap::from([
+            ("materials/nature/sand.vmt".to_string(), b"WorldVertexTransition { $basetexture nature/sand %tooltexture nature/sand_tooltexture }".to_vec()),
+            ("materials/nature/water.vmt".to_string(), b"Water { %tooltexture dev/water_tool }".to_vec()),
+        ]));
+        let library = Library::new(&[], &files);
+        assert_eq!(library.textures("nature/sand"), ["nature/sand", "nature/sand_tooltexture"]);
+        assert_eq!(library.textures("nature/water"), ["dev/water_tool"]);
     }
 
     #[test]

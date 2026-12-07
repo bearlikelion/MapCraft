@@ -35,7 +35,8 @@ Choose **File > Import > Source BSP** and pick a `.bsp` file.
 - **Point entities:** with all their keys.
 - **Displacements:** as brushes whose top face carries the grid, with each vertex's height, its move along the face and its blend alpha.
   A WorldVertexTransition material's `$basetexture2` becomes the face's blend material.
-- **Static props:** as `prop_static` point entities with `model`, `origin`, `angles` and `skin`, and `fademindist` and `fademaxdist` when the prop fades out.
+- **Static props:** as `prop_static` point entities with `model`, `origin`, `angles`, `skin` and `solid`, and `fademindist` and `fademaxdist` when the prop fades out.
+  A prop the game does not collide with (`solid` 0) gets `collision` set to `none`, so players pass through it as they do in Source.
 - **Materials:** faces keep their Source material names (lower case, without `materials/`), and patched cubemap copies go back to their base material.
   A texture's alpha shows through only when its material sets `$translucent`, `$alphatest` or an `$alpha` below 1; otherwise Source uses it as a shine mask, so it comes in opaque.
 - **Sky:** worldspawn's `skyname` is kept, and its six `skybox/<name>` faces come in as materials.
@@ -78,6 +79,7 @@ A drawn brush's clip sides, such as the player clip under a surf ramp, come in a
 ### Lighting
 
 A port keeps the map's VRAD lightmaps in its asset folder, and the Lit view and Bake Lighting use them on every face that has not moved (see [Baked lighting](../lighting.md#baked-lighting)).
+Displacements keep theirs too, blended terrain included.
 Faces you move or add are baked from the map's lights, so the rest of the map keeps the light it had in Counter-Strike: Source.
 
 ## Limits
@@ -108,8 +110,8 @@ What is left is done by hand:
 1. Save the map as a `.mcmap`.
 2. Switch to **Objects** (`Alt+2`) or **Solids** (`Alt+3`), since in Groups mode a click selects a whole import group.
 3. **Start and finish:** CS:S surf maps keep these in the server's timer, not in the map.
-   Click `zone_start` in the Entities tab, select the start platform and choose **Tools > Zone from Selection**.
-   Do the same with `zone_finish`.
+   With the server's SurfTimer zone file for the map (`surf_x.zon`), choose **File > Import > SurfTimer zones**: each course's start and finish come in as `zone_start` and `zone_finish`, bonuses with their `course_id`, and the main course's stages and checkpoints as `zone_split` in order.
+   Without one, click `zone_start` in the Entities tab, select the start platform and choose **Tools > Zone from Selection**, then do the same with `zone_finish`.
 4. Run **Tools > Check for Problems** (`Alt+P`) and fix what is left; it lists every class the SurfsUp SDK does not define.
 
 ![The class list at the top of the inspector, open on a SurfsUp zone, listing zone_start, zone_finish, kill_box, teleport_zone and the other brush classes](img/bsp-class.webp)

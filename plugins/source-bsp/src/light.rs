@@ -12,6 +12,7 @@ const WORLDLIGHTS_HDR: usize = 54;
 const FACES_HDR: usize = 58;
 const FACE_SIZE: usize = 56;
 const TEXINFO_SIZE: usize = 72;
+const DISPINFO_SIZE: usize = 176;
 const SURF_UNLIT: i32 = 0x2 | 0x4 | 0x80 | 0x400;
 
 /// Every lit face's plane, luxel mapping, outline and style 0 luxels, in the layout `mapcraft_light::vrad` documents.
@@ -38,7 +39,6 @@ pub(crate) fn lighting(bsp: &Bsp, planes: &[(DVec3, f64)]) -> Result<Vec<u8>, St
         let (w, h) = (index(w), index(h));
         let Some(luxels) = lighting.get(index(light)..).and_then(|l| l.get(..w * h * 4)) else { continue };
         let Some(&(normal, dist)) = planes.get(usize::from(u16_at(face, 0))) else { continue };
-        let (normal, dist) = if face.get(2).is_some_and(|&s| s != 0) { (-normal, -dist) } else { (normal, dist) };
         let (first, edge_count) = (index(i32_at(face, 4)), index(i32::from(i16_at(face, 8))));
         let points: Option<Vec<DVec3>> = (0..edge_count)
             .map(|k| {
@@ -47,17 +47,20 @@ pub(crate) fn lighting(bsp: &Bsp, planes: &[(DVec3, f64)]) -> Result<Vec<u8>, St
                 vertexes.get(usize::from(if edge >= 0 { a } else { b })).copied()
             })
             .collect();
-        let Some(points) = points.filter(|p| p.len() >= 3) else { continue };
+        let Some(mut points) = points.filter(|p| p.len() >= 3) else { continue };
         let mins = [f64::from(i32_at(face, 28)), f64::from(i32_at(face, 32))];
-        let rows = if i16_at(face, 12) >= 0 {
-            disp_rows(&points, normal, [w, h], &dispinfo, i16_at(face, 12))
+        let rows = if let Ok(disp) = usize::try_from(i16_at(face, 12)) {
+            // A displacement's luxels spread evenly over its base quad from the start corner, so its outline starts there and it has no rows.
+            let Some(start) = dispinfo.get(disp * DISPINFO_SIZE..).filter(|i| i.len() >= 12 && points.len() == 4).map(|i| vec_at(i, 0)) else { continue };
+            let first = (0..4).min_by(|&a, &b| points[a].distance_squared(start).total_cmp(&points[b].distance_squared(start))).unwrap_or(0);
+            points.rotate_left(first);
+            [[0.0; 4]; 2]
         } else {
-            Some([0usize, 1].map(|r| {
+            [0usize, 1].map(|r| {
                 let v = |k: usize| f32_at(info, 32 + r * 16 + k * 4);
                 [v(0), v(1), v(2), v(3) - mins[r]]
-            }))
+            })
         };
-        let Some(rows) = rows else { continue };
         let mut put = |v: f64| faces.extend_from_slice(&(v as f32).to_le_bytes());
         normal.to_array().into_iter().chain([dist]).chain(rows.into_iter().flatten()).for_each(&mut put);
         for v in [w, h, points.len()] {
@@ -72,21 +75,4 @@ pub(crate) fn lighting(bsp: &Bsp, planes: &[(DVec3, f64)]) -> Result<Vec<u8>, St
     out.extend_from_slice(&count.to_le_bytes());
     out.extend(faces);
     Ok(out)
-}
-
-/// A displacement's luxels run evenly across its base quad from the start corner, not along the texinfo's lightmap axes.
-fn disp_rows(points: &[DVec3], normal: DVec3, [w, h]: [usize; 2], info: &[u8], disp: i16) -> Option<[[f64; 4]; 2]> {
-    let start = vec_at(info.get(usize::try_from(disp).ok()? * 176..)?, 0);
-    let first = (0..points.len()).min_by(|&a, &b| points[a].distance_squared(start).total_cmp(&points[b].distance_squared(start)))?;
-    let corner = |k: usize| points[(first + k) % points.len()];
-    let (origin, across, down) = (corner(0), corner(3) - corner(0), corner(1) - corner(0));
-    let s = down.cross(normal);
-    let t = normal.cross(across);
-    let (ds, dt) = (s.dot(across), t.dot(down));
-    if ds.abs() < 1e-9 || dt.abs() < 1e-9 {
-        return None;
-    }
-    let s = s * ((w - 1) as f64 / ds);
-    let t = t * ((h - 1) as f64 / dt);
-    Some([[s.x, s.y, s.z, -s.dot(origin)], [t.x, t.y, t.z, -t.dot(origin)]])
 }

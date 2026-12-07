@@ -114,6 +114,7 @@ An SDK made with **Include Godot entities** in MapCraft's SDK Manager has its ow
 An `environment` entity becomes a `WorldEnvironment` with a procedural sky, and a `Sun` `DirectionalLight3D` shining along the entity's `angles`.
 It reads the keys `sun_color`, `sun_energy`, `shadows`, `sky_top_color`, `sky_horizon_color`, `ground_color`, `ambient_energy`, `fog_density` and `fog_color`.
 Colors are `R G B` from 0 to 255.
+A map ported from Source keeps its sun and ambient light: `_light "r g b brightness"` sets the sun's color and energy, and `_ambient` a flat ambient color in place of the sky's light, with a brightness of 255 as energy 1.
 With `default_environment` on, a map with no such entity gets one with the default values.
 MapCraft's Lit view previews this sky and sun from a `light_environment` with the same keys.
 

@@ -30,7 +30,7 @@ const MAX_POLYGON_POINTS: usize = 512;
 const BOUNDARY_MARGIN: f64 = 4096.0;
 const BOUNDARY_THICKNESS: f64 = 512.0;
 const CLIP: &str = "tools/clip";
-const TRIGGER: &str = "tools/trigger";
+pub(crate) const TRIGGER: &str = "tools/trigger";
 /// Concave collision meshes may hold at most this many triangles in all.
 const MAX_TRIANGLES: usize = 200_000;
 /// Drawn meshes without collision become brushes this thick, as planes do.
@@ -1403,7 +1403,7 @@ fn covers([a, b, c]: &[DVec3; 3], p: DVec3) -> bool {
     n != DVec3::ZERO && n.dot(p - *a).abs() <= 1.0 && inside
 }
 
-fn box_corners(lo: DVec3, hi: DVec3) -> Vec<DVec3> {
+pub(crate) fn box_corners(lo: DVec3, hi: DVec3) -> Vec<DVec3> {
     (0..8).map(|i| DVec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z })).collect()
 }
 

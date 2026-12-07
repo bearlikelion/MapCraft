@@ -677,10 +677,17 @@ impl MapCraftApp {
     pub(crate) fn save(&mut self, save_as: bool) -> bool {
         let path = match (&self.session.path, save_as) {
             (Some(p), false) => p.clone(),
-            _ => match rfd::FileDialog::new().add_filter("MapCraft map", &["mcmap"]).set_file_name("untitled.mcmap").save_file() {
-                Some(p) => p.with_extension(mapcraft_format::EXTENSION),
-                None => return false,
-            },
+            _ => {
+                let picked = if self.new_assets.picks.is_empty() {
+                    rfd::FileDialog::new().add_filter("MapCraft map", &["mcmap"]).set_file_name("untitled.mcmap").save_file()
+                } else {
+                    Some(self.new_assets.picks.remove(0))
+                };
+                match picked {
+                    Some(p) => p.with_extension(mapcraft_format::EXTENSION),
+                    None => return false,
+                }
+            }
         };
         match self.save_to(&path) {
             Ok(()) => true,

@@ -158,6 +158,10 @@ pub struct BakePart {
     pub uvs: Vec<[f32; 2]>,
     /// One per position when there is a lightmap.
     pub lightmap_uvs: Vec<[f32; 2]>,
+    /// A blended displacement's second layer, with its texture coordinates and share per position; empty for one layer.
+    pub blend: String,
+    pub blend_uvs: Vec<[f32; 2]>,
+    pub weights: Vec<f32>,
     pub indices: Vec<u32>,
 }
 
@@ -178,10 +182,13 @@ struct BakedVertex {
     lightmap: [f32; 2],
     /// The triangle's normal by its winding, so the vertex shader can sink its back.
     normal: [f32; 3],
+    blend_uv: [f32; 2],
+    blend: f32,
 }
 
 struct BakedBatch {
     material: String,
+    blend: String,
     anti_tile: AntiTile,
     lightmap: Option<usize>,
     buffer: wgpu::Buffer,
@@ -227,7 +234,7 @@ pub struct Renderer {
     lightmap_layout: wgpu::BindGroupLayout,
     lightmap_sampler: wgpu::Sampler,
     /// Baked face pipelines by fragment entry point and anti-tiling; a variant the device rejected is missing.
-    baked_pipelines: HashMap<(&'static str, AntiTile), wgpu::RenderPipeline>,
+    baked_pipelines: HashMap<(&'static str, AntiTile, u32), wgpu::RenderPipeline>,
     baked_sky_pipeline: wgpu::RenderPipeline,
     bake: Vec<BakedBatch>,
     bake_linear: bool,
@@ -466,19 +473,19 @@ impl Renderer {
         });
         let baked_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("baked"),
-            bind_group_layouts: &[Some(&globals_layout), Some(&texture_layout), Some(&lightmap_layout)],
+            bind_group_layouts: &[Some(&globals_layout), Some(&texture_layout), Some(&lightmap_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let baked_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x3];
+        let baked_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x3, 4 => Float32x2, 5 => Float32];
         let baked_buffers = [Some(vertex_layout(std::mem::size_of::<BakedVertex>(), &baked_attrs))];
         let triangles = wgpu::PrimitiveTopology::TriangleList;
         let mut baked_pipelines = HashMap::new();
-        for (fs, layout) in [("fs_baked", &baked_layout), ("fs_baked_linear", &baked_layout), ("fs_baked_unlit", &plain_layout)] {
-            for mode in [AntiTile::Off, AntiTile::Macro, AntiTile::Hex] {
-                let constants = [("ANTI_TILE", f64::from(mode as u32))];
+        for (fs, layout, most) in [("fs_baked", &baked_layout, 2), ("fs_baked_linear", &baked_layout, 2), ("fs_baked_unlit", &plain_layout, 1)] {
+            for (mode, layers) in [AntiTile::Off, AntiTile::Macro, AntiTile::Hex].into_iter().flat_map(|m| (1..=most).map(move |l| (m, l))) {
+                let constants = [("LAYERS", f64::from(layers)), ("ANTI_TILE", f64::from(mode as u32))];
                 let make = || pipeline(fs, layout, "vs_baked", fs, &baked_buffers, triangles, (true, true), none, &constants);
-                if let Some(p) = checked(format!("the {fs} shader with anti-tiling {mode:?}"), &make) {
-                    baked_pipelines.insert((fs, mode), p);
+                if let Some(p) = checked(format!("the {fs} shader with {layers} layers and anti-tiling {mode:?}"), &make) {
+                    baked_pipelines.insert((fs, mode, layers), p);
                 }
             }
         }
@@ -943,10 +950,12 @@ impl Renderer {
         }
         for part in &bake.parts {
             let lightmap = part.lightmap.filter(|l| *l < self.lightmaps.len() && part.lightmap_uvs.len() == part.positions.len());
+            let blended = lightmap.is_some() && !part.blend.is_empty() && part.blend_uvs.len() == part.positions.len();
             let vertex = |i: &u32, normal: [f32; 3]| {
                 let i = *i as usize;
                 let lm = if lightmap.is_some() { *part.lightmap_uvs.get(i)? } else { [0.0; 2] };
-                Some(BakedVertex { pos: *part.positions.get(i)?, uv: *part.uvs.get(i)?, lightmap: lm, normal })
+                let (blend_uv, blend) = if blended { (*part.blend_uvs.get(i)?, *part.weights.get(i)?) } else { ([0.0; 2], 0.0) };
+                Some(BakedVertex { pos: *part.positions.get(i)?, uv: *part.uvs.get(i)?, lightmap: lm, normal, blend_uv, blend })
             };
             let triangle = |t: &[u32]| {
                 let p =
@@ -963,7 +972,8 @@ impl Renderer {
                 contents: bytemuck::cast_slice(&verts),
                 usage: wgpu::BufferUsages::VERTEX,
             });
-            self.bake.push(BakedBatch { material: part.material.clone(), anti_tile: part.anti_tile, lightmap, buffer, count: verts.len() as u32 });
+            let blend = if blended { part.blend.clone() } else { String::new() };
+            self.bake.push(BakedBatch { material: part.material.clone(), blend, anti_tile: part.anti_tile, lightmap, buffer, count: verts.len() as u32 });
         }
     }
 
@@ -1047,8 +1057,11 @@ impl Renderer {
 
     /// The baked variant of `fs` a batch draws with, or the closest lighter one when the device rejected it.
     fn baked_pipeline(&self, fs: &'static str, batch: &BakedBatch) -> Option<&wgpu::RenderPipeline> {
-        let anti_tile = self.drawn_anti_tile(batch.anti_tile, [&batch.material, ""]);
-        [anti_tile, lighter(anti_tile), AntiTile::Off].iter().find_map(|m| self.baked_pipelines.get(&(fs, *m)))
+        let anti_tile = self.drawn_anti_tile(batch.anti_tile, [&batch.material, &batch.blend]);
+        let layers = if batch.blend.is_empty() { 1 } else { 2 };
+        [(anti_tile, layers), (lighter(anti_tile), layers), (AntiTile::Off, layers), (AntiTile::Off, 1)]
+            .iter()
+            .find_map(|(m, l)| self.baked_pipelines.get(&(fs, *m, *l)))
     }
 
     fn drawn_anti_tile(&self, anti_tile: AntiTile, materials: [&str; 2]) -> AntiTile {
@@ -1062,6 +1075,8 @@ impl Renderer {
         let size = DVec2::new(f64::from(target.size[0]), f64::from(target.size[1]));
         let lit = mode == RenderMode::Lit;
         let baked = lit && !camera.is_2d() && !self.bake.is_empty() && !self.bake_stale;
+        // A bake that blends displacements itself stands in for the live ones too.
+        let blends = self.bake.iter().any(|b| !b.blend.is_empty());
         let sky = self.sky.filter(|_| lit && !camera.is_2d());
         let mut globals = Globals::unlit(camera, size, self.weight_overlay);
         (globals.paint[1], globals.paint[2], globals.paint[3]) = (self.time, size.x as f32, size.y as f32);
@@ -1165,7 +1180,7 @@ impl Renderer {
                 if camera.is_2d() || mode == RenderMode::Wireframe {
                     return;
                 }
-                for batch in self.batches.iter().filter(|b| !(baked && b.brush)).chain(&self.posed) {
+                for batch in self.batches.iter().filter(|b| !(baked && (b.brush || (blends && !b.key.blend.is_empty())))).chain(&self.posed) {
                     let material = batch.key.material.as_str();
                     if shaded.iter().any(|(b, _)| std::ptr::eq(*b, batch)) {
                         continue;
@@ -1216,6 +1231,7 @@ impl Renderer {
                 pass.set_bind_group(1, self.materials.get(&batch.material).map_or(&self.missing, |m| &m.bind_group), &[]);
                 if let Some(l) = lightmap.filter(|_| !self.skies.contains(&batch.material)) {
                     pass.set_bind_group(2, l, &[]);
+                    pass.set_bind_group(3, self.materials.get(&batch.blend).map_or(&self.white, |m| &m.bind_group), &[]);
                 }
                 pass.set_vertex_buffer(0, batch.buffer.slice(..));
                 pass.draw(0..batch.count, 0..1);
@@ -1713,6 +1729,7 @@ mod tests {
                 uvs: vec![[0.0, 0.0], [40.0, 0.0], [40.0, 40.0], [0.0, 40.0]],
                 lightmap_uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
                 indices: vec![0, 1, 2, 0, 2, 3],
+                ..BakePart::default()
             };
             r.set_bake(Some(&Bake { parts: vec![quad], lightmaps: vec![Picture { width: 1, height: 1, rgba: vec![128; 4] }], linear: false }));
             r.render(&target, &camera, RenderMode::Lit, None, &[]);
@@ -1733,7 +1750,7 @@ mod tests {
             material: material.into(),
             lightmap: Some(0),
             positions: vec![[-1000.0, -1000.0, 0.0], [1000.0, -1000.0, 0.0], [1000.0, 1000.0, 0.0], [-1000.0, 1000.0, 0.0]],
-            uvs: vec![[0.0, 0.0]; 4],
+            uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             lightmap_uvs: vec![[0.0, 0.0]; 4],
             indices,
             ..BakePart::default()

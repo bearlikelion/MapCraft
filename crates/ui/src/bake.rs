@@ -514,7 +514,8 @@ impl MapCraftApp {
 
     /// Texel sizes of `names`, uploading them first so a bake made before the scene loads them is not mapped at 64.
     fn texture_sizes(&mut self, names: impl Iterator<Item = String>) -> std::collections::HashMap<String, mapcraft_geom::DVec2> {
-        let names: std::collections::BTreeSet<String> = names.collect();
+        let layers = self.view_map().nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces).filter_map(|f| f.blend_layer().map(String::from));
+        let names: std::collections::BTreeSet<String> = names.chain(layers).collect();
         if let Some(gpu) = &mut self.gpu {
             self.project.upload_materials(&mut gpu.renderer, names.iter().map(String::as_str));
         }
@@ -572,7 +573,7 @@ impl MapCraftApp {
     fn show_bake(&mut self, bake: Option<&Bake>) {
         let Some(gpu) = &mut self.gpu else { return };
         if let Some(b) = bake {
-            self.project.upload_materials(&mut gpu.renderer, b.parts.iter().map(|p| p.material.as_str()));
+            self.project.upload_materials(&mut gpu.renderer, b.parts.iter().flat_map(|p| [p.material.as_str(), p.blend.as_str()]));
         }
         gpu.renderer.set_bake(bake);
         gpu.renderer.set_bake_stale(bake.is_some() && self.bake.shown != Some(self.bake.brushes));
@@ -611,8 +612,8 @@ impl MapCraftApp {
 /// The Lit view's picture of a native bake: every drawn face with its lightmap, and faces without one unlit.
 fn native_parts(map: &Map, lm: &mapcraft_light::Lightmap, sizes: &std::collections::HashMap<String, mapcraft_geom::DVec2>) -> Bake {
     let size = |m: &str| sizes.get(m).copied().unwrap_or(mapcraft_geom::DVec2::splat(64.0));
-    // Each part draws from one lightmap slice with one anti-tiling, so parts are kept per material, slice and anti-tiling.
-    let mut parts: std::collections::BTreeMap<(String, Option<u32>, mapcraft_map::AntiTile), BakePart> = std::collections::BTreeMap::new();
+    // Each part draws from one lightmap slice with one anti-tiling, so parts are kept per material, blend layer, slice and anti-tiling.
+    let mut parts: std::collections::BTreeMap<(String, String, Option<u32>, mapcraft_map::AntiTile), BakePart> = std::collections::BTreeMap::new();
     for (id, node) in map.nodes() {
         let Some(b) = node.kind.brush() else { continue };
         if mapcraft_map::boolean::source_op(map, id).is_some() {
@@ -622,14 +623,16 @@ fn native_parts(map: &Map, lm: &mapcraft_light::Lightmap, sizes: &std::collectio
         let displaced: std::collections::BTreeMap<usize, Vec<mapcraft_geom::DVec3>> = b.displaced(&solid).into_iter().collect();
         for (index, (face, winding)) in b.faces.iter().zip(&solid.faces).enumerate() {
             let Some(w) = winding.as_ref().filter(|_| b.draws(face) && !face.material.is_empty()) else { continue };
-            // Blended displacements draw live, as the scene leaves them.
-            if b.has_displacement() && (!displaced.contains_key(&index) || face.blend_layer().is_some()) {
+            let entry = lm.face(id, index);
+            let grid = displaced.get(&index).zip(face.disp.as_ref());
+            let layer = face.blend_layer().filter(|_| grid.is_some()).unwrap_or_default();
+            if b.has_displacement() && grid.is_none() {
                 continue;
             }
-            let entry = lm.face(id, index);
             let slice = entry.map(|e| e.slice);
-            let part = parts.entry((face.material.clone(), slice, face.anti_tile())).or_insert_with(|| BakePart {
+            let part = parts.entry((face.material.clone(), layer.to_string(), slice, face.anti_tile())).or_insert_with(|| BakePart {
                 material: face.material.clone(),
+                blend: layer.to_string(),
                 anti_tile: face.anti_tile(),
                 lightmap: slice.map(|s| s as usize),
                 ..BakePart::default()
@@ -637,10 +640,17 @@ fn native_parts(map: &Map, lm: &mapcraft_light::Lightmap, sizes: &std::collectio
             let texture = size(&face.material);
             let first = part.positions.len() as u32;
             let points = displaced.get(&index).unwrap_or(&w.0);
-            for p in points {
+            // A displacement's texture and luxels are laid out over its vertices before they move along the face.
+            let flat = grid.and_then(|(_, d)| d.unshifted(&w.0, face.plane()?.normal));
+            for (k, p) in points.iter().enumerate() {
+                let at = flat.as_ref().and_then(|f| f.get(k)).unwrap_or(p);
                 part.positions.push(p.as_vec3().to_array());
-                part.uvs.push(face.uv(*p, texture).as_vec2().to_array());
-                part.lightmap_uvs.push(entry.map_or([0.0; 2], |e| e.uv_at(p.to_array())));
+                part.uvs.push(face.uv(*at, texture).as_vec2().to_array());
+                part.lightmap_uvs.push(entry.map_or([0.0; 2], |e| e.uv_at(at.to_array())));
+                if let (Some((_, d)), false) = (grid, layer.is_empty()) {
+                    part.blend_uvs.push(face.uv(*at, size(layer)).as_vec2().to_array());
+                    part.weights.push(d.blend_at(k) as f32);
+                }
             }
             match (displaced.contains_key(&index), &face.disp) {
                 (true, Some(d)) => part.indices.extend(d.triangles().into_iter().flatten().map(|k| first + k as u32)),

@@ -467,6 +467,8 @@ struct BakedIn {
     @location(1) uv: vec2<f32>,
     @location(2) lightmap: vec2<f32>,
     @location(3) normal: vec3<f32>,
+    @location(4) blend_uv: vec2<f32>,
+    @location(5) blend: f32,
 };
 
 // MeshOut's fields first, so the sky face shader reads a baked face too.
@@ -479,6 +481,7 @@ struct BakedOut {
     @location(4) tangent: vec4<f32>,
     @location(5) lightmap: vec2<f32>,
     @location(6) blend: f32,
+    @location(7) blend_uv: vec2<f32>,
 };
 
 @vertex
@@ -494,7 +497,8 @@ fn vs_baked(v: BakedIn) -> BakedOut {
     o.world = v.pos;
     o.tangent = vec4<f32>(1.0, 0.0, 0.0, 1.0);
     o.lightmap = v.lightmap;
-    o.blend = 0.0;
+    o.blend = v.blend;
+    o.blend_uv = v.blend_uv;
     return o;
 }
 
@@ -552,6 +556,17 @@ fn baked_surface(i: BakedOut, h: Hex) -> BakedSurface {
     return s;
 }
 
+// The first layer tinted, with a blended displacement's second layer mixed in.
+fn baked_layers(i: BakedOut) -> Layer {
+    var a = layer(tex, samp, i.uv);
+    a.color *= material.tint;
+    if LAYERS == 2u {
+        let b = layer(tex_b, samp_b, i.blend_uv).color;
+        a.color = mix(a.color, b * material_b.tint, layer_share(i.blend, luma(a.color.rgb), luma(b.rgb)));
+    }
+    return a;
+}
+
 // The depth prepass writes no color.
 @fragment
 fn fs_depth() -> @location(0) vec4<f32> {
@@ -560,8 +575,8 @@ fn fs_depth() -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_baked(i: BakedOut) -> @location(0) vec4<f32> {
-    let a = layer(tex, samp, i.uv);
-    let c = varied(a.color * material.tint, i.world);
+    let a = baked_layers(i);
+    let c = varied(a.color, i.world);
     let s = baked_surface(i, a.hex);
     let light = textureSample(lightmap_tex, lightmap_samp, i.lightmap).rgb * 2.0 * s.relief;
     if c.a < 0.5 {
@@ -574,8 +589,8 @@ fn fs_baked(i: BakedOut) -> @location(0) vec4<f32> {
 // MapCraft's baker stores linear light the way Godot applies it: the albedo times the lightmap, occluded, plus the sky's reflection.
 @fragment
 fn fs_baked_linear(i: BakedOut) -> @location(0) vec4<f32> {
-    let a = layer(tex, samp, i.uv);
-    let c = varied(a.color * material.tint, i.world);
+    let a = baked_layers(i);
+    let c = varied(a.color, i.world);
     let s = baked_surface(i, a.hex);
     if c.a < 0.5 {
         discard;

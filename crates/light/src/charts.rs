@@ -72,7 +72,7 @@ impl Bumps {
 }
 
 /// Where `p` sits on the bilinear patch over `q` (`q[0]` to `q[1]` is u, `q[0]` to `q[3]` is v), as Inigo Quilez solves it.
-fn inverse_bilinear(q: [DVec2; 4], p: DVec2) -> Option<(f64, f64)> {
+pub(crate) fn inverse_bilinear(q: [DVec2; 4], p: DVec2) -> Option<(f64, f64)> {
     let (e, f, g, h) = (q[1] - q[0], q[3] - q[0], q[0] - q[1] + q[2] - q[3], p - q[0]);
     let (k2, k1, k0) = (g.perp_dot(f), e.perp_dot(f) + h.perp_dot(g), h.perp_dot(e));
     let u_for = |v: f64| {
@@ -109,6 +109,11 @@ impl Chart {
     /// Where chart point `c` samples the light and the way the surface faces there: `c` itself, pulled onto the face when it lies off it.
     pub fn sample_at(&self, c: DVec2) -> (DVec3, DVec3) {
         self.surface_at(inside(&self.polygon, c))
+    }
+
+    /// Chart point `c` on the face's plane, pulled onto the face when it lies off it.
+    pub fn flat_at(&self, c: DVec2) -> DVec3 {
+        self.to_world(inside(&self.polygon, c))
     }
 
     /// The surface point and normal over chart point `c`: on the displacement when there is one, else on the face.

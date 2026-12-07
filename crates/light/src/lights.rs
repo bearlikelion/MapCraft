@@ -190,20 +190,25 @@ fn environment(e: &Entity, warnings: &mut Vec<String>) -> (Option<Light>, Sky) {
     let pitch = number(e, "pitch").map_or(pitch, |p| -p);
     let energy = bounded("sun_energy", 1.0, 64.0, warnings);
     let spread = (bounded("sun_spread", 0.5, 90.0, warnings) / 2.0).to_radians();
+    // Source writes its sun and sky light as "r g b brightness", 255 being full.
+    let source = |key: &str| e.get(key).map(numbers).and_then(|v| Some(srgb(&v)? * v.get(3)?.max(0.0) / 255.0));
     let sun = Light {
         kind: Kind::Sun { toward: -aim(yaw, -pitch), spread },
         pos: DVec3::ZERO,
-        color: color("sun_color", [1.0, 0.96, 0.9]) * energy,
+        color: source("_light").unwrap_or(color("sun_color", [1.0, 0.96, 0.9]) * energy),
         falloff: Falloff::Quadratic { c: 1.0, l: 0.0, q: 0.0 },
         range: f64::INFINITY,
         cutoff: None,
         size: 0.0,
     };
-    let sky = Sky {
-        top: color("sky_top_color", [0.3, 0.48, 0.75]),
-        horizon: color("sky_horizon_color", [0.72, 0.8, 0.88]),
-        ground: color("ground_color", [0.2, 0.21, 0.23]),
-        energy: bounded("ambient_energy", 1.0, 64.0, warnings),
+    let sky = match source("_ambient") {
+        Some(ambient) => Sky { top: ambient, horizon: ambient, ground: ambient, energy: 1.0 },
+        None => Sky {
+            top: color("sky_top_color", [0.3, 0.48, 0.75]),
+            horizon: color("sky_horizon_color", [0.72, 0.8, 0.88]),
+            ground: color("ground_color", [0.2, 0.21, 0.23]),
+            energy: bounded("ambient_energy", 1.0, 64.0, warnings),
+        },
     };
     (Some(sun).filter(|s| s.color.max_element() > 0.0), sky)
 }
@@ -361,6 +366,16 @@ mod tests {
         let (sun, _) = environment(&e, &mut Vec::new());
         let Kind::Sun { toward, .. } = sun.unwrap().kind else { panic!() };
         assert!((toward.z - 44f64.to_radians().sin()).abs() < 1e-9, "{toward}");
+    }
+
+    #[test]
+    fn a_source_sun_keeps_its_color_and_sky_light() {
+        let mut e = Entity::new("light_environment");
+        e.set("_light", "255 255 0 510");
+        e.set("_ambient", "255 0 0 51");
+        let (sun, sky) = environment(&e, &mut Vec::new());
+        assert_eq!(sun.unwrap().color, DVec3::new(2.0, 2.0, 0.0));
+        assert_eq!((sky.top, sky.ground, sky.energy), (DVec3::new(0.2, 0.0, 0.0), DVec3::new(0.2, 0.0, 0.0), 1.0));
     }
 
     #[test]

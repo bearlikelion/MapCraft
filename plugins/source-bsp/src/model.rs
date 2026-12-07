@@ -43,12 +43,18 @@ pub(crate) fn static_props(bsp: &Bsp) -> Result<Vec<Entity>, String> {
         .chunks_exact(stride)
         .take(props)
         .map(|r| {
+            let solid = r.get(30).copied().unwrap_or(0);
             let mut properties = vec![
                 ("model".into(), dict.get(usize::from(u16_at(r, 24))).cloned().unwrap_or_default()),
                 ("origin".into(), format(vec_at(r, 0))),
                 ("angles".into(), format(vec_at(r, 12))),
                 ("skin".into(), i32_at(r, 32).to_string()),
+                ("solid".into(), solid.to_string()),
             ];
+            // Source collides only with props marked solid; MapCraft's collide unless told not to.
+            if solid == 0 {
+                properties.push(("collision".into(), "none".into()));
+            }
             let (near, far) = (f32_at(r, 36), f32_at(r, 40));
             if far > 0.0 && far.is_finite() && near.is_finite() {
                 properties.push(("fademindist".into(), number(near.clamp(0.0, far))));

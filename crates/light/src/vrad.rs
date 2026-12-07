@@ -3,11 +3,14 @@
 //! The layout, little endian: `MCVR`, u32 version 1, u32 face count, then per face the plane
 //! (normal and distance, 4 x f32), two rows (8 x f32) taking a point to its luxel (luxel centers
 //! at whole numbers), u32 width, height and point count, the outline (3 x f32 each), and width x
-//! height ColorRGBExp32 luxels row by row.
+//! height ColorRGBExp32 luxels row by row. A displacement's rows are zero: its luxels spread evenly
+//! over its four-point outline, across from the first point to the last and down from the first to the second.
 
 use std::collections::HashMap;
 
-use mapcraft_geom::DVec3;
+use mapcraft_geom::{DVec2, DVec3};
+
+use crate::charts::inverse_bilinear;
 
 struct Face {
     normal: DVec3,
@@ -17,6 +20,13 @@ struct Face {
     h: usize,
     points: Vec<DVec3>,
     luxels: Vec<DVec3>,
+}
+
+impl Face {
+    /// A displacement comes with no rows and its base quad as the outline.
+    fn displaced(&self) -> bool {
+        self.rows == [[0.0; 4]; 2] && self.points.len() == 4
+    }
 }
 
 /// Faces bucketed by plane distance, so a chart finds the ones on its plane quickly.
@@ -71,10 +81,10 @@ impl Vrad {
             .collect()
     }
 
-    /// VRAD's light at `p` from the nearest of `faces`, when one lies within `reach` of it.
-    pub(crate) fn light(&self, faces: &[usize], p: DVec3, reach: f64) -> Option<DVec3> {
-        let (d, f) = faces.iter().filter_map(|&i| self.faces.get(i)).map(|f| (outside(f, p), f)).min_by(|a, b| a.0.total_cmp(&b.0))?;
-        (d <= reach).then(|| sample(f, p))
+    /// VRAD's light at `p` from the nearest of `faces` within `reach` of it; a displacement takes its own before a flat face buried under it.
+    pub(crate) fn light(&self, faces: &[usize], p: DVec3, reach: f64, displaced: bool) -> Option<DVec3> {
+        let near = faces.iter().filter_map(|&i| self.faces.get(i)).map(|f| (f.displaced() != displaced, outside(f, p), f)).filter(|(_, d, _)| *d <= reach);
+        near.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|(_, _, f)| sample(f, p))
     }
 }
 
@@ -118,10 +128,23 @@ fn outside(f: &Face, p: DVec3) -> f64 {
     far
 }
 
+/// Where `p` falls among the face's luxels, by its rows or, with none, across its four-point outline.
+fn luxel_at(f: &Face, p: DVec3) -> (f64, f64) {
+    let within = |v: f64, n: usize| if v.is_finite() { v.clamp(0.0, n.saturating_sub(1) as f64) } else { 0.0 };
+    if let ([a, b, c, d], true) = (f.points.as_slice(), f.displaced()) {
+        let bu = (*d - *a).normalize_or_zero();
+        let bv = f.normal.cross(bu);
+        let flat = |q: DVec3| DVec2::new((q - *a).dot(bu), (q - *a).dot(bv));
+        let (u, v) = inverse_bilinear([flat(*a), flat(*d), flat(*c), flat(*b)], flat(p)).unwrap_or_default();
+        return (within(u * f.w.saturating_sub(1) as f64, f.w), within(v * f.h.saturating_sub(1) as f64, f.h));
+    }
+    let at = |r: &[f64; 4], n: usize| within(r[0] * p.x + r[1] * p.y + r[2] * p.z + r[3], n);
+    (at(&f.rows[0], f.w), at(&f.rows[1], f.h))
+}
+
 /// The face's luxels at `p`, filtered between the four nearest.
 fn sample(f: &Face, p: DVec3) -> DVec3 {
-    let at = |r: &[f64; 4], n: usize| (r[0] * p.x + r[1] * p.y + r[2] * p.z + r[3]).clamp(0.0, n.saturating_sub(1) as f64);
-    let (x, y) = (at(&f.rows[0], f.w), at(&f.rows[1], f.h));
+    let (x, y) = luxel_at(f, p);
     let (x0, y0) = (x.floor() as usize, y.floor() as usize);
     let (x1, y1) = ((x0 + 1).min(f.w.saturating_sub(1)), (y0 + 1).min(f.h.saturating_sub(1)));
     let (fx, fy) = (x - x0 as f64, y - y0 as f64);
@@ -159,9 +182,9 @@ mod tests {
         let v = Vrad::read(&square([[255, 0, 0, 0], [255, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]])).unwrap();
         let faces = v.on_plane(DVec3::Z, DVec3::new(5.0, 5.0, 0.0));
         assert_eq!(faces.len(), 1);
-        assert!((v.light(&faces, DVec3::new(32.0, 0.0, 0.0), 1.0).unwrap().x - 1.0).abs() < 1e-9);
-        assert!((v.light(&faces, DVec3::new(0.0, 32.0, 0.0), 1.0).unwrap().x - 0.5).abs() < 1e-9);
-        assert!(v.light(&faces, DVec3::new(0.0, 200.0, 0.0), 8.0).is_none(), "a point off every face finds no light");
+        assert!((v.light(&faces, DVec3::new(32.0, 0.0, 0.0), 1.0, false).unwrap().x - 1.0).abs() < 1e-9);
+        assert!((v.light(&faces, DVec3::new(0.0, 32.0, 0.0), 1.0, false).unwrap().x - 0.5).abs() < 1e-9);
+        assert!(v.light(&faces, DVec3::new(0.0, 200.0, 0.0), 8.0, false).is_none(), "a point off every face finds no light");
         assert!(v.on_plane(DVec3::Z, DVec3::new(0.0, 0.0, 16.0)).is_empty());
         assert!(v.on_plane(-DVec3::Z, DVec3::ZERO).is_empty());
         let mut f = v.faces.into_iter().next().unwrap();
@@ -169,6 +192,32 @@ mod tests {
         f.points.reverse();
         assert_eq!(outside(&f, DVec3::new(32.0, 32.0, 0.0)), 0.0, "either winding holds its inside");
         assert!((outside(&f, DVec3::new(32.0, 80.0, 0.0)) - 16.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_displacements_luxels_spread_over_its_outline() {
+        // A trapezoid from the start corner: down to (0, 64), across to (128, 0), its far corner pulled in to (64, 64).
+        let points = vec![DVec3::ZERO, DVec3::new(0.0, 64.0, 0.0), DVec3::new(64.0, 64.0, 0.0), DVec3::new(128.0, 0.0, 0.0)];
+        let f = Face { normal: DVec3::Z, dist: 0.0, rows: [[0.0; 4]; 2], w: 3, h: 2, points, luxels: (0..6).map(|k| DVec3::splat(f64::from(k))).collect() };
+        let at = |x: f64, y: f64| sample(&f, DVec3::new(x, y, 0.0)).x;
+        assert!((at(128.0, 0.0) - 2.0).abs() < 1e-9 && (at(0.0, 64.0) - 3.0).abs() < 1e-9 && (at(64.0, 64.0) - 5.0).abs() < 1e-9);
+        assert!((at(32.0, 64.0) - 4.0).abs() < 1e-9, "halfway along the short side is the middle luxel");
+        let bad = Face { points: vec![DVec3::NAN; 4], ..f };
+        assert!(sample(&bad, DVec3::ZERO).is_finite());
+    }
+
+    #[test]
+    fn a_displacement_takes_its_own_light_over_a_buried_face() {
+        let mut bytes = square([[0, 0, 0, 0]; 4]);
+        let terrain = square([[255, 0, 0, 0]; 4]);
+        bytes.extend(&terrain[12..]);
+        bytes[8] = 2;
+        let rows = bytes.len() - terrain.len() + 12 + 16;
+        bytes[rows..rows + 32].fill(0);
+        let v = Vrad::read(&bytes).unwrap();
+        let faces = v.on_plane(DVec3::Z, DVec3::ZERO);
+        let at = DVec3::new(32.0, 32.0, 0.0);
+        assert_eq!((v.light(&faces, at, 1.0, true).unwrap().x, v.light(&faces, at, 1.0, false).unwrap().x), (1.0, 0.0));
     }
 
     #[test]

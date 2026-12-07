@@ -8,6 +8,7 @@ mod scn;
 mod trimesh;
 mod tscn;
 mod validate;
+mod zon;
 
 use glam::DVec3;
 use mapcraft::plugin::host;
@@ -336,12 +337,15 @@ impl Guest for SurfsUp {
             version: env!("CARGO_PKG_VERSION").into(),
             commands: vec![ramp_command(), bhop_command()],
             materials: false,
-            importers: vec![ImporterSpec {
-                id: "pck".into(),
-                label: "SurfsUp SDK map".into(),
-                extensions: vec!["pck".into(), "tscn".into(), "scn".into()],
-                sdk: Some("surfsup".into()),
-            }],
+            importers: vec![
+                ImporterSpec {
+                    id: "pck".into(),
+                    label: "SurfsUp SDK map".into(),
+                    extensions: vec!["pck".into(), "tscn".into(), "scn".into()],
+                    sdk: Some("surfsup".into()),
+                },
+                ImporterSpec { id: "zon".into(), label: "SurfTimer zones".into(), extensions: vec!["zon".into()], sdk: Some("surfsup".into()) },
+            ],
             exporters: Vec::new(),
             validates: true,
             models: Vec::new(),
@@ -357,7 +361,11 @@ impl Guest for SurfsUp {
         }
     }
 
-    fn import_file(_importer: String, name: String, data: Vec<u8>, _context: Context) -> Result<Output, String> {
+    fn import_file(importer: String, name: String, data: Vec<u8>, _context: Context) -> Result<Output, String> {
+        if importer == "zon" {
+            let entities = zon::import(&String::from_utf8_lossy(&data))?;
+            return Ok(Output { brushes: Vec::new(), entities, groups: Vec::new(), materials: Vec::new(), lighting: Vec::new() });
+        }
         let imported = import::import(&name, &data)?;
         imported.log.iter().for_each(|line| host::log(line));
         Ok(imported.output)

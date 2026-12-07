@@ -216,9 +216,9 @@ impl Scene<'_> {
         let mut out = Luxels { sh: Vec::with_capacity(n), exitant: Vec::with_capacity(n), buried: Vec::with_capacity(n), dirt, prelit: true };
         for j in 0..c.h {
             for i in 0..c.w {
-                let (p, _) = c.sample_at(DVec2::new(f64::from(i) + 0.5, f64::from(j) + 0.5));
-                let flat = p - c.normal * (p - c.origin).dot(c.normal);
-                let (light, mask) = vrad.light(&faces, flat, c.scale).map_or((DVec3::ZERO, full), |l| (l, 0));
+                // VRAD spreads a displacement's luxels over the flat face under it, as the chart does.
+                let flat = c.flat_at(DVec2::new(f64::from(i) + 0.5, f64::from(j) + 0.5));
+                let (light, mask) = vrad.light(&faces, flat, c.scale, c.bumps.is_some()).map_or((DVec3::ZERO, full), |l| (l, 0));
                 out.sh.push([light, DVec3::ZERO, DVec3::ZERO, DVec3::ZERO]);
                 out.exitant.push(light * reflect);
                 out.buried.push(mask);

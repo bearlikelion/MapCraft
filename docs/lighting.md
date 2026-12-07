@@ -69,6 +69,7 @@ A `light_environment` without `_light` is read the way the MapCraft Godot addon 
 - Lit draws Godot's procedural sky behind the map from `sky_top_color`, `sky_horizon_color` and `ground_color`, with a glow around the sun.
 - The sun shines along `angles`: pitch is its height above the horizon in degrees and yaw the way its light travels, with `sun_color` and `sun_energy`.
   A Source `pitch` key, where negative points down, takes the place of the pitch in `angles`, in baked light and in Godot.
+  A Source `_light "r g b brightness"` takes the place of `sun_color` and `sun_energy`, and `_ambient` the place of the sky's light, in baked light and in Godot, so a ported map's props and players are lit by the sun the map was compiled with.
 - Surfaces take light from the sky scaled by `ambient_energy`.
 - The picture goes through Godot's filmic tonemapper.
 

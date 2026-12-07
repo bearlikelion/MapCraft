@@ -100,6 +100,7 @@ A plugin with no importers returns an empty list and an error from `import-file`
 An import's `lighting` carries light the file was compiled with; empty is none.
 Today it holds VRAD's lightmaps, which a port keeps in its asset folder as `vrad.lighting` and the baker uses on the faces they still fit.
 The layout, little endian: `MCVR`, u32 version 1, u32 face count, then per face the plane (normal and distance, 4 f32), two rows `(a, b, c, d)` (8 f32) taking a map point to its luxel with luxel centers at whole numbers, u32 width, height and outline point count, the outline (3 f32 each), and width x height ColorRGBExp32 luxels row by row.
+A displacement's rows are zero and its outline has four points: its luxels spread evenly over the outline, across from the first point to the last and down from the first to the second.
 
 ## Exporters
 

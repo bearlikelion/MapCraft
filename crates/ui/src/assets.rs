@@ -93,7 +93,11 @@ impl MapCraftApp {
         self.assets_checked = true;
         let skipped: BTreeSet<String> = list(&self.session.view, SKIPPED).into_iter().collect();
         let map = self.view_map();
-        let faces = map.nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces);
+        // A trigger's faces draw see-through with or without a picture, so theirs is never missed.
+        let trigger = |n: &mapcraft_map::Node| {
+            n.parent.and_then(|p| map.get(p)?.kind.entity()).is_some_and(|e| mapcraft_engine::is_trigger(&self.session.triggers, &e.classname))
+        };
+        let faces = map.nodes().filter(|(_, n)| !trigger(n)).filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces);
         let names: BTreeSet<&str> = faces.flat_map(|f| [Some(f.material.as_str()), f.blend_layer()]).flatten().collect();
         let materials: Vec<String> =
             names.into_iter().filter(|n| !n.is_empty() && self.project.find_material(n).is_none() && !skipped.contains(*n)).map(str::to_string).collect();

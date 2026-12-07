@@ -7,7 +7,9 @@ use std::time::Instant;
 use glam::{DMat3, DVec3};
 use valve::Files;
 
-use crate::bsp::{HEADER, NODRAW, Texinfo, material_name};
+use crate::bsp::{
+    Bsp, DISP_VERTS, DISPINFO, EDGES, FACES, GAME_LUMP, HEADER, NODRAW, PLANES, STATIC_PROPS, SURFEDGES, TEXINFO, Texinfo, VERTEXES, material_name,
+};
 use crate::import::{Import, import};
 use crate::key_values::{key, parse_entities, rotation, vector};
 use crate::mapcraft::plugin::types::{Brush, Entity, Face, Group, Vec3};
@@ -361,4 +363,73 @@ fn a_port_brings_vrads_lightmaps() {
         at += 4 * w * h;
     }
     assert!(starts.len() * 2 > faces as usize, "faces read their own luxels: {} distinct of {faces}", starts.len());
+}
+
+/// A version 20 BSP holding only the given lumps.
+fn bsp_of(lumps: &[(usize, Vec<u8>)]) -> Vec<u8> {
+    let mut file = vec![0u8; HEADER];
+    file[..8].copy_from_slice(b"VBSP\x14\0\0\0");
+    for (id, data) in lumps {
+        let at = 8 + id * 16;
+        let offset = file.len() as i32;
+        file[at..at + 4].copy_from_slice(&offset.to_le_bytes());
+        file[at + 4..at + 8].copy_from_slice(&(data.len() as i32).to_le_bytes());
+        file.extend_from_slice(data);
+    }
+    file
+}
+
+#[test]
+fn a_face_on_the_back_of_its_node_keeps_its_planes_normal() {
+    let floats = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+    let mut face = vec![0u8; 56];
+    // Side 1: the face lies behind its node, and its plane still points out of it.
+    face[2] = 1;
+    face[8] = 4;
+    face[36] = 4;
+    face[40] = 4;
+    let mut info = vec![0u8; 176];
+    info[20] = 2;
+    let file = bsp_of(&[
+        (PLANES, floats(&[0.0, 0.0, 1.0, 0.0, 0.0])),
+        (VERTEXES, floats(&[0.0, 0.0, 0.0, 0.0, 64.0, 0.0, 64.0, 64.0, 0.0, 64.0, 0.0, 0.0])),
+        (EDGES, [0u16, 1, 1, 2, 2, 3, 3, 0].iter().flat_map(|v| v.to_le_bytes()).collect()),
+        (SURFEDGES, [0i32, 1, 2, 3].iter().flat_map(|v| v.to_le_bytes()).collect()),
+        (TEXINFO, vec![0; 72]),
+        (FACES, face),
+        (8, vec![128; 100]),
+        (DISPINFO, info),
+        (DISP_VERTS, vec![0; 25 * 20]),
+    ]);
+    let bsp = Bsp::open(&file).unwrap();
+    let planes = [(DVec3::Z, 0.0)];
+    let disps = crate::disp::displacements(&bsp, &planes, &[]).unwrap();
+    let (brush, _) = &disps.brushes[0];
+    assert!(planes_of(brush)[0].0.distance(DVec3::Z) < 1e-9, "the displaced face looks along its plane");
+    assert_closed(brush);
+    let lighting = crate::light::lighting(&bsp, &planes).unwrap();
+    assert_eq!(lighting[8..12], 1u32.to_le_bytes());
+    assert_eq!(lighting[12..24], floats(&[0.0, 0.0, 1.0])[..]);
+}
+
+#[test]
+fn only_solid_static_props_collide() {
+    let mut body = 1i32.to_le_bytes().to_vec();
+    body.extend(b"models/a.mdl");
+    body.resize(4 + 128, 0);
+    body.extend([0i32, 2].iter().flat_map(|v| v.to_le_bytes()));
+    for solid in [0u8, 6] {
+        let mut prop = [0u8; 56];
+        prop[30] = solid;
+        body.extend(prop);
+    }
+    let mut lump = 1i32.to_le_bytes().to_vec();
+    lump.extend(STATIC_PROPS.to_le_bytes());
+    lump.extend([0u16, 4].iter().flat_map(|v| v.to_le_bytes()));
+    lump.extend([(HEADER + 20) as i32, body.len() as i32].iter().flat_map(|v| v.to_le_bytes()));
+    lump.extend(body);
+    let file = bsp_of(&[(GAME_LUMP, lump)]);
+    let props = crate::model::static_props(&Bsp::open(&file).unwrap()).unwrap();
+    let keys: Vec<_> = props.iter().map(|p| (key(&p.properties, "solid"), key(&p.properties, "collision"))).collect();
+    assert_eq!(keys, [(Some("0"), Some("none")), (Some("6"), None)]);
 }

@@ -77,7 +77,6 @@ impl Lumps<'_> {
     fn brush(&self, face: &[u8], disp: usize) -> Option<(Brush, Bounds, bool)> {
         let corners = self.corners(face)?;
         let &(normal, _) = self.planes.get(usize::from(u16_at(face, 0)))?;
-        let normal = if face.get(2).is_some_and(|&s| s != 0) { -normal } else { normal };
         let info = self.infos.get(disp.checked_mul(DISPINFO_SIZE)?..)?.get(..DISPINFO_SIZE)?;
         let power = u32::try_from(i32_at(info, 20)).ok().filter(|p| (2..=4).contains(p))?;
         let n = (1usize << power) + 1;

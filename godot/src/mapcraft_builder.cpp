@@ -1370,7 +1370,7 @@ void Builder::add_displacement(const Dictionary &p_face, const Array &p_grid, Su
 	double u_offset = u.get("offset", 0.0), v_offset = v.get("offset", 0.0);
 	u_scale = u_scale == 0.0 ? 1.0 : u_scale;
 	v_scale = v_scale == 0.0 ? 1.0 : v_scale;
-	// Vertices moved along the face keep the texture of where they started, as in Source.
+	// Vertices moved along the face keep the texture and luxels of where they started, as in Source.
 	const Array flat = p_face.get("disp_uv_vertices", Array());
 	for (int k : order) {
 		const int i = k % n, j = k / n;
@@ -1385,7 +1385,7 @@ void Builder::add_displacement(const Dictionary &p_face, const Array &p_grid, Su
 		}
 		if (baked != nullptr) {
 			const float *r = baked->uv;
-			st->set_uv2(Vector2(r[0] * m.x + r[1] * m.y + r[2] * m.z + r[3], r[4] * m.x + r[5] * m.y + r[6] * m.z + r[7]));
+			st->set_uv2(Vector2(r[0] * t.x + r[1] * t.y + r[2] * t.z + r[3], r[4] * t.x + r[5] * t.y + r[6] * t.z + r[7]));
 		}
 		st->add_vertex(points[k]);
 	}
@@ -2081,6 +2081,14 @@ void Builder::add_environment(const Dictionary &p_properties) {
 		}
 		return Color(rgb.x / 255.0, rgb.y / 255.0, rgb.z / 255.0);
 	};
+	// Source writes its sun and sky light as "r g b brightness", 255 being full.
+	const auto source_light = [&](const String &key, Color &r_color, double &r_energy) {
+		const PackedFloat64Array v = String(p_properties.get(key, "")).split_floats(" ", false);
+		if (v.size() < 4 || !Math::is_finite(v[0] + v[1] + v[2] + v[3])) { return false; }
+		r_color = Color(CLAMP(v[0], 0.0, 255.0) / 255.0, CLAMP(v[1], 0.0, 255.0) / 255.0, CLAMP(v[2], 0.0, 255.0) / 255.0);
+		r_energy = CLAMP(v[3], 0.0, 255.0 * 64.0) / 255.0;
+		return true;
+	};
 	Color horizon = environment_color("sky_horizon_color", Color(0.72, 0.8, 0.88));
 	Ref<ProceduralSkyMaterial> sky_material;
 	sky_material.instantiate();
@@ -2106,6 +2114,13 @@ void Builder::add_environment(const Dictionary &p_properties) {
 	environment->set_sky(sky);
 	environment->set_ambient_source(Environment::AMBIENT_SOURCE_SKY);
 	environment->set_ambient_light_energy(bounded("ambient_energy", 1.0, 0.0, 64.0));
+	Color source_color;
+	double source_energy = 0.0;
+	if (source_light("_ambient", source_color, source_energy)) {
+		environment->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);
+		environment->set_ambient_light_color(source_color);
+		environment->set_ambient_light_energy(source_energy);
+	}
 	environment->set_reflection_source(Environment::REFLECTION_SOURCE_SKY);
 
 	String tone = String(p_properties.get("tonemap_mode", "2")).strip_edges().to_lower();
@@ -2176,8 +2191,11 @@ void Builder::add_environment(const Dictionary &p_properties) {
 	if (String(p_properties.get("pitch", "")).strip_edges().is_valid_float()) { angles.x = -number_key(p_properties, "pitch", 0.0); }
 	// The sun shines down its -Z, which points along the entity's facing like a marker's.
 	sun->set_transform(Transform3D(godot_basis(map_angles(angles)) * Basis(Vector3(0, 1, 0), -Math_PI / 2.0), Vector3()));
-	sun->set_color(environment_color("sun_color", Color(1.0, 0.96, 0.9)));
-	sun->set_param(Light3D::PARAM_ENERGY, bounded("sun_energy", 1.0, 0.0, 64.0));
+	Color sun_color = environment_color("sun_color", Color(1.0, 0.96, 0.9));
+	double sun_energy = bounded("sun_energy", 1.0, 0.0, 64.0);
+	source_light("_light", sun_color, sun_energy);
+	sun->set_color(sun_color);
+	sun->set_param(Light3D::PARAM_ENERGY, sun_energy);
 	sun->set_shadow(number_key(p_properties, "shadows", 1.0) != 0.0);
 	sun->set_param(Light3D::PARAM_SHADOW_MAX_DISTANCE, 1000.0);
 	// Baked lighting already holds the sun, so it lights only what moves, such as players.
