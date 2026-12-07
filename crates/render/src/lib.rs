@@ -908,6 +908,7 @@ impl Renderer {
             .map(|(key, v, brush)| Batch { key, buffer: buffer("batch", bytemuck::cast_slice(v)), count: v.len() as u32, brush })
             .collect();
         let lines = |v: &[LineVertex]| (!v.is_empty()).then(|| (buffer("lines", bytemuck::cast_slice(v)), v.len() as u32));
+        eprintln!("PERFTMP edges {} selected {} batches {}", scene.edges.len(), scene.selected_edges.len(), scene.batches.len());
         self.edges = lines(&scene.edges);
         self.selected_edges = lines(&scene.selected_edges);
         self.translucent =

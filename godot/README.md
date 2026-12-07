@@ -50,10 +50,15 @@ For maps in user folders or downloads, with no import step:
 - Large opaque brushes outside entities, closed on every side and at least 2 meters across their middle dimension, become one `Occluders` node (`OccluderInstance3D`), as SurfsUp's SourceGD importer does.
   Turn on `rendering/occlusion_culling/use_occlusion_culling` in the project for Godot to hide what they cover.
 - With trimesh collision, every world brush, grouped or not, collides as one triangle mesh in `WorldCollision`, so seams between ramp pieces in different groups cannot catch players.
+- The world's `collision` key overrides the import's choice for its map: `convex` for a shape per brush, `trimesh` for one triangle mesh.
+- A face whose `attrs` set `collision` to `none` lets players through: a brush made only of such faces gets no shape, and a displacement on one is left out of the collision.
+- Displaced world faces collide as one two-sided triangle mesh, so the edges between them cannot catch a player crossing from one to the next.
+- Of two convex world brushes that fill the same space, such as a ramp and the player clip around it, only the first collides.
 - Faces with `tools/` materials (`tools/nodraw`, `tools/skip`, `tools/trigger`) collide but are not drawn.
 - A brush with `tools/clip` on any face collides but draws none of its faces.
 - Point entities become `Marker3D` nodes at their origin, facing the way the entity faces.
 - Brush entities become `Area3D` nodes centered on their brushes, with a collision shape per brush.
+- A `static` brush entity with `collision` set to `none` becomes a plain `Node3D` with no shapes, and any brush entity with `visible` set to `0` is not drawn.
 - An [entity map](#entity-maps) can make an entity a different node, a scene, a model or part of the world instead.
 - A model with `fademaxdist` fades out between `fademindist` and `fademaxdist` from the camera, as Source props do.
 - Entity keys become metadata on the node, typed as numbers, vectors, booleans or text (see [Details](#details)).
@@ -115,6 +120,9 @@ An `environment` entity becomes a `WorldEnvironment` with a procedural sky, and 
 It reads the keys `sun_color`, `sun_energy`, `shadows`, `sky_top_color`, `sky_horizon_color`, `ground_color`, `ambient_energy`, `fog_density` and `fog_color`.
 Colors are `R G B` from 0 to 255.
 A map ported from Source keeps its sun and ambient light: `_light "r g b brightness"` sets the sun's color and energy, and `_ambient` a flat ambient color in place of the sky's light, with a brightness of 255 as energy 1.
+An `ambient_color` key sets that flat ambient color outright, at `ambient_energy`, and `sun_color` and `sun_energy` win over `_light`.
+`shadow_distance` is how far the sun's shadows reach, in meters (1000 by default).
+`auto_exposure` set to `1` gives the scene auto exposure through a `CameraAttributesPractical`: `auto_exposure_luminance` is its scale (0.055 by default), `auto_exposure_speed` how fast it follows, and `auto_exposure_max` how many times it may brighten a dark view; it never darkens one.
 With `default_environment` on, a map with no such entity gets one with the default values.
 MapCraft's Lit view previews this sky and sun from a `light_environment` with the same keys.
 
@@ -129,6 +137,8 @@ The SurfsUp entity map gives SurfsUp v2 and v3 what their custom maps expect:
 - Teleport destinations are named by their targetname.
 - `bhop_zone` becomes the same checkpoint area SurfsUp's own bhop zones use.
 - `func_illusionary`, such as a Surf Ramp's trim, is drawn without collision.
+- Source's solid brush entities, such as `func_wall`, `func_brush`, doors, buttons and breakables, become static bodies, and `func_water_analog` is drawn without collision.
+- `func_ladder` becomes a static body tagged with `source_ladder`, which SurfsUp climbs.
 - `starting_platform` and `finish_line` instance the game's `Levels/Utilities/starting_platform.tscn` and `landing_platform.tscn`.
 
 The SurfsUp SDK's Run menu copies the map to SurfsUp's `Maps/<map>.mcmap` and starts the game with `+map <map>`.
@@ -167,4 +177,9 @@ Godot 4.7.2 crashes on exit when `--import` finds a GDExtension it has not seen 
 - A face whose `attrs` set `anti_tile` to `macro` or `hex` draws through `shaders/mapcraft_single_<filter>.gdshader`, which multiplies albedo by low-frequency noise in map space, the same noise MapCraft's views draw.
   With `hex`, its `hex_tiling` also samples every map as randomly shifted and turned hex tiles; a Nearest filter of any kind on either material keeps `macro`.
 - A blended displacement stores its `blend` weights in vertex color alpha (missing values read as 0) and draws through `shaders/mapcraft_blend_<filter>.gdshader`, whose `uv_ratio_b` keeps the second material's texel density.
+  When the world's `texture_blend` key is `linear`, the two materials mix by that weight alone and share the first one's UVs, as Source's WorldVertexTransition does.
+- When the world's `lightmap_mode` key is `unshaded`, a map with baked lighting gets no `LightmapGI`: each lightmapped face is drawn unlit, as its texture times its lightmap times the world's `lightmap_gain` (1 by default).
+- A model whose `.glb` lists `mapcraft_hulls` in its root `extras`, each a flat list of corners in meters, collides with those convex pieces in place of its meshes when its `collision` is `convex`; an empty list collides with nothing.
+- A model material whose `extras` set `mapcraft_specular` gets that as its specular, so the models MapCraft converts from a game's own formats have no shine.
+- A model entity whose `vertex_light` key names an entry of the baked lighting's vertex light is drawn unlit by it: each surface with a second UV set takes the color its U coordinate counts to, times the world's `lightmap_gain`, and surfaces without one keep the scene's light.
 - `<filter>` follows the face's own material: `nearest` for Nearest, `nearest_mipmap` for both Nearest Mipmap filters, and `linear` for the rest.

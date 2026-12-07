@@ -1,4 +1,4 @@
-package mapcraft:plugin@0.5.0;
+package mapcraft:plugin@0.6.0;
 
 /// Plain data shared by the host and plugins. Lengths are map units (1 unit = 1 inch), Z is up.
 interface types {
@@ -253,7 +253,7 @@ interface types {
         material: option<string>,
         /// Index into `model.textures` of baked light that multiplies the material's sRGB color: 128 shows it as is, 255 twice as bright.
         lightmap: option<u32>,
-        /// Coordinates into the lightmap per position, 0 to 1 with V down; empty without a lightmap.
+        /// Coordinates into the lightmap per position, 0 to 1 with V down. Without a lightmap they are empty, or a second UV set the model's `.glb` keeps, such as each vertex's place in an entity's vertex light as U.
         lightmap-uvs: list<tuple<f32, f32>>,
     }
 
@@ -261,6 +261,8 @@ interface types {
     record model {
         parts: list<model-part>,
         textures: list<image>,
+        /// The convex pieces a player collides with in place of the triangles, each a list of corners, as a Source `.phy` keeps them; an empty list collides with nothing, and none collides with the triangles.
+        hulls: option<list<list<vec3>>>,
     }
 
     /// An RGBA8 picture, rows top to bottom.

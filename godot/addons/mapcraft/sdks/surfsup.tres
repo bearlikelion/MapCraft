@@ -13,10 +13,95 @@ classes = {
 "node": "scene",
 "scene": "res://Levels/Utilities/landing_platform.tscn"
 },
+"func_breakable": {
+"node": "static"
+},
+"func_breakable_surf": {
+"node": "static"
+},
+"func_brush": {
+"node": "static"
+},
+"func_button": {
+"node": "static"
+},
+"func_conveyor": {
+"node": "static"
+},
 "func_detail": {
 "node": "world"
 },
+"func_door": {
+"node": "static"
+},
+"func_door_rotating": {
+"node": "static"
+},
+"func_guntarget": {
+"node": "static"
+},
 "func_illusionary": {
+"node": "node",
+"visible": true
+},
+"func_ladder": {
+"meta": {
+"source_ladder": true
+},
+"node": "static"
+},
+"func_lod": {
+"node": "static"
+},
+"func_movelinear": {
+"node": "static"
+},
+"func_physbox": {
+"node": "static"
+},
+"func_physbox_multiplayer": {
+"node": "static"
+},
+"func_plat": {
+"node": "static"
+},
+"func_platrot": {
+"node": "static"
+},
+"func_reflective_glass": {
+"node": "static"
+},
+"func_rot_button": {
+"node": "static"
+},
+"func_rotating": {
+"node": "static"
+},
+"func_tanktrain": {
+"node": "static"
+},
+"func_trackautochange": {
+"node": "static"
+},
+"func_trackchange": {
+"node": "static"
+},
+"func_tracktrain": {
+"node": "static"
+},
+"func_train": {
+"node": "static"
+},
+"func_wall": {
+"node": "static"
+},
+"func_wall_toggle": {
+"node": "static"
+},
+"func_water": {
+"node": "static"
+},
+"func_water_analog": {
 "node": "node",
 "visible": true
 },
@@ -36,6 +121,12 @@ classes = {
 },
 "light_environment": {
 "node": "environment"
+},
+"momentary_door": {
+"node": "static"
+},
+"momentary_rot_button": {
+"node": "static"
 },
 "prop_static": {
 "node": "model"

@@ -6,13 +6,17 @@ use valve::u16_at;
 use crate::bsp::{Bsp, DISP_VERTS, DISPINFO, EDGES, FACES, NODRAW, SURFEDGES, Texinfo, VERTEXES};
 use crate::byte_reader::{f32_at, i16_at, i32_at, index, vec_at};
 use crate::mapcraft::plugin::types::{Brush, Displacement, Face};
-use crate::world::{Bounds, plane_points, tex_axis, v3};
+use crate::world::{Bounds, MASK_PLAYERSOLID, plane_points, tex_axis, v3};
 
 /// How far the brush under a displaced face reaches behind it.
 const THICKNESS: f64 = 8.0;
 const FACE_SIZE: usize = 56;
 const DISPINFO_SIZE: usize = 176;
 const DISP_VERT_SIZE: usize = 20;
+/// Set in a displacement's minimum tessellation when the rest of it holds flags.
+const FLAGS_MAGIC: i32 = i32::MIN;
+/// The flag Hammer's "No Hull Collision" sets: players pass through the surface.
+const NO_HULL: i32 = 0x4;
 
 #[derive(Default)]
 pub(crate) struct Disps {
@@ -107,9 +111,13 @@ impl Lumps<'_> {
         let texinfo = usize::try_from(i16_at(face, 10)).ok().and_then(|t| self.texinfos.get(t));
         let at = |axis| tex_axis(DMat3::IDENTITY, DVec3::ZERO, axis);
         let start = v3(start_at);
+        let (tessellation, contents) = (i32_at(info, 24), i32_at(info, 32));
+        let flags = if tessellation & FLAGS_MAGIC != 0 { tessellation & !FLAGS_MAGIC } else { 0 };
+        let solid = contents & MASK_PLAYERSOLID != 0 && flags & NO_HULL == 0;
         let top = Face {
             material: texinfo.map_or(NODRAW, |t| t.material.as_str()).to_string(),
             uv: texinfo.and_then(|t| at(t.s).zip(at(t.t))),
+            attrs: if solid { Vec::new() } else { vec![("collision".into(), "none".into())] },
             disp: Some(Displacement {
                 power,
                 corners: (start, start, start, start),

@@ -5,6 +5,8 @@
 //! at whole numbers), u32 width, height and point count, the outline (3 x f32 each), and width x
 //! height ColorRGBExp32 luxels row by row. A displacement's rows are zero: its luxels spread evenly
 //! over its four-point outline, across from the first point to the last and down from the first to the second.
+//! A blob may go on with light baked per model vertex: a u32 count, then per entry a u32 vertex count
+//! and that many ColorRGBExp32 colors. An entity's `vertex_light` key names its entry.
 
 use std::collections::HashMap;
 
@@ -33,6 +35,8 @@ impl Face {
 pub struct Vrad {
     /// A hash of the bytes it was read from, so a bake's fingerprint changes with them.
     pub print: u64,
+    /// Light per vertex of a model, one entry per entity that names it.
+    pub vertex_light: Vec<Vec<DVec3>>,
     faces: Vec<Face>,
     by_dist: HashMap<i64, Vec<usize>>,
 }
@@ -61,12 +65,17 @@ impl Vrad {
             let row = |k: usize| [f[k], f[k + 1], f[k + 2], f[k + 3]];
             faces.push(Face { normal: DVec3::new(f[0], f[1], f[2]), dist: f[3], rows: [row(4), row(8)], w, h, points, luxels });
         }
+        let mut vertex_light = Vec::new();
+        for _ in 0..r.u32().unwrap_or(0) {
+            let n = r.u32()? as usize;
+            vertex_light.push(r.take(n.checked_mul(4)?)?.as_chunks::<4>().0.iter().map(|&[r, g, b, e]| luxel(r, g, b, e)).collect());
+        }
         let mut by_dist: HashMap<i64, Vec<usize>> = HashMap::new();
         for (i, f) in faces.iter().enumerate() {
             by_dist.entry((f.dist / BUCKET).round() as i64).or_default().push(i);
         }
         let print = bytes.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3));
-        Some(Self { print, faces, by_dist })
+        Some(Self { print, vertex_light, faces, by_dist })
     }
 
     /// The faces lying on the plane through `origin` facing `normal`.
@@ -218,6 +227,16 @@ mod tests {
         let faces = v.on_plane(DVec3::Z, DVec3::ZERO);
         let at = DVec3::new(32.0, 32.0, 0.0);
         assert_eq!((v.light(&faces, at, 1.0, true).unwrap().x, v.light(&faces, at, 1.0, false).unwrap().x), (1.0, 0.0));
+    }
+
+    #[test]
+    fn vertex_light_follows_the_faces() {
+        let mut blob = square([[0, 0, 0, 0]; 4]);
+        assert!(Vrad::read(&blob).unwrap().vertex_light.is_empty());
+        blob.extend([1u32, 2].iter().flat_map(|v| v.to_le_bytes()));
+        blob.extend([255, 0, 0, 0, 0, 255, 0, 1]);
+        assert_eq!(Vrad::read(&blob).unwrap().vertex_light, [vec![DVec3::X, DVec3::Y * 2.0]]);
+        assert!(Vrad::read(&blob[..blob.len() - 1]).is_none(), "a cut entry is damage");
     }
 
     #[test]

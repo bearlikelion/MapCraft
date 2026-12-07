@@ -67,6 +67,7 @@ The one you pick plays when the map loads in Godot, and **Animation loop** sets 
 Select the entity to watch its animation play in the 3D view; it starts from the beginning each time you select it, and keeps playing while you move or edit it.
 
 In Godot a model entity collides by default: its **Collision** key is `convex` (one hull around each mesh, cheap and right for crates and rocks), `trimesh` (the exact triangles, for complex static props) or `none`.
+A model a ported map brings with its own collision pieces, such as a Source prop's `.phy`, collides with those in place of its meshes when **Collision** is `convex`.
 The collision bodies use the collision layer and mask the SDK's entity map gives the class.
 
 ### Editable Children

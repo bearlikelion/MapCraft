@@ -922,6 +922,9 @@ impl MapCraftApp {
                 let camera = mapcraft_render::Camera { zoom: pane.camera.zoom * f64::from(ppp), ..pane.camera };
                 let started = std::time::Instant::now();
                 gpu.renderer.render(t, &camera, mode, grid, &overlay);
+                if self.wait_gpu {
+                    let _ = gpu.state.device.poll(eframe::egui_wgpu::wgpu::PollType::wait_indefinitely());
+                }
                 if self.render_ms.len() <= index {
                     self.render_ms.resize(index + 1, 0.0);
                 }

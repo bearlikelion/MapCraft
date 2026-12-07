@@ -131,10 +131,11 @@ impl Guest for SourceBsp {
                 indices: p.mesh.indices,
                 material: Some(p.material),
                 lightmap: None,
-                lightmap_uvs: Vec::new(),
+                lightmap_uvs: p.mesh.light.iter().map(|i| (*i as f32, 0.0)).collect(),
             })
             .collect();
-        Ok(Model { parts, textures })
+        let hulls = model.hulls.into_iter().map(|h| h.into_iter().map(|[x, y, z]| Vec3 { x, y, z }).collect()).collect();
+        Ok(Model { parts, textures, hulls: Some(hulls) })
     }
 
     fn validate(_map: MapData) -> Vec<Issue> {

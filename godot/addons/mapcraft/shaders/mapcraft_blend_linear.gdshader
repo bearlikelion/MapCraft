@@ -13,10 +13,13 @@ void vertex() {
 
 void fragment() {
 	MapcraftLayer s = mapcraft_surface(UV, COLOR.a, mapcraft_pos);
-	ALBEDO = s.albedo;
+	// Baked light takes the place of the scene's, so the surface only glows by it.
+	bool prelit = prelit_gain > 0.0;
+	ALBEDO = prelit ? vec3(0.0) : s.albedo;
+	EMISSION = prelit ? s.albedo * texture(prelit_lightmap, UV2).rgb * prelit_gain : vec3(0.0);
 	ROUGHNESS = s.roughness;
 	METALLIC = s.metallic;
-	SPECULAR = s.specular;
+	SPECULAR = prelit ? 0.0 : s.specular;
 	NORMAL_MAP = s.normal_map;
 	NORMAL_MAP_DEPTH = s.normal_depth;
 	AO = s.ao;

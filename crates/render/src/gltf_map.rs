@@ -42,6 +42,8 @@ struct Part {
     positions: Vec<DVec3>,
     normals: Vec<DVec3>,
     uvs: Vec<DVec2>,
+    /// A model's second UV set, one per position or none.
+    uv2: Vec<DVec2>,
     indices: Vec<u32>,
 }
 
@@ -148,7 +150,7 @@ pub fn export_glb(
     if objects.is_empty() {
         return Err("nothing visible to export".into());
     }
-    write_glb(&objects, picture, units_per_meter)
+    write_glb(&objects, picture, units_per_meter, None, false)
 }
 
 fn fan(corners: usize) -> Vec<[usize; 3]> {
@@ -196,12 +198,14 @@ pub fn model_glb(model: &crate::Model, units_per_meter: f64) -> Result<Vec<u8>, 
         let vec = |v: &[f32; 3]| DVec3::new(f64::from(v[0]), f64::from(v[1]), f64::from(v[2]));
         part.positions.extend(p.positions.iter().map(vec));
         part.normals.extend(p.normals.iter().map(vec));
-        part.uvs.extend(p.uvs.iter().map(|[u, v]| DVec2::new(f64::from(*u), f64::from(*v))));
+        let uv = |[u, v]: &[f32; 2]| DVec2::new(f64::from(*u), f64::from(*v));
+        part.uvs.extend(p.uvs.iter().map(uv));
+        part.uv2.extend(p.uv2.iter().map(uv));
         part.indices.extend(p.indices.iter().map(|i| i.saturating_add(base)));
     }
     let object = Object { name: model.name.clone(), parent: None, parts };
     let picture = |name: &str| (0..model.textures.len()).find(|&i| model.texture_name(i) == name).and_then(|i| model.textures.get(i).cloned());
-    write_glb(&[object], &picture, units_per_meter)
+    write_glb(&[object], &picture, units_per_meter, model.hulls.as_deref(), true)
 }
 
 fn png(p: &Picture) -> Option<Vec<u8>> {
@@ -211,7 +215,14 @@ fn png(p: &Picture) -> Option<Vec<u8>> {
     Some(out.into_inner())
 }
 
-fn write_glb(objects: &[Object], picture: &dyn Fn(&str) -> Option<Picture>, units_per_meter: f64) -> Result<Vec<u8>, String> {
+/// `matte` materials tell the Godot addon to draw them with no specular shine, as a model that is only pictures has none.
+fn write_glb(
+    objects: &[Object],
+    picture: &dyn Fn(&str) -> Option<Picture>,
+    units_per_meter: f64,
+    hulls: Option<&[Vec<DVec3>]>,
+    matte: bool,
+) -> Result<Vec<u8>, String> {
     let mut buf = Buffer::default();
     let (mut materials, mut images, mut textures) = (Vec::new(), Vec::new(), Vec::new());
     let mut material_of: BTreeMap<&str, usize> = BTreeMap::new();
@@ -231,6 +242,9 @@ fn write_glb(objects: &[Object], picture: &dyn Fn(&str) -> Option<Picture>, unit
             }
         }
         material["pbrMetallicRoughness"] = pbr;
+        if matte {
+            material["extras"] = json!({ "mapcraft_specular": 0.0 });
+        }
         materials.push(material);
         material_of.insert(name, materials.len() - 1);
     }
@@ -253,10 +267,14 @@ fn write_glb(objects: &[Object], picture: &dyn Fn(&str) -> Option<Picture>, unit
             }
             let normal = buf.floats(&part.normals.iter().map(|n| to_gltf(*n)).collect::<Vec<_>>(), "VEC3");
             let uv = buf.floats(&part.uvs.iter().map(|v| v.as_vec2().to_array()).collect::<Vec<_>>(), "VEC2");
+            let mut attributes = json!({ "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv });
+            if !part.uv2.is_empty() && part.uv2.len() == part.positions.len() {
+                attributes["TEXCOORD_1"] = json!(buf.floats(&part.uv2.iter().map(|v| v.as_vec2().to_array()).collect::<Vec<_>>(), "VEC2"));
+            }
             let index_bytes: Vec<u8> = part.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
             let indices = buf.accessor(&index_bytes, ELEMENT_ARRAY_BUFFER, UNSIGNED_INT, part.indices.len(), "SCALAR");
             primitives.push(json!({
-                "attributes": { "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv },
+                "attributes": attributes,
                 "indices": indices,
                 "material": material_of.get(name.as_str()),
             }));
@@ -285,6 +303,11 @@ fn write_glb(objects: &[Object], picture: &dyn Fn(&str) -> Option<Picture>, unit
     if !images.is_empty() {
         root["images"] = json!(images);
         root["textures"] = json!(textures);
+    }
+    // The Godot addon collides a model with these, each a flat list of corners, in place of its meshes.
+    if let Some(hulls) = hulls {
+        let corners = |h: &Vec<DVec3>| h.iter().flat_map(|p| to_gltf(*p / units_per_meter)).collect::<Vec<f32>>();
+        root["extras"] = json!({ "mapcraft_hulls": hulls.iter().map(corners).collect::<Vec<_>>() });
     }
     glb(&root, buf.bin)
 }
@@ -568,14 +591,33 @@ mod tests {
             texture: Some(0),
             positions: vec![DVec3::ZERO, DVec3::X * 64.0, DVec3::Y * 32.0],
             uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            uv2: Vec::new(),
             indices: vec![0, 1, 2],
         };
-        let model = crate::mesh_model("props/crate.mdl", vec![part], vec![red.clone()]).unwrap();
+        let mut model = crate::mesh_model("props/crate.mdl", vec![part], vec![red.clone()]).unwrap();
         let glb = model_glb(&model, UPM).unwrap();
+        assert!(!glb.windows(14).any(|w| w == b"mapcraft_hulls"));
+        assert!(!glb.windows(10).any(|w| w == b"TEXCOORD_1"));
+        assert!(glb.windows(23).any(|w| w == b"\"mapcraft_specular\":0.0"), "a model of pictures has no shine");
+        model.parts[0].uv2 = vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]];
+        assert!(model_glb(&model, UPM).unwrap().windows(10).any(|w| w == b"TEXCOORD_1"), "a second UV set is kept");
+        model.parts[0].uv2.clear();
+        let hulled = crate::Model { hulls: Some(vec![vec![DVec3::ZERO, DVec3::X * UPM, DVec3::Y * UPM, DVec3::Z * UPM]]), ..model.clone() };
+        let json = String::from_utf8_lossy(&model_glb(&hulled, UPM).unwrap()).replace("-0.0", "0.0");
+        assert!(
+            json.contains("\"mapcraft_hulls\":[[0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,-1.0,0.0,1.0,0.0]]"),
+            "hulls ride in the extras, in glTF's axes and meters"
+        );
         let back = crate::load_gltf("props/crate.glb", &glb, &|_| None, UPM).unwrap();
         assert_eq!(back.textures.as_slice(), &[red]);
         let leaf = Picture { width: 1, height: 1, rgba: vec![0, 255, 0, 0] };
-        let part = crate::MeshPart { texture: Some(0), positions: vec![DVec3::ZERO, DVec3::X, DVec3::Y], uvs: vec![[0.0; 2]; 3], indices: vec![0, 1, 2] };
+        let part = crate::MeshPart {
+            texture: Some(0),
+            positions: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
+            uvs: vec![[0.0; 2]; 3],
+            uv2: Vec::new(),
+            indices: vec![0, 1, 2],
+        };
         let glb = model_glb(&crate::mesh_model("leaf.mdl", vec![part], vec![leaf]).unwrap(), UPM).unwrap();
         assert!(glb.windows(6).any(|w| w == b"\"MASK\""), "see-through textures cut out");
         let (min, max) = (back.min, back.max);
@@ -624,7 +666,7 @@ mod tests {
             part.indices.chunks_mut(3).for_each(|t| t.swap(1, 2));
         }
         let object = Object { name: "Blockout".into(), parent: None, parts: BTreeMap::from([("dev/a".to_string(), part)]) };
-        write_glb(&[object], &|_| None, UPM).unwrap()
+        write_glb(&[object], &|_| None, UPM, None, false).unwrap()
     }
 
     #[test]

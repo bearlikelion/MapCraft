@@ -37,6 +37,13 @@ pub fn write(map: &Lightmap) -> Vec<u8> {
     let packed = miniz_oxide::deflate::compress_to_vec_zlib(&texels, 6);
     out.extend_from_slice(&(packed.len() as u64).to_le_bytes());
     out.extend_from_slice(&packed);
+    if !map.vertex_light.is_empty() {
+        out.extend_from_slice(&(map.vertex_light.len() as u32).to_le_bytes());
+        for light in &map.vertex_light {
+            out.extend_from_slice(&(light.len() as u32).to_le_bytes());
+            out.extend(light.iter().flat_map(|c| c.to_le_bytes()));
+        }
+    }
     out
 }
 
@@ -120,7 +127,12 @@ pub fn read(bytes: &[u8]) -> Result<Lightmap, BakeError> {
         .chunks_exact(layer * 4)
         .map(|s| Slice { layers: std::array::from_fn(|k| s.get(k * layer..(k + 1) * layer).map(<[u32]>::to_vec).unwrap_or_default()) })
         .collect();
-    Ok(Lightmap { fingerprint, size, slices, faces: table })
+    let mut vertex_light = Vec::new();
+    for _ in 0..if r.0.is_empty() { 0 } else { r.u32()? } {
+        let n = usize::try_from(r.u32()?).ok().and_then(|n| n.checked_mul(4)).ok_or_else(|| BakeError::Damaged("vertex light too large".into()))?;
+        vertex_light.push(r.take(n)?.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect());
+    }
+    Ok(Lightmap { fingerprint, size, slices, faces: table, vertex_light })
 }
 
 #[cfg(test)]
@@ -133,6 +145,7 @@ mod tests {
             size: 4,
             slices: vec![Slice { layers: std::array::from_fn(|k| (0..16).map(|i| i * 4 + k as u32).collect()) }],
             faces: vec![FaceMap { node: NodeId(7), face: 2, slice: 0, uv: [[0.1, 0.0, 0.0, 0.5], [0.0, 0.2, 0.0, 0.25]] }],
+            vertex_light: vec![vec![1, 2, 3], Vec::new()],
         }
     }
 

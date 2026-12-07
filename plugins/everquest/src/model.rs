@@ -60,5 +60,5 @@ pub fn load(archive_name: &str, data: &[u8], actor: &str) -> Result<Model, Strin
             part.indices.push(at);
         }
     }
-    Ok(Model { parts: parts.into_values().filter(|p| p.indices.len() % 3 == 0 && !p.indices.is_empty()).collect(), textures })
+    Ok(Model { parts: parts.into_values().filter(|p| p.indices.len() % 3 == 0 && !p.indices.is_empty()).collect(), textures, hulls: None })
 }

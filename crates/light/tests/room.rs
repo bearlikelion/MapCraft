@@ -314,6 +314,17 @@ fn a_glowing_material_lights_the_room_and_is_part_of_the_bake() {
 }
 
 #[test]
+fn a_map_title_is_not_part_of_the_bake() {
+    let print = |keys: &[(&str, &str)]| {
+        let mut map = Map::new();
+        world(&mut map, keys);
+        mapcraft_light::fingerprint(&map, &|_| Surface::default())
+    };
+    assert_eq!(print(&[("message", "a")]), print(&[("message", "ab")]), "typing a title must not restart the bake");
+    assert_ne!(print(&[("_minlight", "1")]), print(&[("_minlight", "2")]), "a key the bake reads does");
+}
+
+#[test]
 fn worldspawn_sets_the_bake_options() {
     let mut map = Map::new();
     world(

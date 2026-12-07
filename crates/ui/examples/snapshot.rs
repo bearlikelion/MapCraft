@@ -92,13 +92,19 @@ fn main() {
             "--time" => {
                 let frames = arg.parse::<u32>().unwrap_or(30).max(1);
                 h.run_steps(2);
-                let (started, mut render) = (std::time::Instant::now(), 0.0);
+                h.state_mut().time_views_for_test(true);
+                let (started, mut views) = (std::time::Instant::now(), Vec::new());
                 for _ in 0..frames {
                     h.run_steps(1);
-                    render += h.state().finish_gpu_for_test(0);
+                    h.state().finish_gpu_for_test();
+                    let ms = h.state_mut().time_views_for_test(true);
+                    views.resize(ms.len().max(views.len()), 0.0);
+                    views.iter_mut().zip(ms).for_each(|(sum, ms)| *sum += ms);
                 }
+                h.state_mut().time_views_for_test(false);
                 let frame = started.elapsed().as_secs_f32() * 1000.0 / frames as f32;
-                println!("{frame:.1} ms a frame, {:.1} ms of it rendering view 1 on the CPU, over {frames} frames", render / frames as f32);
+                let views: Vec<String> = views.iter().map(|ms| format!("{:.1}", ms / frames as f32)).collect();
+                println!("{frame:.1} ms a frame, {} ms of it drawing each view, over {frames} frames", views.join(" + "));
             }
             "--command" => h.state_mut().run_command_for_test(arg),
             "--drop" => h.state_mut().drop_file_for_test(PathBuf::from(arg)),

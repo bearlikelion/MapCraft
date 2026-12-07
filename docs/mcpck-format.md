@@ -56,6 +56,7 @@ Readers refuse versions other than the ones they know.
 The writer selects version 4 only when `lighting.mclight` is present, so packs without baked lighting stay readable by older addons, and versions 1 to 3 refuse that entry.
 The editor adds it only when the `.mclight` beside the map was baked from the map being packed.
 The Godot addon gives the map's lightmapped meshes UV2 from the file's face table, splits them into one mesh per atlas slice, adds a `LightmapGI` named `BakedLighting` with the atlas, and sets the `light_environment` sun to static bake mode so it lights only what moves.
+When the world's `lightmap_mode` key is `unshaded`, it adds no `LightmapGI` and draws each lightmapped face unlit, as its texture times its lightmap.
 A damaged entry is reported and the map falls back to realtime lighting.
 
 ## Self-contained maps (version 3)

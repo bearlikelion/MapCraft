@@ -261,6 +261,8 @@ pub struct MapCraftApp {
     pub(crate) frames: std::collections::VecDeque<Instant>,
     /// How long each 3D view's last render call took, by pane.
     pub(crate) render_ms: Vec<f32>,
+    /// Waits for the GPU after each view's draw, so `render_ms` holds the whole cost of the view.
+    pub(crate) wait_gpu: bool,
     /// Plugin materials still being listed on a worker thread.
     pub(crate) material_list: Option<mpsc::Receiver<crate::project::Listed>>,
     /// Whether the last import was checked for textures and models no folder holds.
@@ -423,6 +425,7 @@ impl MapCraftApp {
             bake: Default::default(),
             frames: std::collections::VecDeque::new(),
             render_ms: Vec::new(),
+            wait_gpu: false,
             material_list: None,
             assets_checked: true,
             missing_assets: None,
@@ -1093,11 +1096,16 @@ impl MapCraftApp {
     }
 
     /// Waits for the GPU to finish what it was given, and returns the last CPU render time of view `index`, for frame timing.
-    pub fn finish_gpu_for_test(&self, index: usize) -> f32 {
+    pub fn finish_gpu_for_test(&self) {
         if let Some(gpu) = &self.gpu {
             let _ = gpu.state.device.poll(egui_wgpu::wgpu::PollType::wait_indefinitely());
         }
-        self.render_ms.get(index).copied().unwrap_or_default()
+    }
+
+    /// The milliseconds each view's last draw took; with `wait` set first, including the GPU's share.
+    pub fn time_views_for_test(&mut self, wait: bool) -> &[f32] {
+        self.wait_gpu = wait;
+        &self.render_ms
     }
 
     pub fn load_pointfile_for_test(&mut self, path: &Path) {

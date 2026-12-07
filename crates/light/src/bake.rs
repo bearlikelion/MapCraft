@@ -568,7 +568,8 @@ pub fn bake(
         };
         faces.push(FaceMap { node: c.node, face: c.face as u32, slice: c.slice, uv });
     }
-    Ok((Lightmap { fingerprint, size, slices, faces }, warnings))
+    let vertex_light = vrad.map_or_else(Vec::new, |v| v.vertex_light.iter().map(|l| l.iter().map(|c| crate::rgbe::encode(*c)).collect()).collect());
+    Ok((Lightmap { fingerprint, size, slices, faces, vertex_light }, warnings))
 }
 
 /// Gives each buried luxel the light of the luxels around it, nearest first, so filtering beside a brush that sits on the face reads no darkness from under it.

@@ -161,6 +161,8 @@ pub struct Lightmap {
     pub size: u32,
     pub slices: Vec<Slice>,
     pub faces: Vec<FaceMap>,
+    /// Light per vertex of a model as RGBE9995, one entry per entity whose `vertex_light` key names it.
+    pub vertex_light: Vec<Vec<u32>>,
 }
 
 impl Lightmap {
@@ -288,7 +290,7 @@ pub fn bake_fingerprint(map: &Map, settings: &Settings, surface: &dyn Fn(&str) -
     h.0
 }
 
-/// A fingerprint of everything a bake reads: brush faces, their materials and the light `surface` says those give off, light entities and worldspawn.
+/// A fingerprint of everything a bake reads: brush faces, their materials and the light `surface` says those give off, light entities and worldspawn's bake keys.
 pub fn fingerprint(map: &Map, surface: &dyn Fn(&str) -> Surface) -> u64 {
     let mut h = Fnv(0xCBF2_9CE4_8422_2325);
     for (id, node) in map.nodes() {
@@ -307,7 +309,9 @@ pub fn fingerprint(map: &Map, surface: &dyn Fn(&str) -> Surface) -> u64 {
                 if e.classname.starts_with("light") || e.get("_phong").is_some() || matches!(node.kind, NodeKind::World(_)) =>
             {
                 h.str(&e.classname);
-                for (k, v) in e.properties.iter() {
+                // A bake reads only the world's `_` keys; its title and credits must not restart one.
+                let world = matches!(node.kind, NodeKind::World(_));
+                for (k, v) in e.properties.iter().filter(|(k, _)| !world || k.starts_with('_')) {
                     h.str(k);
                     h.str(v);
                 }

@@ -3,6 +3,7 @@
 
 mod bhop;
 mod import;
+mod momentum;
 mod ramp;
 mod scn;
 mod trimesh;
@@ -345,6 +346,7 @@ impl Guest for SurfsUp {
                     sdk: Some("surfsup".into()),
                 },
                 ImporterSpec { id: "zon".into(), label: "SurfTimer zones".into(), extensions: vec!["zon".into()], sdk: Some("surfsup".into()) },
+                ImporterSpec { id: "momentum".into(), label: "Momentum Mod zones".into(), extensions: vec!["json".into()], sdk: Some("surfsup".into()) },
             ],
             exporters: Vec::new(),
             validates: true,
@@ -364,6 +366,11 @@ impl Guest for SurfsUp {
     fn import_file(importer: String, name: String, data: Vec<u8>, _context: Context) -> Result<Output, String> {
         if importer == "zon" {
             let entities = zon::import(&String::from_utf8_lossy(&data))?;
+            return Ok(Output { brushes: Vec::new(), entities, groups: Vec::new(), materials: Vec::new(), lighting: Vec::new() });
+        }
+        if importer == "momentum" {
+            let (entities, notes) = momentum::import(&String::from_utf8_lossy(&data))?;
+            notes.iter().for_each(|line| host::log(line));
             return Ok(Output { brushes: Vec::new(), entities, groups: Vec::new(), materials: Vec::new(), lighting: Vec::new() });
         }
         let imported = import::import(&name, &data)?;

@@ -44,11 +44,15 @@ uniform sampler2D ao_texture_b : hint_default_white, MAPCRAFT_FILTER, repeat_ena
 uniform vec4 ao_channel_b = vec4(1.0, 0.0, 0.0, 0.0);
 uniform float ao_light_affect_b : hint_range(0.0, 1.0) = 0.0;
 uniform vec2 uv_ratio_b = vec2(1.0);
+uniform bool linear_blend = false;
 #endif
 group_uniforms anti_tiling;
 uniform float macro_amount : hint_range(0.0, 0.5) = 0.0;
 uniform bool hex_tiling = false;
 uniform float map_units = 39.37;
+group_uniforms prelit;
+uniform sampler2D prelit_lightmap : hint_default_white, filter_linear, repeat_disable;
+uniform float prelit_gain = 0.0;
 group_uniforms;
 
 varying vec3 mapcraft_pos;
@@ -258,7 +262,7 @@ MapcraftLayer mapcraft_surface(vec2 uv, float w, vec3 pos) {
 	MapcraftLayer s = mapcraft_layer_a(uv * uv1_scale_a.xy + uv1_offset_a.xy);
 #ifdef MAPCRAFT_BLEND
 	MapcraftLayer b = mapcraft_layer_b(uv * uv_ratio_b * uv1_scale_b.xy + uv1_offset_b.xy);
-	float t = mapcraft_share(w, mapcraft_luma(s.albedo), mapcraft_luma(b.albedo));
+	float t = linear_blend ? w : mapcraft_share(w, mapcraft_luma(s.albedo), mapcraft_luma(b.albedo));
 	s.albedo = mix(s.albedo, b.albedo, t);
 	s.roughness = mix(s.roughness, b.roughness, t);
 	s.metallic = mix(s.metallic, b.metallic, t);

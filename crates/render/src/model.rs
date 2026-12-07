@@ -38,6 +38,8 @@ pub struct ModelPart {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
+    /// A second UV set, one per position or none, which a `.glb` of the model keeps.
+    pub uv2: Vec<[f32; 2]>,
     /// Three per triangle, each less than `positions.len()`.
     pub indices: Vec<u32>,
     /// Triangle edges, each once, for wireframes.
@@ -126,6 +128,8 @@ pub struct Model {
     pub rig: Option<Arc<Rig>>,
     /// Its glTF nodes, parents first; empty for models that do not come from glTF.
     pub nodes: Vec<ModelNode>,
+    /// The convex pieces a game collides with in place of its triangles, as a plugin read them; `None` collides with the triangles.
+    pub hulls: Option<Vec<Vec<DVec3>>>,
 }
 
 impl Model {
@@ -439,6 +443,7 @@ pub fn load_gltf(name: &str, bytes: &[u8], read: &dyn Fn(&str) -> Option<Vec<u8>
                     || pos.iter().map(|p| [p.x as f32, p.y as f32]).collect(),
                     |v| v.as_chunks::<2>().0.iter().map(|c| c.map(|x| x as f32)).collect(),
                 ),
+                uv2: Vec::new(),
                 indices: tris.into_iter().flatten().collect(),
                 edges,
                 node: slot(node),
@@ -529,6 +534,8 @@ pub struct MeshPart {
     pub texture: Option<usize>,
     pub positions: Vec<DVec3>,
     pub uvs: Vec<[f32; 2]>,
+    /// A second UV set, one per position or none.
+    pub uv2: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
 }
 
@@ -562,6 +569,7 @@ pub fn mesh_model(name: &str, parts: Vec<MeshPart>, mut textures: Vec<Picture>) 
             normals: creased_normals(&p.positions, &tris),
             positions: p.positions.iter().map(|v| v.as_vec3().to_array()).collect(),
             uvs: if p.uvs.len() == n { p.uvs } else { vec![[0.0; 2]; n] },
+            uv2: if p.uv2.len() == n { p.uv2 } else { Vec::new() },
             indices: tris.into_iter().flatten().collect(),
             edges,
         });

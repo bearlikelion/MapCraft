@@ -439,6 +439,9 @@ pub(crate) fn blend_role(b: t::BlendRole) -> BlendRole {
 /// count that differs, or a texture that is not there; a lightmap that does not add up is left off.
 pub(crate) fn model(m: t::Model) -> crate::PluginModel {
     const MAX_TRIANGLES: usize = 1 << 20;
+    const MAX_HULLS: usize = 4096;
+    let usable = |h: &&Vec<t::Vec3>| (4..=MAX_HULLS).contains(&h.len()) && h.iter().all(|v| v.x.is_finite() && v.y.is_finite() && v.z.is_finite());
+    let hulls = m.hulls.as_ref().map(|hulls| hulls.iter().filter(usable).take(MAX_HULLS).map(|h| h.iter().map(vec3).collect()).collect());
     let textures: Vec<Option<crate::Picture>> = m.textures.into_iter().take(256).map(picture).collect();
     let finite = |(u, v): (f32, f32)| [if u.is_finite() { u } else { 0.0 }, if v.is_finite() { v } else { 0.0 }];
     let mut triangles = 0usize;
@@ -461,12 +464,12 @@ pub(crate) fn model(m: t::Model) -> crate::PluginModel {
                 indices: p.indices,
                 material: p.material.filter(|m| !m.is_empty() && m.len() <= 256),
                 lightmap: lightmap.map(|l| l as usize),
-                lightmap_uvs: if lightmap.is_some() { p.lightmap_uvs.into_iter().map(finite).collect() } else { Vec::new() },
+                lightmap_uvs: if p.lightmap_uvs.len() == p.positions.len() { p.lightmap_uvs.into_iter().map(finite).collect() } else { Vec::new() },
             }
         })
         .collect();
     let textures = textures.into_iter().map(|t| t.unwrap_or(crate::Picture { width: 1, height: 1, rgba: vec![255; 4] })).collect();
-    crate::PluginModel { parts, textures }
+    crate::PluginModel { parts, textures, hulls }
 }
 
 /// A picture whose size and pixel count agree, up to 8192 on a side.

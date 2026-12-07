@@ -287,8 +287,27 @@ fn a_port_keeps_its_credits_sky_and_source() {
     let world = vec![("skyname".to_string(), "sky_day01".to_string()), ("Author".to_string(), " Arblarg ".to_string()), ("message".to_string(), String::new())];
     let e = crate::import::world_entity(&world, "surf_utopia.v3.bsp");
     assert_eq!(e.classname, "worldspawn");
-    let keys = [("author", "Arblarg"), ("skyname", "sky_day01"), ("ported_from", "surf_utopia.v3")];
+    let keys = [
+        ("author", "Arblarg"),
+        ("skyname", "sky_day01"),
+        ("ported_from", "surf_utopia.v3"),
+        ("collision", "convex"),
+        ("lightmap_mode", "unshaded"),
+        ("lightmap_gain", "2"),
+        ("texture_blend", "linear"),
+    ];
     assert_eq!(e.properties, keys.map(|(k, v)| (k.to_string(), v.to_string())).to_vec());
+}
+
+#[test]
+fn only_what_source_makes_solid_collides() {
+    let Some(file) = read(SQUIRRELS) else { return };
+    let map = import(&file, &NO_FILES).unwrap();
+    let passes = |b: &Brush| matches!(b, Brush::Faces(f) if f.iter().all(|f| f.attrs.contains(&("collision".to_string(), "none".to_string()))));
+    assert_eq!(world(&map).into_iter().filter(|b| passes(b)).count(), 17, "10 water and 7 hint brushes");
+    let ladders: Vec<_> =
+        group(&map, "LadderCollision").map(|g| g.entities.iter().map(|e| (e.classname.as_str(), e.brushes.len())).collect()).unwrap_or_default();
+    assert_eq!(ladders, vec![("func_ladder", 1); 8]);
 }
 
 #[test]
@@ -407,7 +426,7 @@ fn a_face_on_the_back_of_its_node_keeps_its_planes_normal() {
     let (brush, _) = &disps.brushes[0];
     assert!(planes_of(brush)[0].0.distance(DVec3::Z) < 1e-9, "the displaced face looks along its plane");
     assert_closed(brush);
-    let lighting = crate::light::lighting(&bsp, &planes).unwrap();
+    let lighting = crate::light::lighting(&bsp, &planes).unwrap().faces;
     assert_eq!(lighting[8..12], 1u32.to_le_bytes());
     assert_eq!(lighting[12..24], floats(&[0.0, 0.0, 1.0])[..]);
 }
@@ -429,7 +448,7 @@ fn only_solid_static_props_collide() {
     lump.extend([(HEADER + 20) as i32, body.len() as i32].iter().flat_map(|v| v.to_le_bytes()));
     lump.extend(body);
     let file = bsp_of(&[(GAME_LUMP, lump)]);
-    let props = crate::model::static_props(&Bsp::open(&file).unwrap()).unwrap();
+    let props = crate::model::static_props(&Bsp::open(&file).unwrap(), false, &|_| None).unwrap().0;
     let keys: Vec<_> = props.iter().map(|p| (key(&p.properties, "solid"), key(&p.properties, "collision"))).collect();
     assert_eq!(keys, [(Some("0"), Some("none")), (Some("6"), None)]);
 }

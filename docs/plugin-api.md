@@ -101,6 +101,8 @@ An import's `lighting` carries light the file was compiled with; empty is none.
 Today it holds VRAD's lightmaps, which a port keeps in its asset folder as `vrad.lighting` and the baker uses on the faces they still fit.
 The layout, little endian: `MCVR`, u32 version 1, u32 face count, then per face the plane (normal and distance, 4 f32), two rows `(a, b, c, d)` (8 f32) taking a map point to its luxel with luxel centers at whole numbers, u32 width, height and outline point count, the outline (3 f32 each), and width x height ColorRGBExp32 luxels row by row.
 A displacement's rows are zero and its outline has four points: its luxels spread evenly over the outline, across from the first point to the last and down from the first to the second.
+After the faces the blob may go on with light baked per model vertex: a u32 entry count, then per entry a u32 vertex count and that many ColorRGBExp32 colors.
+An entity's `vertex_light` key names its entry by index, and its model's `lightmap-uvs` give each vertex's place in the entry as U; the baker copies the entries into the `.mclight` (see [`mclight-format.md`](mclight-format.md)).
 
 ## Exporters
 
@@ -161,6 +163,9 @@ The editor reads glTF models itself; a plugin reads the game's own model formats
 A plugin lists the extensions it reads in its manifest's `models`, such as `mdl` and `bsp` for Quake, and the editor then asks it, through `load-model`, for every model path with one of them that an entity's class or `model` key names.
 The model comes back as parts, each a list of positions in map units around the entity's origin and facing +X, one UV per position (0 to 1 across the texture, V down), three indices per triangle and an index into the model's `textures`, which are RGBA pictures.
 The editor works out the normals and places the model by the entity's `origin`, `angles` or `angle`, and `scale`.
+A model's `hulls` are the convex pieces a player collides with in place of its triangles, each a list of corners, as a Source `.phy` keeps them: an empty list collides with nothing, and `none` leaves the triangles to collide.
+A part's `lightmap-uvs` without a `lightmap` are a second UV set.
+When the editor saves the model as a `.glb` for a game, such as a ported map's props, the hulls go in its root `extras` as `mapcraft_hulls`, the second UV set in `TEXCOORD_1`, and every material's `extras` set `mapcraft_specular` to 0, since a model that is only pictures has no shine.
 A model that fails to load shows as the entity's box, with the plugin's message in the Output panel.
 A plugin that reads no models leaves `models` empty and returns an error from `load-model`.
 The Models tab lists the glTF files in the SDK's model folders and the paths `list-models` returns, such as models packed in a game's archives; a plugin with none returns an empty list.
@@ -239,7 +244,7 @@ A Python plugin carries its own interpreter, so it is about 18 MB and takes a co
 
 ## Versioning
 
-The WIT package is `mapcraft:plugin@0.5.0`.
+The WIT package is `mapcraft:plugin@0.6.0`.
 Until 1.0 the API may change between releases, and a plugin built for another API version is not loaded and the Output panel asks for it to be rebuilt.
 Version 0.2.0 added face `attrs` and `disp` and material `uv-scale`, `pixelated` and `blend`, so a plugin built for 0.1, in an SDK or in the user's plugins folder, is not loaded and the Output panel asks for it to be rebuilt against 0.2.
 Version 0.3.0 added material `folder`, so a plugin built for 0.2 is not loaded until it is rebuilt against 0.3; a plugin that does not group its materials sets it to `none`.
@@ -247,3 +252,4 @@ The `resize` interface and the `scalable-plugin` world are an optional part of 0
 The `embed` interface and the `embedding-plugin` world are an optional part of 0.5.0 in the same way.
 Version 0.4.0 added `list-models` and `compile-issues`, so a plugin built for 0.3 is not loaded until it is rebuilt against 0.4; a plugin with no packaged models or compile messages returns empty lists.
 Version 0.5.0 added group `hidden` and importer `sdk`, so a plugin built for 0.4 is not loaded until it is rebuilt against 0.5; a plugin whose groups all start visible sets `hidden` to `false`, and an importer whose files belong to no particular SDK sets `sdk` to `none`.
+Version 0.6.0 added displacement `offsets`, output `lighting` and model `hulls`, so a plugin built for 0.5 is not loaded until it is rebuilt against 0.6; a plugin with none of them sets `offsets` and `lighting` to empty lists and `hulls` to `none`.

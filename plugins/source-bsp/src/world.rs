@@ -24,6 +24,16 @@ pub(crate) const MIN_RAMP_AREA: f64 = 64.0 * 64.0;
 const SKYBOX_WALL: f64 = 256.0;
 /// Brushes with these contents are ladders, which SourceGD keeps in their own collision body.
 pub(crate) const CONTENTS_LADDER: i32 = 0x2000_0000;
+/// Contents a player collides with: solid, window, grate, moveable and player clip.
+pub(crate) const MASK_PLAYERSOLID: i32 = 0x1 | 0x2 | 0x8 | 0x4000 | 0x1_0000;
+
+/// Marks every face of a brush Source lets players through, such as water or a vis hint, so it never collides.
+pub(crate) fn pass_through(brush: &mut Brush) {
+    let Brush::Faces(faces) = brush else { return };
+    for f in faces {
+        f.attrs.push(("collision".into(), "none".into()));
+    }
+}
 
 /// Turns a drawn brush's clip sides, such as a ramp's playerclip underside, to nodraw, since one clip face hides a whole MapCraft brush.
 pub(crate) fn unclip(brush: &mut Brush) {

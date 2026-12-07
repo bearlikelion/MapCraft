@@ -269,13 +269,27 @@ impl<'a> Library<'a> {
 
     /// Whether Source draws the material's alpha as see-through; otherwise alpha masks shine.
     pub fn see_through(&self, material: &str) -> bool {
+        self.any_vmt(material, &|t| on(t, "$translucent") || on(t, "$alphatest") || faint(t))
+    }
+
+    /// Whether SourceGD lights a prop's material by VRAD's vertex colors: not an unlit, glowing, additive or fogless one, a cutout only when it draws both sides and a blended one only when it does not.
+    pub fn takes_vertex_light(&self, material: &str) -> bool {
+        let set = |key: &str| self.any_vmt(material, &|t| on(t, key));
+        let unlit = self.any_vmt(material, &|t| matches!(t.first(), Some(Token::Text(s)) if s.eq_ignore_ascii_case("unlitgeneric")));
+        if unlit || set("$selfillum") || set("$additive") || set("$nofog") {
+            return false;
+        }
+        if set("$alphatest") { set("$nocull") } else { !((set("$translucent") || self.any_vmt(material, &faint)) && set("$nocull")) }
+    }
+
+    /// Whether a `.vmt` of the material passes `test`: its own, or one a patch includes.
+    fn any_vmt(&self, material: &str, test: &dyn Fn(&[Token]) -> bool) -> bool {
         let mut name = material.to_string();
         for _ in 0..MAX_INCLUDES {
             let Some((vmt, _)) = self.find(&format!("materials/{name}.vmt"), usize::MAX) else { return false };
             let text = String::from_utf8_lossy(&vmt);
             let tokens = tokens(&text);
-            let on = |key| value(&tokens, key).is_some_and(|v| v.trim().parse::<f64>().is_ok_and(|n| n != 0.0));
-            if on("$translucent") || on("$alphatest") || value(&tokens, "$alpha").and_then(|v| v.trim().parse::<f64>().ok()).is_some_and(|a| a < 1.0) {
+            if test(&tokens) {
                 return true;
             }
             match (tokens.first(), value(&tokens, "include")) {
@@ -308,6 +322,16 @@ impl<'a> Library<'a> {
 
 /// A material's picture, where its texture was found, and the texture's full size.
 pub type Found = (vtf::Picture, Origin, (u32, u32));
+
+/// Whether a `.vmt` sets a flag to other than 0.
+fn on(tokens: &[Token], key: &str) -> bool {
+    value(tokens, key).is_some_and(|v| v.trim().parse::<f64>().is_ok_and(|n| n != 0.0))
+}
+
+/// Whether a `.vmt` fades the whole material with an `$alpha` under 1.
+fn faint(tokens: &[Token]) -> bool {
+    value(tokens, "$alpha").and_then(|v| v.trim().parse::<f64>().ok()).is_some_and(|a| a < 1.0)
+}
 
 /// A KeyValues token; a quoted brace is text.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -413,6 +437,22 @@ mod tests {
         let library = Library::new(&[], &files);
         assert_eq!(library.textures("nature/sand"), ["nature/sand", "nature/sand_tooltexture"]);
         assert_eq!(library.textures("nature/water"), ["dev/water_tool"]);
+    }
+
+    #[test]
+    fn props_take_vertex_light_as_sourcegd_gives_it() {
+        let files = Loose(HashMap::from([
+            ("materials/models/crate.vmt".to_string(), b"VertexLitGeneric { $basetexture models/crate }".to_vec()),
+            ("materials/models/squirrel.vmt".to_string(), b"VertexLitGeneric { $basetexture models/squirrel $alphatest 1 }".to_vec()),
+            ("materials/models/leaf.vmt".to_string(), b"VertexLitGeneric { $basetexture models/leaf $alphatest 1 $nocull 1 }".to_vec()),
+            ("materials/models/glass.vmt".to_string(), b"VertexLitGeneric { $basetexture models/glass $translucent 1 $nocull 1 }".to_vec()),
+            ("materials/models/neon.vmt".to_string(), b"unlitgeneric { $basetexture models/neon }".to_vec()),
+            ("materials/models/lamp.vmt".to_string(), b"patch { include materials/models/crate.vmt insert { $selfillum 1 } }".to_vec()),
+        ]));
+        let library = Library::new(&[], &files);
+        let lit = |m: &str| library.takes_vertex_light(m);
+        assert!(lit("models/crate") && lit("models/leaf") && lit("models/missing"));
+        assert!(!lit("models/squirrel") && !lit("models/glass") && !lit("models/neon") && !lit("models/lamp"));
     }
 
     #[test]

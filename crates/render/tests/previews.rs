@@ -17,7 +17,7 @@ fn cuboid(min: DVec3, max: DVec3) -> Model {
     let indices = vec![0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5];
     // Varying, since a sampler that filters anisotropically can return nothing for a constant coordinate.
     let uvs = (0..8).map(|i| [(i & 1) as f32, ((i >> 1) & 1) as f32]).collect();
-    mesh_model("box", vec![MeshPart { texture: None, positions, uvs, indices }], Vec::new()).unwrap()
+    mesh_model("box", vec![MeshPart { texture: None, positions, uvs, uv2: Vec::new(), indices }], Vec::new()).unwrap()
 }
 
 /// The smallest pixel rectangle holding every covered pixel, as [left, top, right, bottom].

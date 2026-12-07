@@ -52,3 +52,11 @@ The axes are Godot's, Y up, as the importer places the map: Godot's X is the map
 
 Godot shows a face with normal `n` (in those axes) as `L0 + 4 L0 (y' n.y + z' n.z + x' n.x)`, where `y'` is `(layer 2 - 0.5) x 2` and so on, before multiplying by the surface's albedo.
 Values are in Godot's light units: a white face square to a sun of energy 1 reads 1.
+
+## Vertex light
+
+A file may end with light baked per model vertex, which a ported map brings for its props.
+After the texels comes a u32 entry count, then per entry a u32 vertex count and that many RGBE9995 colors, linear like the texels.
+An entity's `vertex_light` key names its entry by index, counted from 0.
+A vertex of the entity's model takes the color the U coordinate of its second UV set counts to.
+A file with none ends at the texels, and a reader that does not know the table stops there.

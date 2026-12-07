@@ -31,12 +31,20 @@ Choose **File > Import > Source BSP** and pick a `.bsp` file.
   Compressed (LZMA) lumps are read.
 - **Brushes:** rebuilt as solids from the brush planes the compiler kept, not as compiled faces, with their materials and texture alignment.
   Sides with no texture get `tools/toolsnodraw`.
+  A world brush players pass through in Source, such as water or a hint brush, gets `collision` set to `none` on its faces, and the world gets `collision` set to `convex`, so the game collides brush by brush as Source does.
 - **Brush entities:** their brushes, placed by the entity's origin and angles, with every key except `model`.
+  One that Source starts non-solid, such as a `func_brush` with `Solidity` 1, a door with the Passable flag or a `func_wall_toggle` that starts invisible, gets `collision` set to `none`.
+  One that starts disabled, or has `rendermode` 10, gets `visible` set to `0`.
 - **Point entities:** with all their keys.
 - **Displacements:** as brushes whose top face carries the grid, with each vertex's height, its move along the face and its blend alpha.
   A WorldVertexTransition material's `$basetexture2` becomes the face's blend material.
+  A displacement with No Hull Collision set, or one players pass through, gets `collision` set to `none` on its face.
+  The world gets `texture_blend` set to `linear`, so the game mixes the two textures by the vertex alpha alone, on the same UVs, as Source does.
 - **Static props:** as `prop_static` point entities with `model`, `origin`, `angles`, `skin` and `solid`, and `fademindist` and `fademaxdist` when the prop fades out.
-  A prop the game does not collide with (`solid` 0) gets `collision` set to `none`, so players pass through it as they do in Source.
+  A prop collides only when its `solid` is 2 or 6, as in Source; any other gets `collision` set to `none`.
+  A `prop_dynamic` follows the same rule and also lets players through when its collision is disabled; a `prop_physics` collides unless it is debris, a `prop_physics_multiplayer` never does, and a `prop_door_rotating` always does.
+  A solid prop collides with the convex pieces of its `.phy` file, not with its drawn triangles.
+  A prop VRAD lit per vertex gets a `vertex_light` key naming that light in the map's lighting (see [Lighting](#lighting)).
 - **Materials:** faces keep their Source material names (lower case, without `materials/`), and patched cubemap copies go back to their base material.
   A texture's alpha shows through only when its material sets `$translucent`, `$alphatest` or an `$alpha` below 1; otherwise Source uses it as a shine mask, so it comes in opaque.
 - **Sky:** worldspawn's `skyname` is kept, and its six `skybox/<name>` faces come in as materials.
@@ -64,7 +72,7 @@ Empty groups are left out.
 | World | World brushes with a face the game draws |
 | Skybox3D | Brushes and entities in the 3D skybox, the part of the map `sky_camera` sees |
 | BrushCollision | World brushes made only of tool materials, such as clips, nodraw and skybox walls; starts hidden |
-| LadderCollision | Ladder brushes; starts hidden |
+| LadderCollision | Ladder brushes, each a `func_ladder` entity; starts hidden |
 | SourceEntities | Triggers, brush entities, teleport destinations and every other entity |
 | Props | `prop_` entities, static props included |
 | SourceEnvironment | Lights, `env_sun`, fog, tonemap and shadow controllers |
@@ -81,6 +89,16 @@ A drawn brush's clip sides, such as the player clip under a surf ramp, come in a
 A port keeps the map's VRAD lightmaps in its asset folder, and the Lit view and Bake Lighting use them on every face that has not moved (see [Baked lighting](../lighting.md#baked-lighting)).
 Displacements keep theirs too, blended terrain included.
 Faces you move or add are baked from the map's lights, so the rest of the map keeps the light it had in Counter-Strike: Source.
+
+The port is lit the way SurfsUp's SourceGD importer lights a map, so it looks the same in the game:
+
+- A map without HDR lighting has its luxels run through the curve Source shows them by, which lifts the dark end and caps the bright one.
+- The world gets `lightmap_mode` set to `unshaded` and `lightmap_gain` set to `2`: the game draws lightmapped faces unlit, as their texture times twice their lightmap, with no `LightmapGI`.
+- The `light_environment` gets the look as keys: Reinhard tonemapping at exposure 1.35 and white 4, saturation 1.1, an ambient color in the hue of the lightmaps at energy 0.3, a sun energy of a hundredth of the `_light` brightness kept between 0.1 and 0.6, shadows out to 400 meters, auto exposure, and glow when the map has HDR lighting.
+  An `env_fog_controller` with fog enabled adds depth fog with its color, start, end and density.
+- A static prop keeps the color VRAD gave each of its vertices (the map's `sp_<n>.vhv` files), and the game draws it unlit by them.
+  Materials that are unlit, self-illuminated, additive or fogless, cutouts that draw one side and translucent ones that draw both keep the scene's light instead.
+- Prop materials have no specular shine.
 
 ## Limits
 
@@ -99,7 +117,7 @@ Importing a `.bsp` while the map uses the SurfsUp SDK converts it to SurfsUp as 
 - one `info_player_start` stands in for Counter-Strike's spawns;
 - `trigger_teleport` becomes `teleport_zone`, its `target` the zone's destination, and `info_teleport_destination` becomes `teleport_destination`;
 - `trigger_push` becomes `zone_booster` and `trigger_hurt` becomes `kill_box`;
-- `func_wall` and `func_brush` join the world, so they stay solid and visible;
+- `func_wall`, `func_brush`, doors and the other solid brush entities keep their class and keys, and the game makes each a static body that follows its `collision` and `visible` keys;
 - buy zones, bomb targets and other Counter-Strike game modes are removed.
 
 The status line counts what changed; undo once to keep the map as it came.
@@ -111,7 +129,9 @@ What is left is done by hand:
 2. Switch to **Objects** (`Alt+2`) or **Solids** (`Alt+3`), since in Groups mode a click selects a whole import group.
 3. **Start and finish:** CS:S surf maps keep these in the server's timer, not in the map.
    With the server's SurfTimer zone file for the map (`surf_x.zon`), choose **File > Import > SurfTimer zones**: each course's start and finish come in as `zone_start` and `zone_finish`, bonuses with their `course_id`, and the main course's stages and checkpoints as `zone_split` in order.
-   Without one, click `zone_start` in the Entities tab, select the start platform and choose **Tools > Zone from Selection**, then do the same with `zone_finish`.
+   With the map's Momentum Mod zone file (`surf_x.json`), choose **File > Import > Momentum Mod zones** instead: every track's start, finish and checkpoints come in the same way, bonus checkpoints as that course's `zone_split`s, and the areas that allow bunny hopping as `bhop_zone`s.
+   A zone drawn as an outline keeps its shape, and one made of several regions is one entity with a brush for each; cancel zones are left out, since SurfsUp has none.
+   Without either, click `zone_start` in the Entities tab, select the start platform and choose **Tools > Zone from Selection**, then do the same with `zone_finish`.
 4. Run **Tools > Check for Problems** (`Alt+P`) and fix what is left; it lists every class the SurfsUp SDK does not define.
 
 ![The class list at the top of the inspector, open on a SurfsUp zone, listing zone_start, zone_finish, kill_box, teleport_zone and the other brush classes](img/bsp-class.webp)

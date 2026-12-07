@@ -67,6 +67,14 @@ func _initialize() -> void:
 					"lightmapped displacements carry UV2")
 	bumpy.free()
 
+	(root.get_or_add("properties", []) as Array).append(["lightmap_mode", "unshaded"])
+	_write(MAP, JSON.stringify(doc).to_utf8_buffer())
+	var unlit: MapCraftMap = _build()
+	_expect(unlit.get_node_or_null("BakedLighting") == null, \
+			"an unshaded map has no LightmapGI")
+	_expect(_draws_lightmap(unlit), "an unshaded map draws its lightmap in the material")
+	unlit.free()
+
 	_write(LIGHTING, "MCLM nonsense".to_utf8_buffer())
 	var damaged: MapCraftMap = _build()
 	_expect(damaged.get_node_or_null("BakedLighting") == null, \
@@ -88,6 +96,26 @@ func _first_brush(node: Dictionary, displaced: bool) -> Dictionary:
 		if not found.is_empty():
 			return found
 	return {}
+
+
+func _draws_lightmap(node: Node) -> bool:
+	var instance: MeshInstance3D = node as MeshInstance3D
+	if instance != null and instance.mesh != null:
+		for s: int in instance.mesh.get_surface_count():
+			var material: Material = instance.get_active_material(s)
+			var base: BaseMaterial3D = material as BaseMaterial3D
+			if base != null and base.detail_albedo != null \
+			and base.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+				return true
+			var shader: ShaderMaterial = material as ShaderMaterial
+			var gain: Variant = shader.get_shader_parameter("prelit_gain") \
+					if shader != null else null
+			if gain is float and gain > 0.0:
+				return true
+	for child: Node in node.get_children():
+		if _draws_lightmap(child):
+			return true
+	return false
 
 
 # A one-slice .mclight lighting every face of brush `node` from one texel.

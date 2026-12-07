@@ -9,13 +9,13 @@ use valve::{Files, Library, u16_at};
 use crate::bsp::{BRUSHES, BRUSHSIDES, Bsp, DISPINFO, ENTITIES, PAKFILE, PLANES, Tree, texinfos};
 use crate::byte_reader::{c_str, f32_at, i16_at, i32_at, index, vec_at};
 use crate::disp::{Disps, displacements};
-use crate::entity::{Section, is_spawn, section, spawn_of, spawn_point};
+use crate::entity::{Section, environment, is_spawn, prop_passable, section, spawn_of, spawn_point, spawned};
 use crate::key_values::{key, parse_entities, rotation, vector};
 use crate::light;
 use crate::mapcraft::plugin::types::{Brush, Entity, Group, Output};
 use crate::material::materials;
 use crate::model::static_props;
-use crate::world::{Bounds, CONTENTS_LADDER, Map, owners, skybox_bounds, unclip, within};
+use crate::world::{Bounds, CONTENTS_LADDER, MASK_PLAYERSOLID, Map, owners, pass_through, skybox_bounds, unclip, within};
 
 /// Groups in SourceGD's order, and whether each starts hidden like its collision bodies.
 const GROUPS: [(&str, bool); 7] = [
@@ -64,6 +64,12 @@ pub(crate) fn world_entity(world: &[(String, String)], file: &str) -> Entity {
         .collect();
     let stem = file.rsplit_once('.').map_or(file, |s| s.0);
     properties.push(("ported_from".into(), stem.into()));
+    // Source traces players against whole brushes, so the port collides brush by brush too.
+    properties.push(("collision".into(), "convex".into()));
+    // SourceGD draws lightmapped faces unlit, at twice their baked light.
+    properties.push(("lightmap_mode".into(), "unshaded".into()));
+    properties.push(("lightmap_gain".into(), "2".into()));
+    properties.push(("texture_blend".into(), "linear".into()));
     Entity { classname: "worldspawn".into(), properties, connections: Vec::new(), brushes: Vec::new() }
 }
 
@@ -108,6 +114,9 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
             .filter_map(|&b| map.brush(b, rotation, origin).map(|(brush, surf, bounds)| (b, brush, surf, bounds)))
             .map(|(b, mut brush, surf, bounds)| {
                 unclip(&mut brush);
+                if contents.get(b).is_some_and(|c| c & MASK_PLAYERSOLID == 0) {
+                    pass_through(&mut brush);
+                }
                 (b, brush, surf, bounds)
             })
             .collect();
@@ -119,6 +128,12 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
     let mut entities: Vec<(Entity, Option<Bounds>)> = Vec::new();
     let mut brush_entities = 0;
     let mut world_keys = Vec::new();
+    let named = |k: &[(String, String)], name: &str| key(k, name).map(str::to_ascii_lowercase).filter(|v| !v.is_empty());
+    let windows: BTreeSet<String> = parsed
+        .iter()
+        .filter(|k| key(k, "classname").is_some_and(|c| c.eq_ignore_ascii_case("func_areaportalwindow")))
+        .filter_map(|k| named(k, "target"))
+        .collect();
     for mut keys in parsed {
         let Some(classname) = key(&keys, "classname").map(str::to_string) else { continue };
         if classname.eq_ignore_ascii_case("worldspawn") {
@@ -135,6 +150,11 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
             entity_brushes = built.into_iter().map(|b| b.1).collect();
             keys.retain(|(k, _)| !k.eq_ignore_ascii_case("model"));
             brush_entities += 1;
+            let (passable, hidden) = spawned(&classname, &keys, named(&keys, "targetname").is_some_and(|n| windows.contains(&n)));
+            keys.extend(passable.then(|| ("collision".into(), "none".into())));
+            keys.extend(hidden.then(|| ("visible".into(), "0".into())));
+        } else if section(&classname) == Section::Props && prop_passable(&classname, &keys) {
+            keys.push(("collision".into(), "none".into()));
         }
         keys.retain(|(k, _)| !k.eq_ignore_ascii_case("classname"));
         entities.push((Entity { classname, properties: keys, connections: Vec::new(), brushes: entity_brushes }, bounds));
@@ -144,14 +164,28 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
         warnings.push(format!("displacements: {e}"));
         Disps::default()
     });
-    let lighting = light::lighting(&bsp, &map.planes).unwrap_or_else(|e| {
+    let mut lighting = light::lighting(&bsp, &map.planes).unwrap_or_else(|e| {
         warnings.push(format!("lighting: {e}"));
-        Vec::new()
+        light::Lighting::default()
     });
-    let props = static_props(&bsp).unwrap_or_else(|e| {
+    let fog = entities.iter().find(|e| e.0.classname.eq_ignore_ascii_case("env_fog_controller")).map(|e| e.0.properties.clone());
+    if let Some(sun) = entities.iter_mut().find(|e| e.0.classname.eq_ignore_ascii_case("light_environment")) {
+        environment(&mut sun.0.properties, fog.as_deref(), &lighting);
+    }
+    let pak = bsp.lump(PAKFILE).unwrap_or_else(|e| {
+        warnings.push(format!("embedded files: {e}"));
+        Cow::Borrowed(&[])
+    });
+    let library = Library::new(&pak, files);
+    // Vertex light rides in the lighting blob, so a map without one keeps none.
+    let lit = !lighting.faces.is_empty();
+    let (props, vertex_light) = static_props(&bsp, lighting.hdr, &|file| library.read(file).filter(|_| lit)).unwrap_or_else(|e| {
         warnings.push(e);
-        Vec::new()
+        Default::default()
     });
+    if !vertex_light.is_empty() {
+        light::add_vertex_light(&mut lighting.faces, &vertex_light);
+    }
     let static_props = props.len();
     entities.extend(props.into_iter().map(|p| {
         let at = vector(key(&p.properties, "origin"));
@@ -172,11 +206,6 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
         })
         .map(|f| f.material.as_str())
         .collect();
-    let pak = bsp.lump(PAKFILE).unwrap_or_else(|e| {
-        warnings.push(format!("embedded files: {e}"));
-        Cow::Borrowed(&[])
-    });
-    let library = Library::new(&pak, files);
     let layers: BTreeMap<String, String> = used.iter().filter_map(|m| Some((m.to_string(), library.second_texture(m)?))).collect();
     let sky: Vec<String> =
         key(&world_keys, "skyname").map(|n| SKY_FACES.map(|f| format!("skybox/{}{f}", n.trim().to_ascii_lowercase())).to_vec()).unwrap_or_default();
@@ -189,13 +218,18 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
     let mut groups: Vec<Group> = GROUPS.iter().map(|&(name, hidden)| Group { name: name.into(), hidden, brushes: Vec::new(), entities: Vec::new() }).collect();
     let at = |name: &str| GROUPS.iter().position(|g| g.0 == name).unwrap_or(0);
     for (index, brush, _, bounds) in world {
+        let ladder = contents.get(index).is_some_and(|c| c & CONTENTS_LADDER != 0);
         let name = match () {
             _ if in_skybox(bounds) => "Skybox3D",
-            _ if contents.get(index).is_some_and(|c| c & CONTENTS_LADDER != 0) => "LadderCollision",
+            _ if ladder => "LadderCollision",
             _ if is_tool(&brush) => "BrushCollision",
             _ => "World",
         };
-        if let Some(g) = groups.get_mut(at(name)) {
+        let Some(g) = groups.get_mut(at(name)) else { continue };
+        if ladder {
+            // VBSP folds each func_ladder into the world; the game climbs only what is one again.
+            g.entities.push(Entity { classname: "func_ladder".into(), properties: Vec::new(), connections: Vec::new(), brushes: vec![brush] });
+        } else {
             g.brushes.push(brush);
         }
     }
@@ -224,7 +258,7 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
     }
     groups.retain(|g| !g.brushes.is_empty() || !g.entities.is_empty());
     Ok(Import {
-        output: Output { brushes: Vec::new(), entities: spawn.into_iter().collect(), groups, materials, lighting },
+        output: Output { brushes: Vec::new(), entities: spawn.into_iter().collect(), groups, materials, lighting: lighting.faces },
         world_brushes,
         ramps,
         entities: entity_count,

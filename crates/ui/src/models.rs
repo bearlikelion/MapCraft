@@ -85,8 +85,13 @@ pub(crate) fn model_file(raw: &str) -> Option<String> {
 /// A model a plugin read, as the views draw it.
 pub(crate) fn render_model(path: &str, m: mapcraft_plugin_host::PluginModel) -> Result<Model, String> {
     let textures = m.textures.into_iter().map(|t| mapcraft_render::Picture { width: t.width, height: t.height, rgba: t.rgba }).collect();
-    let parts = m.parts.into_iter().map(|p| mapcraft_render::MeshPart { texture: p.texture, positions: p.positions, uvs: p.uvs, indices: p.indices }).collect();
-    mapcraft_render::mesh_model(path, parts, textures)
+    let parts = m
+        .parts
+        .into_iter()
+        .map(|p| mapcraft_render::MeshPart { texture: p.texture, positions: p.positions, uvs: p.uvs, uv2: p.lightmap_uvs, indices: p.indices })
+        .collect();
+    let hulls = m.hulls;
+    mapcraft_render::mesh_model(path, parts, textures).map(|model| Model { hulls, ..model })
 }
 
 /// `uri` taken from the folder `path` is in, with `..` resolved; `None` when it climbs out.

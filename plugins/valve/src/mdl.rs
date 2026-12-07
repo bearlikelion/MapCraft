@@ -18,6 +18,9 @@ const STRIP_IS_TRILIST: u8 = 1;
 const STRIP_IS_TRISTRIP: u8 = 2;
 /// More of anything than a real model has; a count past it means a damaged file.
 const MAX_COUNT: usize = 1 << 20;
+const LEDGE_NODE: usize = 28;
+/// A `.phy` keeps meters; Source units are inches.
+const PHY_SCALE: f64 = 1.0 / 0.0254;
 
 /// A mesh of the model's first body of each part: its MDL texture name and its triangles.
 pub struct Mesh {
@@ -26,6 +29,8 @@ pub struct Mesh {
     pub uvs: Vec<[f32; 2]>,
     /// Counter-clockwise seen from the front.
     pub indices: Vec<u32>,
+    /// Each position's place in the order VRAD writes a prop's vertex colors (`.vhv`) in.
+    pub light: Vec<u32>,
 }
 
 /// What [`parse`] reads from the three files.
@@ -45,6 +50,8 @@ pub struct Part {
 pub struct Model {
     pub parts: Vec<Part>,
     pub pictures: Vec<Picture>,
+    /// The convex pieces players collide with, from the model's `.phy`; empty without one.
+    pub hulls: Vec<Vec<[f64; 3]>>,
 }
 
 fn get<const N: usize>(b: &[u8], at: usize) -> Option<[u8; N]> {
@@ -182,8 +189,9 @@ pub fn parse(mdl: &[u8], vvd: &[u8], vtx: &[u8]) -> Result<Studio, String> {
     let vertices = vvd_vertices(vvd).ok_or_else(|| bad("VVD"))?;
     let vtx_parts = (count(vtx, 28), pos(vtx, 32));
     let mut meshes = Vec::new();
+    let mut lit = 0u32;
     for p in 0..parts {
-        let read = || -> Option<Vec<Mesh>> {
+        let mut read = || -> Option<Vec<Mesh>> {
             let (Some(vtx_count), Some(vtx_at)) = vtx_parts else { return None };
             if p >= vtx_count {
                 return None;
@@ -208,11 +216,13 @@ pub fn parse(mdl: &[u8], vvd: &[u8], vtx: &[u8]) -> Result<Studio, String> {
                 let texture = textures.get(skin(count(mdl, mesh)?)?).cloned().unwrap_or_default();
                 let vmesh = vmesh_at.checked_add(m.checked_mul(VTX_MESH)?)?;
                 let (groups, group_at) = (count(vtx, vmesh)?, offset(vtx, vmesh, vmesh + 4)?);
-                let mut out_mesh = Mesh { texture, positions: Vec::new(), uvs: Vec::new(), indices: Vec::new() };
+                let mut out_mesh = Mesh { texture, positions: Vec::new(), uvs: Vec::new(), indices: Vec::new(), light: Vec::new() };
                 let mut local: HashMap<usize, u32> = HashMap::new();
                 for g in 0..groups {
                     let group = group_at.checked_add(g.checked_mul(STRIP_GROUP)?)?;
                     let (num_verts, vert_at) = (count(vtx, group)?, offset(vtx, group, group + 4)?);
+                    let first_lit = lit;
+                    lit = lit.saturating_add(u32::try_from(num_verts).ok()?);
                     let corners = strip_triangles(vtx, group)?;
                     for tri in corners.as_chunks::<3>().0 {
                         let mut ids = [0u32; 3];
@@ -229,6 +239,7 @@ pub fn parse(mdl: &[u8], vvd: &[u8], vtx: &[u8]) -> Result<Studio, String> {
                                     let i = u32::try_from(out_mesh.positions.len()).ok()?;
                                     out_mesh.positions.push([16, 20, 24].map(|o| f32_at(vvd, at + o).map_or(0.0, f64::from)));
                                     out_mesh.uvs.push([f32_at(vvd, at + 40).unwrap_or(0.0), f32_at(vvd, at + 44).unwrap_or(0.0)]);
+                                    out_mesh.light.push(first_lit.saturating_add(u32::try_from(v).ok()?));
                                     local.insert(global, i);
                                     i
                                 }
@@ -242,11 +253,78 @@ pub fn parse(mdl: &[u8], vvd: &[u8], vtx: &[u8]) -> Result<Studio, String> {
                     out.push(out_mesh);
                 }
             }
+            // VRAD's colors go on through the part's other bodies before the next part's.
+            let others = |m: usize| -> Option<u32> {
+                let vmodel = vmodel.checked_add(m.checked_mul(8)?)?;
+                let lod = offset(vtx, vmodel, vmodel + 4)?;
+                let vmesh_at = offset(vtx, lod, lod + 4)?;
+                let (mut vertices, mut groups) = (0u32, 0usize);
+                for mesh in 0..count(vtx, lod)? {
+                    let vmesh = vmesh_at.checked_add(mesh.checked_mul(VTX_MESH)?)?;
+                    let group_at = offset(vtx, vmesh, vmesh + 4)?;
+                    for g in 0..count(vtx, vmesh)? {
+                        groups += 1;
+                        if groups > MAX_COUNT {
+                            return None;
+                        }
+                        vertices = vertices.saturating_add(u32::try_from(count(vtx, group_at.checked_add(g.checked_mul(STRIP_GROUP)?)?)?).ok()?);
+                    }
+                }
+                Some(vertices)
+            };
+            lit = (1..count(vtx, vpart)?.min(64)).map_while(others).fold(lit, u32::saturating_add);
             Some(out)
         };
         meshes.extend(read().ok_or_else(|| bad("body part"))?);
     }
     Ok(Studio { cdmaterials, meshes })
+}
+
+/// The convex pieces of a `.phy`'s first solid, the one a static prop collides with, in the model's space.
+pub fn hulls(phy: &[u8]) -> Vec<Vec<[f64; 3]>> {
+    let mut out = Vec::new();
+    let walk = |out: &mut Vec<Vec<[f64; 3]>>| -> Option<()> {
+        let header = usize::try_from(i32_at(phy, 0)?).ok().filter(|h| *h >= 16)?;
+        let size = usize::try_from(i32_at(phy, header)?).ok().filter(|s| *s > 0)?;
+        let data = header.checked_add(4)?;
+        let end = data.checked_add(size).filter(|e| *e <= phy.len())?;
+        // A `VPHY` header of type 0 comes before the surface; older files hold the surface alone.
+        let surface = match get(phy, data)? {
+            [b'V', b'P', b'H', b'Y'] if u16_at(phy, data + 6)? == 0 => data + 28,
+            [b'V', b'P', b'H', b'Y'] => return None,
+            _ => data,
+        };
+        let mut stack = vec![offset(phy, surface, surface.checked_add(32)?).filter(|root| *root > surface)?];
+        for _ in 0..MAX_COUNT {
+            let Some(node) = stack.pop() else { break };
+            let Some(right) = i32_at(phy, node).filter(|_| node < end) else { continue };
+            // Only the leaves hold pieces; the nodes above them hold their bounds.
+            if right != 0 {
+                stack.extend(offset(phy, node, node));
+                stack.push(node + LEDGE_NODE);
+                continue;
+            }
+            let Some(ledge) = offset(phy, node, node + 4) else { continue };
+            let (Some(points), Some(triangles)) = (offset(phy, ledge, ledge), u16_at(phy, ledge.saturating_add(12))) else { continue };
+            let mut ids: Vec<u16> =
+                (0..usize::from(triangles) * 3).filter_map(|k| u16_at(phy, ledge.checked_add(16 + (k / 3) * 16 + 4 + (k % 3) * 4)?)).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            let point = |id: &u16| {
+                let at = points.checked_add(usize::from(*id) * 16)?;
+                let [x, y, z] = [0, 4, 8].map(|o| f32_at(phy, at + o).map(f64::from));
+                // The file's Y points down and its Z is Source's Y.
+                Some([x? * PHY_SCALE, z? * PHY_SCALE, -y? * PHY_SCALE])
+            };
+            let hull: Vec<[f64; 3]> = ids.iter().filter_map(point).collect();
+            if hull.len() >= 4 && hull.len() == ids.len() {
+                out.push(hull);
+            }
+        }
+        Some(())
+    };
+    walk(&mut out);
+    out
 }
 
 /// The model at `path`, such as `models/props/de_dust/du_crate_64x64.mdl`, with its pictures no
@@ -266,7 +344,7 @@ pub fn load(library: &Library, path: &str, max: usize) -> Result<Model, String> 
     let parts = studio
         .meshes
         .into_iter()
-        .map(|mesh| {
+        .map(|mut mesh| {
             let texture = normalize(&mesh.texture);
             let candidates: Vec<String> = studio.cdmaterials.iter().map(|dir| format!("{dir}{texture}")).chain([texture.clone()]).collect();
             let material = candidates.iter().find(|c| library.has(&format!("materials/{c}.vmt"))).or(candidates.first()).cloned().unwrap_or_default();
@@ -276,10 +354,14 @@ pub fn load(library: &Library, path: &str, max: usize) -> Result<Model, String> 
                     pictures.len() - 1
                 })
             });
+            if !library.takes_vertex_light(&material) {
+                mesh.light.clear();
+            }
             Part { material, picture, mesh }
         })
         .collect();
-    Ok(Model { parts, pictures })
+    let hulls = library.read(&format!("{stem}.phy")).map(|phy| hulls(&phy)).unwrap_or_default();
+    Ok(Model { parts, pictures, hulls })
 }
 
 #[cfg(test)]
@@ -287,6 +369,41 @@ mod tests {
     use super::*;
 
     const MODEL: usize = 148;
+
+    #[test]
+    fn a_phy_gives_its_first_solids_pieces() {
+        let mut phy = Vec::new();
+        int(&mut phy, 0, 16);
+        int(&mut phy, 8, 1);
+        let data = 20;
+        put(&mut phy, data, b"VPHY");
+        let surface = data + 28;
+        let (node, ledge, points) = (surface + 48, surface + 48 + LEDGE_NODE, surface + 48 + LEDGE_NODE + 16 + 4 * 16);
+        int(&mut phy, surface + 32, 48);
+        int(&mut phy, node + 4, LEDGE_NODE as i32);
+        int(&mut phy, ledge, (points - ledge) as i32);
+        put(&mut phy, ledge + 12, &4u16.to_le_bytes());
+        for (t, corners) in [[0u16, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]].iter().enumerate() {
+            for (e, id) in corners.iter().enumerate() {
+                put(&mut phy, ledge + 16 + t * 16 + 4 + e * 4, &id.to_le_bytes());
+            }
+        }
+        for (i, p) in [[0.0f32, 0.0, 0.0], [0.0254, 0.0, 0.0], [0.0, 0.0254, 0.0], [0.0, 0.0, 0.0254]].iter().enumerate() {
+            for (k, v) in p.iter().enumerate() {
+                put(&mut phy, points + i * 16 + k * 4, &v.to_le_bytes());
+            }
+        }
+        let size = phy.len() - data;
+        int(&mut phy, 16, size as i32);
+        let round =
+            |hulls: Vec<Vec<[f64; 3]>>| hulls.into_iter().map(|h| h.into_iter().map(|p| p.map(|v| v.round() as i32)).collect::<Vec<_>>()).collect::<Vec<_>>();
+        assert_eq!(round(hulls(&phy)), [[[0, 0, 0], [1, 0, 0], [0, 0, -1], [0, 1, 0]]]);
+        for cut in 0..phy.len() {
+            hulls(&phy[..cut]);
+        }
+        int(&mut phy, node, 1);
+        assert!(hulls(&phy).is_empty(), "a tree that loops ends");
+    }
 
     fn put(b: &mut Vec<u8>, at: usize, v: &[u8]) {
         if b.len() < at + v.len() {
@@ -384,6 +501,7 @@ mod tests {
         assert_eq!(mesh.positions, [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 0.0, 10.0]]);
         assert_eq!(mesh.uvs[1], [1.0, 1.0]);
         assert_eq!(mesh.indices, [0, 2, 1], "Source's clockwise front turned counter-clockwise");
+        assert_eq!(mesh.light, [0, 1, 2], "each vertex's place in its strip group");
     }
 
     #[test]

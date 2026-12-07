@@ -15,8 +15,50 @@ const TEXINFO_SIZE: usize = 72;
 const DISPINFO_SIZE: usize = 176;
 const SURF_UNLIT: i32 = 0x2 | 0x4 | 0x80 | 0x400;
 
-/// Every lit face's plane, luxel mapping, outline and style 0 luxels, in the layout `mapcraft_light::vrad` documents.
-pub(crate) fn lighting(bsp: &Bsp, planes: &[(DVec3, f64)]) -> Result<Vec<u8>, String> {
+/// The light a map was compiled with.
+#[derive(Default)]
+pub(crate) struct Lighting {
+    /// Every lit face, in the layout `mapcraft_light::vrad` documents.
+    pub(crate) faces: Vec<u8>,
+    pub(crate) hdr: bool,
+    /// The mean of the map's luxels, whose hue tints what the lightmaps do not light.
+    pub(crate) average: DVec3,
+}
+
+fn luxel(l: &[u8; 4]) -> DVec3 {
+    DVec3::new(f64::from(l[0]), f64::from(l[1]), f64::from(l[2])) * (2f64.powi(i32::from(l[3] as i8)) / 255.0)
+}
+
+/// A luxel as Source's LDR path shows it: kept as half its gamma 2.2 value, read back as sRGB and scaled by 2^2.2, which lifts the dark end and caps the bright one.
+fn shown(l: &[u8; 4]) -> [u8; 4] {
+    let gamma = luxel(l).max(DVec3::ZERO).powf(1.0 / 2.2) * 0.5;
+    let gamma = gamma / gamma.max_element().max(1.0);
+    let linear = gamma.to_array().map(|g| if g <= 0.04045 { g / 12.92 } else { ((g + 0.055) / 1.055).powf(2.4) } * 4.594_793_42);
+    exp32(DVec3::from_array(linear))
+}
+
+/// Linear light as a ColorRGBExp32.
+pub(crate) fn exp32(linear: DVec3) -> [u8; 4] {
+    let peak = linear.max_element();
+    if peak <= 0.0 {
+        return [0; 4];
+    }
+    let exponent = peak.log2().ceil().clamp(-128.0, 127.0);
+    let [r, g, b] = linear.to_array().map(|v| (v * 255.0 / 2f64.powf(exponent)).round().clamp(0.0, 255.0) as u8);
+    [r, g, b, exponent as i8 as u8]
+}
+
+/// Ends the blob with light baked per model vertex: each entry a prop's ColorRGBExp32 colors.
+pub(crate) fn add_vertex_light(blob: &mut Vec<u8>, entries: &[Vec<u8>]) {
+    blob.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for entry in entries {
+        blob.extend_from_slice(&((entry.len() / 4) as u32).to_le_bytes());
+        blob.extend_from_slice(entry.get(..entry.len() / 4 * 4).unwrap_or_default());
+    }
+}
+
+/// Every lit face's plane, luxel mapping, outline and style 0 luxels, as SourceGD's lightmap shader shows them.
+pub(crate) fn lighting(bsp: &Bsp, planes: &[(DVec3, f64)]) -> Result<Lighting, String> {
     // HDR wherever the map has it, as Source's Map_CheckForHDR picks.
     let hdr = bsp.lump_size(LIGHTING_HDR) > 0 && bsp.lump_size(WORLDLIGHTS_HDR) > 0;
     let hdr = hdr || bsp.lump_size(LIGHTING) == 0;
@@ -67,12 +109,34 @@ pub(crate) fn lighting(bsp: &Bsp, planes: &[(DVec3, f64)]) -> Result<Vec<u8>, St
             faces.extend_from_slice(&(v as u32).to_le_bytes());
         }
         points.iter().flat_map(|p| p.to_array()).for_each(|v| faces.extend_from_slice(&(v as f32).to_le_bytes()));
-        faces.extend_from_slice(luxels);
+        if hdr {
+            faces.extend_from_slice(luxels);
+        } else {
+            faces.extend(luxels.as_chunks::<4>().0.iter().flat_map(shown));
+        }
         count += 1;
     }
     let mut out = b"MCVR".to_vec();
     out.extend_from_slice(&1u32.to_le_bytes());
     out.extend_from_slice(&count.to_le_bytes());
     out.extend(faces);
-    Ok(out)
+    let all = lighting.as_chunks::<4>().0;
+    let sampled = all.iter().step_by((all.len() / 50_000).max(1));
+    let average = sampled.clone().map(luxel).sum::<DVec3>() / (sampled.count().max(1) as f64);
+    Ok(Lighting { faces: out, hdr, average })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ldr_luxels_come_out_as_source_shows_them() {
+        let light = |l: [u8; 4]| luxel(&shown(&l));
+        assert!((light([255, 255, 255, 0]).x - 0.983).abs() < 0.01, "full light stays put");
+        assert!((light([26, 26, 26, 0]).x - 0.122).abs() < 0.005, "the dark end is lifted, 0.102 to 0.122");
+        let hot = light([255, 128, 0, 4]);
+        assert!((hot.x - 4.594).abs() < 0.03 && hot.y > 1.0 && hot.y < hot.x && hot.z == 0.0, "overbright light is capped and keeps its hue: {hot}");
+        assert_eq!(shown(&[0, 0, 0, 0]), [0; 4]);
+    }
 }

@@ -230,7 +230,7 @@ The official SDKs bring these plugins with them:
 | Plugin | Adds |
 |---|---|
 | `godot` | Lists a Godot project's `.tres` materials, previewed by their texture or color, plus images no material uses |
-| `surfsup` | The Surf Ramp and Bhop Platforms generators (see [Surf ramps and bhop](surf.md)), and **File > Import > SurfsUp SDK map** for maps made with the SurfsUp SDK in Godot (see [Import a SurfsUp SDK map](importing-sdk.md)), and **File > Import > SurfTimer zones** for the timer zones of a ported surf map (see [Import a BSP map](importing-bsp.md#zone-a-css-surf-map-for-surfsup)) |
+| `surfsup` | The Surf Ramp and Bhop Platforms generators (see [Surf ramps and bhop](surf.md)), and **File > Import > SurfsUp SDK map** for maps made with the SurfsUp SDK in Godot (see [Import a SurfsUp SDK map](importing-sdk.md)), and **File > Import > SurfTimer zones** and **File > Import > Momentum Mod zones** for the timer zones of a ported surf map (see [Import a BSP map](importing-bsp.md#zone-a-css-surf-map-for-surfsup)) |
 | `source-bsp` | **File > Import > Source BSP**; see [Import a BSP map](importing-bsp.md) |
 | `source` | A Source game's materials, and **File > Import** and **File > Export** of Hammer `.vmf` files; see [Counter-Strike: Source](cstrike.md) |
 | `quake` | Textures from Quake WAD files, Quake's models in the views, and **File > Import > Quake map** and **File > Export > Quake map (Valve220)**; see [TrenchBroom and func_godot](trenchbroom.md) |

@@ -88,6 +88,8 @@ pub struct Picture {
 pub struct PluginModel {
     pub parts: Vec<PluginModelPart>,
     pub textures: Vec<Picture>,
+    /// The convex pieces it collides with, each at least four finite corners; `None` collides with its triangles.
+    pub hulls: Option<Vec<Vec<mapcraft_geom::DVec3>>>,
 }
 
 /// Triangles sharing one texture; `indices` are checked to stay within `positions`.
@@ -99,8 +101,9 @@ pub struct PluginModelPart {
     pub indices: Vec<u32>,
     /// The SDK material a compiled map names, which the Lit view shows in place of `texture`.
     pub material: Option<String>,
-    /// Index into the textures of baked light; `lightmap_uvs` has one coordinate per position when it is set.
+    /// Index into the textures of baked light, addressed by `lightmap_uvs`.
     pub lightmap: Option<usize>,
+    /// One coordinate per position or none; without a `lightmap` they are the model's second UV set.
     pub lightmap_uvs: Vec<[f32; 2]>,
 }
 
@@ -109,7 +112,7 @@ mod bindings {
 }
 
 /// The `wit/plugin.wit` package version plugins must import.
-pub const API: &str = "0.5.0";
+pub const API: &str = "0.6.0";
 
 use bindings::Plugin as Bindings;
 use bindings::mapcraft::plugin::{host, types};

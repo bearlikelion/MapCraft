@@ -121,7 +121,7 @@ impl Guest for Quake {
                 lightmap_uvs: p.lightmap_uvs.into_iter().map(|[u, v]| (u, v)).collect(),
             })
             .collect();
-        Ok(Model { parts, textures })
+        Ok(Model { parts, textures, hulls: None })
     }
 
     fn validate(_map: MapData) -> Vec<Issue> {
