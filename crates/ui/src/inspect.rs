@@ -350,7 +350,11 @@ impl MapCraftApp {
     }
 
     /// `(targetname, classname)` of every named entity, sorted, one per name.
-    pub(crate) fn target_names(&self) -> Vec<(String, String)> {
+    pub(crate) fn target_names(&self) -> std::rc::Rc<Vec<(String, String)>> {
+        self.targets.get_or_init(|| std::rc::Rc::new(self.read_target_names())).clone()
+    }
+
+    fn read_target_names(&self) -> Vec<(String, String)> {
         let map = &self.session.map;
         let names = mapcraft_engine::target_names(map);
         let mut out: Vec<(String, String)> = map

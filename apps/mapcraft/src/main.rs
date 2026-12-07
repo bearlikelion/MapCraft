@@ -30,7 +30,11 @@ fn main() -> eframe::Result<()> {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(e) => log::warn!("window icon: {e}"),
     }
-    let native = eframe::NativeOptions { viewport, ..Default::default() };
+    let mut native = eframe::NativeOptions { viewport, ..Default::default() };
+    // The Vulkan validation layer a debug build loads costs milliseconds a frame; WGPU_VALIDATION=1 brings it back.
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut native.wgpu_options.wgpu_setup {
+        setup.instance_descriptor.flags = (eframe::wgpu::InstanceFlags::from_build_config() - eframe::wgpu::InstanceFlags::VALIDATION).with_env();
+    }
     eframe::run_native(mapcraft_ui::BRAND, native, Box::new(move |cc| Ok(Box::new(MapCraftApp::new(cc, options)))))
 }
 

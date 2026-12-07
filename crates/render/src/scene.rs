@@ -124,6 +124,13 @@ impl From<&str> for BatchKey {
     }
 }
 
+/// Model wireframes: each corner once, and the pairs of corners the lines join.
+#[derive(Clone, Debug, Default)]
+pub struct Wire {
+    pub points: Vec<LineVertex>,
+    pub lines: Vec<u32>,
+}
+
 /// CPU-side geometry for the whole map, grouped by what it is drawn with.
 #[derive(Clone, Debug, Default)]
 pub struct SceneData {
@@ -131,6 +138,7 @@ pub struct SceneData {
     /// Point entity boxes, models and blended displacements by material, which a baked map leaves in place.
     pub points: BTreeMap<BatchKey, Vec<MeshVertex>>,
     pub edges: Vec<LineVertex>,
+    pub wire: Wire,
     /// Drawn over everything.
     pub selected_edges: Vec<LineVertex>,
     /// Faces with tool materials (triggers, clips) and untextured brush entity faces, drawn see-through after everything else.
@@ -393,7 +401,7 @@ pub fn build_scene(
                     let clip = selected.then(|| playing_clip(&model, e)).flatten();
                     let mut posed = BTreeMap::new();
                     let points = if clip.is_some() { &mut posed } else { &mut scene.points };
-                    push_model(points, &mut scene.edges, &model, &at, None, selected, edge);
+                    push_model(points, &mut scene.wire, &model, &at, None, selected, edge);
                     if let Some(clip) = clip {
                         scene.playing.push(Playing { id, model: model.clone(), at, clip, repeat: Repeat::of(e) });
                     }
@@ -579,7 +587,7 @@ fn read_quake_world(world: &Entity, scene: &mut SceneData) {
 /// Adds a placed model's triangles to the batches of its textures, and its wireframe.
 pub(crate) fn push_model(
     batches: &mut BTreeMap<BatchKey, Vec<MeshVertex>>,
-    edges: &mut Vec<LineVertex>,
+    wire: &mut Wire,
     model: &Model,
     at: &DMat4,
     pose: Option<&[Pose]>,
@@ -606,12 +614,10 @@ pub(crate) fn push_model(
                 blend: 0.0,
             })
         }));
-        for [a, b] in &part.edges {
-            if let (Some(a), Some(b)) = (world.get(*a as usize), world.get(*b as usize)) {
-                edges.push(LineVertex::new(*a, edge));
-                edges.push(LineVertex::new(*b, edge));
-            }
-        }
+        let Ok(first) = u32::try_from(wire.points.len()) else { continue };
+        let inside = |i: &u32| (*i as usize) < world.len();
+        wire.lines.extend(part.edges.iter().filter(|e| e.iter().all(inside)).flatten().map(|i| first.saturating_add(*i)));
+        wire.points.extend(world.iter().map(|p| LineVertex::new(*p, edge)));
     }
 }
 
@@ -1024,7 +1030,8 @@ mod tests {
         let scene = build_scene(&map, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &style, false, None);
         assert_eq!(scene.points[&BatchKey::from("quad.glb#0")].len(), 6, "two triangles under the model's texture");
         assert!(!scene.points.contains_key(&BatchKey::default()), "no box");
-        assert_eq!(scene.edges.len(), 10, "five wireframe edges");
+        assert_eq!((scene.wire.points.len(), scene.wire.lines.len()), (4, 10), "five wireframe edges between four corners");
+        assert!(scene.wire.lines.iter().all(|i| *i < 4) && scene.edges.is_empty());
 
         let scene = build_scene(&map, &BTreeSet::from([id]), &BTreeSet::new(), &|_| None, &style, false, None);
         assert_eq!(scene.selected_edges.len(), 24, "a selected model is boxed");

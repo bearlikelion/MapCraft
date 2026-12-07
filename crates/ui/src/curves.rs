@@ -289,10 +289,10 @@ impl MapCraftApp {
     /// Lines for every visible path, the selected ones' handles, and the axis of a selected spin.
     pub(crate) fn path_lines(&self, out: &mut Vec<LineVertex>) {
         let map = self.view_map();
-        let visible = map.visible_nodes();
+        let mut visible = None;
         let color = egui::Rgba::from(PATH_COLOR).to_array();
         for (id, n) in map.nodes() {
-            let (Some(p), true) = (path_of(&n.kind), visible.contains(&id)) else { continue };
+            let Some(p) = path_of(&n.kind).filter(|_| visible.get_or_insert_with(|| map.visible_nodes()).contains(&id)) else { continue };
             let c = if self.session.selection.contains(&self.owner(id)) { SELECTED_EDGE } else { color };
             for w in p.polyline(24).windows(2) {
                 out.extend([LineVertex::new(w[0], c), LineVertex::new(w[1], c)]);

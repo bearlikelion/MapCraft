@@ -12,6 +12,7 @@ mod scene;
 mod sheet;
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use mapcraft_geom::{DMat4, DVec2, DVec3, DVec4};
 use mapcraft_map::{AntiTile, NodeId, ROOT};
@@ -209,6 +210,8 @@ pub struct Target {
     screen_view: wgpu::TextureView,
     globals: wgpu::Buffer,
     globals_bind: wgpu::BindGroup,
+    /// [`flat_key`] of the 2D picture it holds, so the same one is not drawn again.
+    flat: std::cell::Cell<Option<u64>>,
 }
 
 pub struct Renderer {
@@ -252,7 +255,11 @@ pub struct Renderer {
     skies: std::collections::HashSet<String>,
     batches: Vec<Batch>,
     edges: Option<(wgpu::Buffer, u32)>,
+    /// The scene's [`scene::Wire`]: its points, its lines and how many indices those hold.
+    wire: Option<(wgpu::Buffer, wgpu::Buffer, u32)>,
     selected_edges: Option<(wgpu::Buffer, u32)>,
+    /// Counts the scenes set, so a 2D view knows when its lines changed.
+    scene_serial: u64,
     translucent: Option<(wgpu::Buffer, u32)>,
     lights: Vec<Light>,
     ambient: [f32; 3],
@@ -539,7 +546,9 @@ impl Renderer {
             materials: HashMap::new(),
             batches: Vec::new(),
             edges: None,
+            wire: None,
             selected_edges: None,
+            scene_serial: 0,
             translucent: None,
             lights: Vec::new(),
             ambient: [0.0; 3],
@@ -580,7 +589,7 @@ impl Renderer {
             let mut batches = std::collections::BTreeMap::new();
             for (p, _, last) in &self.playing {
                 let pose = p.model.rig.as_ref().and_then(|r| r.pose(p.clip, last.unwrap_or(0.0)));
-                scene::push_model(&mut batches, &mut Vec::new(), &p.model, &p.at, pose.as_deref(), true, SELECTED_EDGE);
+                scene::push_model(&mut batches, &mut Default::default(), &p.model, &p.at, pose.as_deref(), true, SELECTED_EDGE);
             }
             // ponytail: fresh buffers per posed frame; reuse them if many models play at once.
             self.posed = (batches.into_iter().filter(|(_, v)| !v.is_empty()))
@@ -908,8 +917,16 @@ impl Renderer {
             .map(|(key, v, brush)| Batch { key, buffer: buffer("batch", bytemuck::cast_slice(v)), count: v.len() as u32, brush })
             .collect();
         let lines = |v: &[LineVertex]| (!v.is_empty()).then(|| (buffer("lines", bytemuck::cast_slice(v)), v.len() as u32));
-        eprintln!("PERFTMP edges {} selected {} batches {}", scene.edges.len(), scene.selected_edges.len(), scene.batches.len());
+        self.scene_serial = self.scene_serial.wrapping_add(1);
         self.edges = lines(&scene.edges);
+        self.wire = (!scene.wire.lines.is_empty()).then(|| {
+            let lines = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("wire"),
+                contents: bytemuck::cast_slice(&scene.wire.lines),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+            (buffer("wire", bytemuck::cast_slice(&scene.wire.points)), lines, scene.wire.lines.len() as u32)
+        });
         self.selected_edges = lines(&scene.selected_edges);
         self.translucent =
             (!scene.translucent.is_empty()).then(|| (buffer("translucent", bytemuck::cast_slice(&scene.translucent)), scene.translucent.len() as u32));
@@ -1012,7 +1029,7 @@ impl Renderer {
             layout: &self.globals_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }],
         });
-        Target { size, msaa, depth, texture, view, display, screen, screen_view, globals, globals_bind }
+        Target { size, msaa, depth, texture, view, display, screen, screen_view, globals, globals_bind, flat: Default::default() }
     }
 
     /// Copies a rendered target back as tightly packed RGBA rows, waiting for the GPU.
@@ -1074,6 +1091,10 @@ impl Renderer {
     /// Draws the scene into `target`; `grid` is the grid spacing, `overlay` lines draw on top.
     pub fn render(&self, target: &Target, camera: &Camera, mode: RenderMode, grid: Option<f64>, overlay: &[LineVertex]) {
         let size = DVec2::new(f64::from(target.size[0]), f64::from(target.size[1]));
+        let key = camera.is_2d().then(|| flat_key(self.scene_serial, camera, size, grid, overlay));
+        if target.flat.replace(key) == key && key.is_some() {
+            return;
+        }
         let lit = mode == RenderMode::Lit;
         let baked = lit && !camera.is_2d() && !self.bake.is_empty() && !self.bake_stale;
         // A bake that blends displacements itself stands in for the live ones too.
@@ -1256,12 +1277,17 @@ impl Renderer {
                 pass.set_vertex_buffer(0, b.slice(..));
                 pass.draw(0..*n, 0..1);
             }
-            if let Some((b, n)) = &self.edges
-                && (camera.is_2d() || mode == RenderMode::Wireframe)
-            {
+            if camera.is_2d() || mode == RenderMode::Wireframe {
                 pass.set_pipeline(if camera.is_2d() { &self.overlay_pipeline } else { &self.line_pipeline });
-                pass.set_vertex_buffer(0, b.slice(..));
-                pass.draw(0..*n, 0..1);
+                if let Some((b, n)) = &self.edges {
+                    pass.set_vertex_buffer(0, b.slice(..));
+                    pass.draw(0..*n, 0..1);
+                }
+                if let Some((points, lines, n)) = &self.wire {
+                    pass.set_vertex_buffer(0, points.slice(..));
+                    pass.set_index_buffer(lines.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..*n, 0, 0..1);
+                }
             }
             pass.set_pipeline(&self.overlay_pipeline);
             for (b, n) in self.selected_edges.iter().chain(overlay_buf.as_ref().map(|b| (b.clone(), overlay.len() as u32)).as_ref()) {
@@ -1284,7 +1310,7 @@ impl Renderer {
         let size = DVec2::new(f64::from(target.size[0]), f64::from(target.size[1]));
         self.queue.write_buffer(&target.globals, 0, bytemuck::bytes_of(&Globals::unlit(&camera, size, 0.0)));
         let mut batches = std::collections::BTreeMap::new();
-        scene::push_model(&mut batches, &mut Vec::new(), model, &DMat4::IDENTITY, None, false, WORLD_EDGE);
+        scene::push_model(&mut batches, &mut Default::default(), model, &DMat4::IDENTITY, None, false, WORLD_EDGE);
         let textures: HashMap<String, wgpu::BindGroup> = (model.textures.iter().enumerate())
             .filter(|(_, p)| self.fits(p.width, p.height, &p.rgba))
             .map(|(i, p)| {
@@ -1348,6 +1374,14 @@ impl Globals {
             lights: [Light::default(); MAX_LIGHTS],
         }
     }
+}
+
+/// A hash of all a 2D view draws: the scene's lines, the grid and the overlay, as the camera sees them.
+fn flat_key(scene: u64, camera: &Camera, size: DVec2, grid: Option<f64>, overlay: &[LineVertex]) -> u64 {
+    let mut h = DefaultHasher::new();
+    (scene, grid.map(f64::to_bits), camera.view_proj(size).to_cols_array().map(f64::to_bits)).hash(&mut h);
+    bytemuck::cast_slice::<_, u8>(overlay).hash(&mut h);
+    h.finish()
 }
 
 /// A pass drawing into `target` cleared to `bg`, with the target's globals bound.
@@ -1582,6 +1616,28 @@ fn grid_lines(out: &mut Vec<LineVertex>, camera: &Camera, size: DVec2, grid: f64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_2d_view_is_drawn_again_only_when_what_it_shows_changes() {
+        let (top, size) = (Camera::new(View::Top), DVec2::new(640.0, 480.0));
+        let line = [LineVertex::new(DVec3::ZERO, [1.0; 4]), LineVertex::new(DVec3::X, [1.0; 4])];
+        let key = flat_key(1, &top, size, Some(16.0), &line);
+        assert_eq!(key, flat_key(1, &top, size, Some(16.0), &line));
+        let moved = [line[0], LineVertex::new(DVec3::Y, [1.0; 4])];
+        let panned = Camera { center: DVec2::new(8.0, 0.0), ..top };
+        let zoomed = Camera { zoom: top.zoom * 2.0, ..top };
+        let others = [
+            flat_key(2, &top, size, Some(16.0), &line),
+            flat_key(1, &panned, size, Some(16.0), &line),
+            flat_key(1, &zoomed, size, Some(16.0), &line),
+            flat_key(1, &top, DVec2::new(800.0, 480.0), Some(16.0), &line),
+            flat_key(1, &top, size, Some(32.0), &line),
+            flat_key(1, &top, size, None, &line),
+            flat_key(1, &top, size, Some(16.0), &moved),
+            flat_key(1, &top, size, Some(16.0), &[]),
+        ];
+        assert!(others.iter().all(|k| *k != key), "a new scene, pan, zoom, size, grid or overlay draws again");
+    }
 
     #[test]
     fn embedded_godot_shaders_draw_per_node_on_available_adapter() {

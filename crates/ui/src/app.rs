@@ -229,6 +229,8 @@ pub struct MapCraftApp {
     pub(crate) inspector_focus: Option<egui::Id>,
     /// Corners and entity origins drags snap to, rebuilt after the map changes.
     pub(crate) snap_points: Option<Vec<(NodeId, DVec3)>>,
+    /// [`Self::target_names`] of the map as it is, until it changes.
+    pub(crate) targets: std::cell::OnceCell<std::rc::Rc<Vec<(String, String)>>>,
     /// The view and point a drag or a placing tool would snap to, and whether a corner caught it.
     pub(crate) snap_mark: Option<(usize, DVec3, bool)>,
     /// The viewport under the pointer, which Space maximizes.
@@ -404,6 +406,7 @@ impl MapCraftApp {
             inspector_help: false,
             inspector_focus: None,
             snap_points: None,
+            targets: Default::default(),
             snap_mark: None,
             hovered_pane: None,
             extrude_hover: None,
@@ -766,6 +769,7 @@ impl MapCraftApp {
         self.scene_dirty = true;
         self.bake.changed();
         self.snap_points = None;
+        self.targets.take();
         if let Some(notice) = self.session.notice.take() {
             self.status = notice;
         }
