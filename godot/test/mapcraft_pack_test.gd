@@ -291,9 +291,13 @@ func _check_pixel_budget() -> void:
 		entries.append(["materials/%s.png" % material_name, big])
 	var map: MapCraftMap = _build(_pack(entries))
 	var world: MeshInstance3D = map.get_node_or_null("WorldMesh") as MeshInstance3D
+	var materials: Array[Material] = []
+	for chunk: Node in [world] + world.find_children("*", "MeshInstance3D", false, false):
+		var mesh: Mesh = (chunk as MeshInstance3D).mesh
+		for i: int in mesh.get_surface_count():
+			materials.append(mesh.surface_get_material(i))
 	var textures: Dictionary[Texture2D, bool] = {}
-	for i: int in world.mesh.get_surface_count():
-		var material: Material = world.mesh.surface_get_material(i)
+	for material: Material in materials:
 		var texture: ImageTexture = null
 		if material is StandardMaterial3D:
 			texture = (material as StandardMaterial3D).albedo_texture as ImageTexture
@@ -646,14 +650,17 @@ func _crate_mesh(map: Node) -> MeshInstance3D:
 	return meshes[0] as MeshInstance3D if not meshes.is_empty() else null
 
 
+# Looks through the world mesh and its chunks.
 func _surface_material(world: Node, surface_name: String) -> Material:
-	var mesh: ArrayMesh = (world as MeshInstance3D).mesh as ArrayMesh \
-			if world is MeshInstance3D else null
-	if mesh == null:
+	if not world is MeshInstance3D:
 		return null
-	for i: int in mesh.get_surface_count():
-		if mesh.surface_get_name(i) == surface_name:
-			return mesh.surface_get_material(i)
+	var chunks: Array[Node] = [world]
+	chunks.append_array(world.find_children("*", "MeshInstance3D", false, false))
+	for chunk: Node in chunks:
+		var mesh: ArrayMesh = (chunk as MeshInstance3D).mesh as ArrayMesh
+		for i: int in mesh.get_surface_count() if mesh != null else 0:
+			if mesh.surface_get_name(i) == surface_name:
+				return mesh.surface_get_material(i)
 	return null
 
 

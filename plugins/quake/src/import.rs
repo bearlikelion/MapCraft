@@ -169,7 +169,7 @@ pub fn import(text: &str, files: &dyn Files) -> Result<Import, String> {
     if !world_keys.is_empty() {
         top.push(Entity { classname: "worldspawn".into(), properties: world_keys, connections: Vec::new(), brushes: Vec::new() });
     }
-    Ok(Import { output: Output { brushes: world, entities: top, groups, materials }, log })
+    Ok(Import { output: Output { brushes: world, entities: top, groups, materials, lighting: Vec::new() }, log })
 }
 
 #[cfg(test)]

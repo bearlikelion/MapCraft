@@ -66,7 +66,9 @@ fn main() {
             }
             "--settings" => keep = it.next().map(PathBuf::from).inspect(|d| options.settings_dir = Some(d.clone())).is_some(),
             "--select-all" => steps.push(("--command".into(), vec!["edit.select_all".into()])),
-            "--command" | "--click" | "--key" | "--type" | "--wait" | "--hover" | "--scroll" | "--drop" | "--pick" => steps.push((a.clone(), take(1, &mut it))),
+            "--command" | "--click" | "--key" | "--type" | "--wait" | "--hover" | "--scroll" | "--drop" | "--pick" | "--time" => {
+                steps.push((a.clone(), take(1, &mut it)))
+            }
             s if s.ends_with("click-at") => steps.push((a.clone(), take(1, &mut it))),
             s if s == "--look" || s.ends_with("drag") || s.ends_with("hold") => steps.push((a.clone(), take(2, &mut it))),
             path => options.open = Some(PathBuf::from(path)),
@@ -86,6 +88,17 @@ fn main() {
                     std::thread::sleep(std::time::Duration::from_millis(arg.parse::<u64>().unwrap_or(500) / 10));
                     h.run_steps(1);
                 }
+            }
+            "--time" => {
+                let frames = arg.parse::<u32>().unwrap_or(30).max(1);
+                h.run_steps(2);
+                let (started, mut render) = (std::time::Instant::now(), 0.0);
+                for _ in 0..frames {
+                    h.run_steps(1);
+                    render += h.state().finish_gpu_for_test(0);
+                }
+                let frame = started.elapsed().as_secs_f32() * 1000.0 / frames as f32;
+                println!("{frame:.1} ms a frame, {:.1} ms of it rendering view 1 on the CPU, over {frames} frames", render / frames as f32);
             }
             "--command" => h.state_mut().run_command_for_test(arg),
             "--drop" => h.state_mut().drop_file_for_test(PathBuf::from(arg)),
@@ -161,6 +174,9 @@ fn main() {
         h.run_steps(2);
     }
     h.run_steps(3);
+    for line in h.state().output_for_test() {
+        println!("output: {line}");
+    }
     match h.render() {
         Ok(img) => {
             img.save(out).unwrap();

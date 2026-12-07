@@ -105,7 +105,13 @@ impl Target {
 
     /// The displaced grid, row by row.
     fn points(&self) -> Vec<DVec3> {
-        self.base.iter().enumerate().map(|(k, p)| *p + self.normal * self.disp.heights.get(k).copied().unwrap_or(0.0)).collect()
+        let n = self.disp.size();
+        let corner = |k: usize| self.base.get(k).copied().unwrap_or_default();
+        let (u, v) = ((corner(n - 1) - corner(0)).normalize_or_zero(), (corner((n - 1) * n) - corner(0)).normalize_or_zero());
+        let lift = |k: usize, p: &DVec3| {
+            *p + self.normal * self.disp.heights.get(k).copied().unwrap_or(0.0) + u * self.disp.offset_at(k).x + v * self.disp.offset_at(k).y
+        };
+        self.base.iter().enumerate().map(|(k, p)| lift(k, p)).collect()
     }
 
     /// Blend weights from `fill`, one per vertex.

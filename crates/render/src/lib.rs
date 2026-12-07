@@ -20,7 +20,7 @@ use wgpu::util::DeviceExt;
 pub use animation::{Clip, Playing, Repeat, Rig};
 pub use camera::{Camera, View};
 pub use environment::EnvironmentEffects;
-pub use gltf_map::{ImportedGltf, export_glb, import_gltf};
+pub use gltf_map::{ImportedGltf, export_glb, import_gltf, model_glb};
 pub use godot_shader::{ShaderKind, TextureSource, Uniform, uniforms};
 pub use model::{
     MAX_MODEL_BYTES, MeshPart, Model, ModelNode, ModelPart, Picture, edited_model, entity_transform, load_gltf, mesh_matrices, mesh_model, placed_bounds,
@@ -176,6 +176,8 @@ struct BakedVertex {
     pos: [f32; 3],
     uv: [f32; 2],
     lightmap: [f32; 2],
+    /// The triangle's normal by its winding, so the vertex shader can sink its back.
+    normal: [f32; 3],
 }
 
 struct BakedBatch {
@@ -221,6 +223,7 @@ pub struct Renderer {
     overlay_pipeline: wgpu::RenderPipeline,
     sky_pipeline: wgpu::RenderPipeline,
     sky_face_pipeline: wgpu::RenderPipeline,
+    depth_pipeline: wgpu::RenderPipeline,
     lightmap_layout: wgpu::BindGroupLayout,
     lightmap_sampler: wgpu::Sampler,
     /// Baked face pipelines by fragment entry point and anti-tiling; a variant the device rejected is missing.
@@ -427,6 +430,28 @@ impl Renderer {
         let sky_pipeline = pipeline("sky", &line_layout, "vs_sky", "fs_sky", &[], wgpu::PrimitiveTopology::TriangleList, (false, false), none, &[]);
         let sky_face_pipeline =
             pipeline("sky faces", &mesh_layout, "vs_mesh", "fs_sky_face", &mesh_buffers, wgpu::PrimitiveTopology::TriangleList, (true, true), none, &[]);
+        let depth_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("depth prepass"),
+            layout: Some(&mesh_layout),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_mesh"), compilation_options: Default::default(), buffers: &mesh_buffers },
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: none,
+            }),
+            multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_depth"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::empty() })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let lightmap_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("lightmap"),
             entries: &[
@@ -444,7 +469,7 @@ impl Renderer {
             bind_group_layouts: &[Some(&globals_layout), Some(&texture_layout), Some(&lightmap_layout)],
             immediate_size: 0,
         });
-        let baked_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2];
+        let baked_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x3];
         let baked_buffers = [Some(vertex_layout(std::mem::size_of::<BakedVertex>(), &baked_attrs))];
         let triangles = wgpu::PrimitiveTopology::TriangleList;
         let mut baked_pipelines = HashMap::new();
@@ -495,6 +520,7 @@ impl Renderer {
             overlay_pipeline,
             sky_pipeline,
             sky_face_pipeline,
+            depth_pipeline,
             lightmap_layout,
             lightmap_sampler,
             baked_pipelines,
@@ -917,12 +943,18 @@ impl Renderer {
         }
         for part in &bake.parts {
             let lightmap = part.lightmap.filter(|l| *l < self.lightmaps.len() && part.lightmap_uvs.len() == part.positions.len());
-            let vertex = |i: &u32| {
+            let vertex = |i: &u32, normal: [f32; 3]| {
                 let i = *i as usize;
                 let lm = if lightmap.is_some() { *part.lightmap_uvs.get(i)? } else { [0.0; 2] };
-                Some(BakedVertex { pos: *part.positions.get(i)?, uv: *part.uvs.get(i)?, lightmap: lm })
+                Some(BakedVertex { pos: *part.positions.get(i)?, uv: *part.uvs.get(i)?, lightmap: lm, normal })
             };
-            let verts: Vec<BakedVertex> = part.indices.iter().map_while(vertex).collect();
+            let triangle = |t: &[u32]| {
+                let p =
+                    |k: usize| t.get(k).and_then(|&i| part.positions.get(i as usize)).map(|q| DVec3::new(f64::from(q[0]), f64::from(q[1]), f64::from(q[2])));
+                let n = (p(1)? - p(0)?).cross(p(2)? - p(0)?).normalize_or_zero().as_vec3().to_array();
+                t.iter().map(|i| vertex(i, n)).collect::<Option<Vec<_>>>()
+            };
+            let verts: Vec<BakedVertex> = part.indices.chunks(3).map_while(triangle).flatten().collect();
             if verts.len() != part.indices.len() || verts.is_empty() {
                 continue;
             }
@@ -1128,7 +1160,8 @@ impl Renderer {
                 pass.draw(0..extra.len() as u32, 0..1);
             }
             // See-through batches draw last without writing depth, so whatever lies behind them is already drawn.
-            let draw_batches = |pass: &mut wgpu::RenderPass<'_>, see_through: bool| {
+            // With `depth_only` the solid batches only lay down depth, so the shading after runs once a pixel instead of once a layer.
+            let draw_batches = |pass: &mut wgpu::RenderPass<'_>, see_through: bool, depth_only: bool| {
                 if camera.is_2d() || mode == RenderMode::Wireframe {
                     return;
                 }
@@ -1147,7 +1180,9 @@ impl Renderer {
                     let sky_face = mode != RenderMode::Flat && sky && self.show_sky;
                     let lit = lit && !material.is_empty() && !sky;
                     // Entity boxes stay unlit, or a light's own box would be dark.
-                    let pipeline = if sky_face {
+                    let pipeline = if depth_only {
+                        Some(&self.depth_pipeline)
+                    } else if sky_face {
                         Some(&self.sky_face_pipeline)
                     } else if see_through {
                         self.see_through_pipelines.get(&lit)
@@ -1166,7 +1201,8 @@ impl Renderer {
                     pass.draw(0..batch.count, 0..1);
                 }
             };
-            draw_batches(&mut pass, false);
+            draw_batches(&mut pass, false, true);
+            draw_batches(&mut pass, false, false);
             for batch in self.bake.iter().filter(|_| baked) {
                 let lightmap = batch.lightmap.and_then(|l| self.lightmaps.get(l));
                 let pipeline = match lightmap {
@@ -1194,7 +1230,7 @@ impl Renderer {
                     pass.draw(0..batch.count, 0..1);
                 }
             }
-            draw_batches(&mut pass, true);
+            draw_batches(&mut pass, true, false);
             // Triggers and other tool faces do not show in the game a bake stands for.
             if let Some((b, n)) = self.translucent.as_ref().filter(|_| !camera.is_2d() && mode != RenderMode::Wireframe && !baked) {
                 pass.set_pipeline(&self.translucent_pipeline);
@@ -1683,6 +1719,40 @@ mod tests {
             r.read_rgba(&target).unwrap()
         };
         assert_ne!(shot(AntiTile::Off), shot(AntiTile::Hex), "hex tiling turns the baked repeats");
+    }
+
+    #[test]
+    fn a_baked_face_wins_over_the_back_of_one_in_the_same_place() {
+        let Ok(adapter) = pollster::block_on(wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default())) else {
+            eprintln!("skipped: no GPU adapter");
+            return;
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
+        let mut r = Renderer::new(&device, &queue);
+        let quad = |material: &str, indices: Vec<u32>| BakePart {
+            material: material.into(),
+            lightmap: Some(0),
+            positions: vec![[-1000.0, -1000.0, 0.0], [1000.0, -1000.0, 0.0], [1000.0, 1000.0, 0.0], [-1000.0, 1000.0, 0.0]],
+            uvs: vec![[0.0, 0.0]; 4],
+            lightmap_uvs: vec![[0.0, 0.0]; 4],
+            indices,
+            ..BakePart::default()
+        };
+        r.upload_material("front", 1, 1, &[255, 0, 0, 255]);
+        r.upload_material("back", 1, 1, &[0, 0, 255, 255]);
+        let target = r.target([4, 4]);
+        let camera = Camera { position: DVec3::new(0.0, 0.0, 100.0), pitch: -89.0, ..Camera::new(View::Perspective) };
+        for parts in [
+            vec![quad("back", vec![0, 2, 1, 0, 3, 2]), quad("front", vec![0, 1, 2, 0, 2, 3])],
+            vec![quad("front", vec![0, 1, 2, 0, 2, 3]), quad("back", vec![0, 2, 1, 0, 3, 2])],
+        ] {
+            let lightmap = Picture { width: 1, height: 1, rgba: vec![128; 4] };
+            r.set_bake(Some(&Bake { parts, lightmaps: vec![lightmap], linear: false }));
+            r.render(&target, &camera, RenderMode::Lit, None, &[]);
+            let rgba = r.read_rgba(&target).unwrap();
+            let px = &rgba[(2 * 4 + 2) * 4..(2 * 4 + 2) * 4 + 3];
+            assert!(px[0] > px[2], "the face toward the camera shows, whichever draws first: {px:?}");
+        }
     }
 
     #[test]

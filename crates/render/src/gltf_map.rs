@@ -46,8 +46,16 @@ struct Part {
 }
 
 impl Part {
-    /// Adds `points` textured as `face` and the triangles `tris` over them, each counter-clockwise from the front.
-    fn add(&mut self, points: &[DVec3], normal: impl Fn(usize) -> DVec3, face: &Face, size: DVec2, tris: &[[usize; 3]]) -> Result<(), String> {
+    /// Adds `points`, textured as `face` where `textured` lays them out, and the triangles `tris` over them, each counter-clockwise from the front.
+    fn add(
+        &mut self,
+        points: &[DVec3],
+        textured: &[DVec3],
+        normal: impl Fn(usize) -> DVec3,
+        face: &Face,
+        size: DVec2,
+        tris: &[[usize; 3]],
+    ) -> Result<(), String> {
         let n = points.len();
         if u32::try_from(self.positions.len().saturating_add(n)).is_err() {
             return Err("one material has too many corners for a glTF mesh".into());
@@ -56,7 +64,7 @@ impl Part {
         self.indices.extend(tris.iter().filter(|t| t.iter().all(|k| *k < n)).flatten().map(|k| base + *k as u32));
         self.positions.extend_from_slice(points);
         self.normals.extend((0..n).map(normal));
-        self.uvs.extend(points.iter().map(|p| face.uv(*p, size)));
+        self.uvs.extend(textured.iter().map(|p| face.uv(*p, size)));
         Ok(())
     }
 }
@@ -113,9 +121,10 @@ pub fn export_glb(
             match (displaced.get(&index), &face.disp) {
                 (Some(grid), Some(d)) => {
                     let normals = d.normals(grid, normal);
-                    part.add(grid, |k| normals.get(k).copied().unwrap_or(normal), face, size, &d.triangles())?;
+                    let flat = d.unshifted(&w.0, normal).unwrap_or_else(|| grid.clone());
+                    part.add(grid, &flat, |k| normals.get(k).copied().unwrap_or(normal), face, size, &d.triangles())?;
                 }
-                _ => part.add(&w.0, |_| normal, face, size, &fan(w.0.len()))?,
+                _ => part.add(&w.0, &w.0, |_| normal, face, size, &fan(w.0.len()))?,
             }
         }
         if parts.is_empty() {
@@ -178,6 +187,23 @@ impl Buffer {
     }
 }
 
+/// A model as a `.glb` with its textures embedded, one primitive per texture.
+pub fn model_glb(model: &crate::Model, units_per_meter: f64) -> Result<Vec<u8>, String> {
+    let mut parts: BTreeMap<String, Part> = BTreeMap::new();
+    for p in &model.parts {
+        let part = parts.entry(model.texture_name(p.texture)).or_default();
+        let base = u32::try_from(part.positions.len()).map_err(|_| "the model is too big for a .glb file")?;
+        let vec = |v: &[f32; 3]| DVec3::new(f64::from(v[0]), f64::from(v[1]), f64::from(v[2]));
+        part.positions.extend(p.positions.iter().map(vec));
+        part.normals.extend(p.normals.iter().map(vec));
+        part.uvs.extend(p.uvs.iter().map(|[u, v]| DVec2::new(f64::from(*u), f64::from(*v))));
+        part.indices.extend(p.indices.iter().map(|i| i.saturating_add(base)));
+    }
+    let object = Object { name: model.name.clone(), parent: None, parts };
+    let picture = |name: &str| (0..model.textures.len()).find(|&i| model.texture_name(i) == name).and_then(|i| model.textures.get(i).cloned());
+    write_glb(&[object], &picture, units_per_meter)
+}
+
 fn png(p: &Picture) -> Option<Vec<u8>> {
     let image = image::RgbaImage::from_raw(p.width, p.height, p.rgba.clone())?;
     let mut out = std::io::Cursor::new(Vec::new());
@@ -192,13 +218,20 @@ fn write_glb(objects: &[Object], picture: &dyn Fn(&str) -> Option<Picture>, unit
     let names: BTreeSet<&str> = objects.iter().flat_map(|o| o.parts.keys().map(String::as_str)).collect();
     for name in names {
         let mut pbr = json!({ "metallicFactor": 0.0, "roughnessFactor": 1.0 });
-        if let Some(bytes) = picture(name).and_then(|p| png(&p)) {
-            let view = buf.view(&bytes, None);
-            images.push(json!({ "name": name, "mimeType": "image/png", "bufferView": view }));
-            textures.push(json!({ "source": images.len() - 1 }));
-            pbr["baseColorTexture"] = json!({ "index": textures.len() - 1 });
+        let mut material = json!({ "name": name });
+        if let Some(p) = picture(name) {
+            if p.rgba.chunks(4).any(|c| c.get(3).is_some_and(|a| *a < 255)) {
+                material["alphaMode"] = json!("MASK");
+            }
+            if let Some(bytes) = png(&p) {
+                let view = buf.view(&bytes, None);
+                images.push(json!({ "name": name, "mimeType": "image/png", "bufferView": view }));
+                textures.push(json!({ "source": images.len() - 1 }));
+                pbr["baseColorTexture"] = json!({ "index": textures.len() - 1 });
+            }
         }
-        materials.push(json!({ "name": name, "pbrMetallicRoughness": pbr }));
+        material["pbrMetallicRoughness"] = pbr;
+        materials.push(material);
         material_of.insert(name, materials.len() - 1);
     }
     let (mut nodes, mut meshes, mut roots) = (Vec::new(), Vec::new(), Vec::new());
@@ -528,6 +561,27 @@ mod tests {
 
     const UPM: f64 = 39.37;
 
+    #[test]
+    fn a_model_survives_a_round_trip_through_glb() {
+        let red = Picture { width: 1, height: 1, rgba: vec![255, 0, 0, 255] };
+        let part = crate::MeshPart {
+            texture: Some(0),
+            positions: vec![DVec3::ZERO, DVec3::X * 64.0, DVec3::Y * 32.0],
+            uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            indices: vec![0, 1, 2],
+        };
+        let model = crate::mesh_model("props/crate.mdl", vec![part], vec![red.clone()]).unwrap();
+        let glb = model_glb(&model, UPM).unwrap();
+        let back = crate::load_gltf("props/crate.glb", &glb, &|_| None, UPM).unwrap();
+        assert_eq!(back.textures.as_slice(), &[red]);
+        let leaf = Picture { width: 1, height: 1, rgba: vec![0, 255, 0, 0] };
+        let part = crate::MeshPart { texture: Some(0), positions: vec![DVec3::ZERO, DVec3::X, DVec3::Y], uvs: vec![[0.0; 2]; 3], indices: vec![0, 1, 2] };
+        let glb = model_glb(&crate::mesh_model("leaf.mdl", vec![part], vec![leaf]).unwrap(), UPM).unwrap();
+        assert!(glb.windows(6).any(|w| w == b"\"MASK\""), "see-through textures cut out");
+        let (min, max) = (back.min, back.max);
+        assert!(min.distance(DVec3::ZERO) < 1e-3 && max.distance(DVec3::new(64.0, 32.0, 0.0)) < 1e-3, "{min} {max}");
+    }
+
     fn tex(material: &str) -> TexDefaults {
         TexDefaults { material: material.into(), scale: 1.0 }
     }
@@ -563,7 +617,7 @@ mod tests {
             let solid = b.solid().unwrap();
             for (f, w) in b.faces.iter().zip(&solid.faces) {
                 let w = &w.as_ref().unwrap().0;
-                part.add(w, |_| f.plane().unwrap().normal, f, DVec2::splat(64.0), &fan(w.len())).unwrap();
+                part.add(w, w, |_| f.plane().unwrap().normal, f, DVec2::splat(64.0), &fan(w.len())).unwrap();
             }
         }
         if inside_out {

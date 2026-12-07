@@ -1,6 +1,9 @@
 #include "mapcraft_builder.h"
 
 #include <godot_cpp/classes/animation.hpp>
+#include <godot_cpp/classes/array_occluder3d.hpp>
+#include <godot_cpp/classes/geometry_instance3d.hpp>
+#include <godot_cpp/classes/occluder_instance3d.hpp>
 #include <godot_cpp/classes/animation_library.hpp>
 #include <godot_cpp/classes/animation_player.hpp>
 #include <godot_cpp/classes/area3d.hpp>
@@ -157,6 +160,28 @@ Color color_key(const Dictionary &p_properties, const String &p_key, const Color
 double number_key(const Dictionary &p_properties, const String &p_key, double p_default) {
 	String text = String(p_properties.get(p_key, "")).strip_edges();
 	return text.is_valid_float() ? text.to_float() : p_default;
+}
+
+// Map units across one mesh chunk, so the camera culls the world piece by piece.
+const double CHUNK_SIZE = 2048.0;
+
+// Source fades a prop out from fademindist to fademaxdist; Godot fades across end plus or minus margin.
+void apply_fade(Node *p_model, const Dictionary &p_properties, double p_scale) {
+	const double far = number_key(p_properties, "fademaxdist", 0.0);
+	if (!(far > 0.0) || !Math::is_finite(far)) {
+		return;
+	}
+	const double near = CLAMP(number_key(p_properties, "fademindist", 0.0), 0.0, far);
+	TypedArray<Node> found = p_model->find_children("*", "GeometryInstance3D", true, false);
+	found.push_back(p_model);
+	for (int i = 0; i < found.size(); i++) {
+		GeometryInstance3D *g = Object::cast_to<GeometryInstance3D>(found[i]);
+		if (g != nullptr) {
+			g->set_visibility_range_end((near + far) * 0.5 * p_scale);
+			g->set_visibility_range_end_margin(MAX((far - near) * 0.5 * p_scale, 0.01));
+			g->set_visibility_range_fade_mode(GeometryInstance3D::VISIBILITY_RANGE_FADE_SELF);
+		}
+	}
 }
 
 // Vectors named like directions are turned into Godot axes.
@@ -428,8 +453,8 @@ bool own(Node *p_node, Node *p_owner, bool p_instanced = false) {
 	return (p_instanced && claimed) || inside;
 }
 
-// Gives every mesh in a model a static body shaped as one convex hull per mesh, or as its exact triangles; p_modes overrides p_mode per mesh.
-void add_model_collision(Node3D *p_model, const String &p_mode, const Dictionary &p_config, const HashMap<Node *, String> &p_modes) {
+// Gives every mesh in a model a static body shaped as one convex hull per mesh, or as its exact triangles; p_modes overrides p_mode per mesh, and r_shapes reuses a shared mesh's shape.
+void add_model_collision(Node3D *p_model, const String &p_mode, const Dictionary &p_config, const HashMap<Node *, String> &p_modes, HashMap<uint64_t, Ref<Shape3D>> &r_shapes) {
 	TypedArray<Node> meshes = p_model->find_children("*", "MeshInstance3D", true, false);
 	for (int64_t i = 0; i < meshes.size(); i++) {
 		MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(meshes[i]);
@@ -444,26 +469,24 @@ void add_model_collision(Node3D *p_model, const String &p_mode, const Dictionary
 		if (!trimesh && mode != "convex") {
 			UtilityFunctions::push_warning("MapCraft: unsupported collision ", mode, "; using convex");
 		}
-		const int64_t before = mesh->get_child_count();
-		if (trimesh) {
-			mesh->create_trimesh_collision();
-		} else {
-			mesh->create_convex_collision(true, true);
+		const uint64_t key = mesh->get_mesh()->get_instance_id() * 2 + (trimesh ? 1 : 0);
+		if (!r_shapes.has(key)) {
+			r_shapes[key] = trimesh ? Ref<Shape3D>(mesh->get_mesh()->create_trimesh_shape()) : Ref<Shape3D>(mesh->get_mesh()->create_convex_shape(true, true));
 		}
-		for (int64_t j = before; j < mesh->get_child_count(); j++) {
-			StaticBody3D *body = Object::cast_to<StaticBody3D>(mesh->get_child(j));
-			// Godot hands the new nodes the model's own owner, which would keep them out of the saved map.
-			TypedArray<Node> made = mesh->get_child(j)->find_children("*", "", true, false);
-			made.push_back(mesh->get_child(j));
-			for (int64_t k = 0; k < made.size(); k++) {
-				Object::cast_to<Node>(made[k])->set_owner(nullptr);
-			}
-			if (body != nullptr && p_config.has("collision_layer")) {
-				body->set_collision_layer(int64_t(p_config["collision_layer"]));
-			}
-			if (body != nullptr && p_config.has("collision_mask")) {
-				body->set_collision_mask(int64_t(p_config["collision_mask"]));
-			}
+		const Ref<Shape3D> shape = r_shapes[key];
+		if (shape.is_null()) {
+			continue;
+		}
+		StaticBody3D *body = memnew(StaticBody3D);
+		CollisionShape3D *holder = memnew(CollisionShape3D);
+		holder->set_shape(shape);
+		body->add_child(holder, true);
+		mesh->add_child(body, true);
+		if (p_config.has("collision_layer")) {
+			body->set_collision_layer(int64_t(p_config["collision_layer"]));
+		}
+		if (p_config.has("collision_mask")) {
+			body->set_collision_mask(int64_t(p_config["collision_mask"]));
 		}
 	}
 }
@@ -820,6 +843,10 @@ class Builder {
 	Surfaces world_surfaces;
 	Vector<Shape> world_hulls;
 	PackedVector3Array world_triangles;
+	// The chunk of the brush being added, appended to its surface keys.
+	String chunk;
+	PackedVector3Array occluder_points;
+	PackedInt32Array occluder_indices;
 	int brush_count = 0;
 	bool has_environment = false;
 	MapCraftPack pack;
@@ -833,6 +860,7 @@ class Builder {
 	// Brush shaders by source, so brushes with the same code share a material and a surface.
 	HashMap<String, Ref<ShaderMaterial>> brush_shaders;
 	HashMap<String, Node3D *> models;
+	HashMap<uint64_t, Ref<Shape3D>> model_shapes;
 	std::shared_ptr<int> prefab_budget;
 	Phong world_phong;
 	const Phong *phong = nullptr;
@@ -858,7 +886,7 @@ class Builder {
 	bool pack_model(const String &p_path, Node3D *&r_node);
 	Node3D *edited_model(const String &p_path, bool p_packed, const Dictionary &p_properties, HashMap<Node *, String> &r_modes);
 	Ref<Material> variant(const String &p_a, const String &p_b, AntiTile p_mode, Vector2 &r_size);
-	bool add_brush(const Dictionary &p_brush, Surfaces *p_surfaces, Vector<Shape> *p_hulls, bool p_world = false);
+	bool add_brush(const Dictionary &p_brush, Surfaces *p_surfaces, Vector<Shape> *p_hulls, bool p_world = false, bool p_occluder = false);
 	void add_displacement(const Dictionary &p_face, const Array &p_grid, Surfaces *p_surfaces, PackedVector3Array &r_triangles, uint64_t p_node, int p_index);
 	Ref<SurfaceTool> surface_for(Surfaces &p_surfaces, const String &p_key, const Ref<Material> &p_material);
 	Ref<ShaderMaterial> embedded_shader(const Dictionary &p_node, Shader::Mode p_mode);
@@ -1274,14 +1302,15 @@ void Builder::set_shader_params(const Ref<ShaderMaterial> &p_material, const Var
 }
 
 Ref<SurfaceTool> Builder::surface_for(Surfaces &p_surfaces, const String &p_key, const Ref<Material> &p_material) {
-	surface_materials[p_key] = p_material;
-	if (!p_surfaces.has(p_key)) {
+	const String key = p_key + chunk;
+	surface_materials[key] = p_material;
+	if (!p_surfaces.has(key)) {
 		Ref<SurfaceTool> st;
 		st.instantiate();
 		st->begin(Mesh::PRIMITIVE_TRIANGLES);
-		p_surfaces[p_key] = st;
+		p_surfaces[key] = st;
 	}
-	return p_surfaces[p_key];
+	return p_surfaces[key];
 }
 
 void Builder::add_displacement(const Dictionary &p_face, const Array &p_grid, Surfaces *p_surfaces, PackedVector3Array &r_triangles, uint64_t p_node, int p_index) {
@@ -1341,13 +1370,16 @@ void Builder::add_displacement(const Dictionary &p_face, const Array &p_grid, Su
 	double u_offset = u.get("offset", 0.0), v_offset = v.get("offset", 0.0);
 	u_scale = u_scale == 0.0 ? 1.0 : u_scale;
 	v_scale = v_scale == 0.0 ? 1.0 : v_scale;
+	// Vertices moved along the face keep the texture of where they started, as in Source.
+	const Array flat = p_face.get("disp_uv_vertices", Array());
 	for (int k : order) {
 		const int i = k % n, j = k / n;
 		Vector3 du = points[j * n + MIN(i + 1, n - 1)] - points[j * n + MAX(i - 1, 0)];
 		Vector3 dv = points[MIN(j + 1, n - 1) * n + i] - points[MAX(j - 1, 0) * n + i];
 		const Vector3 &m = map_points[k];
+		const Vector3 t = flat.size() == p_grid.size() ? read_vec3(flat[k]) : m;
 		st->set_normal(du.cross(dv).normalized());
-		st->set_uv(Vector2((m.dot(u_axis) / u_scale + u_offset) / size.x, (m.dot(v_axis) / v_scale + v_offset) / size.y));
+		st->set_uv(Vector2((t.dot(u_axis) / u_scale + u_offset) / size.x, (t.dot(v_axis) / v_scale + v_offset) / size.y));
 		if (!weights.is_empty()) {
 			st->set_color(Color(1, 1, 1, weights[k]));
 		}
@@ -1359,7 +1391,7 @@ void Builder::add_displacement(const Dictionary &p_face, const Array &p_grid, Su
 	}
 }
 
-bool Builder::add_brush(const Dictionary &p_brush, Surfaces *p_surfaces, Vector<Shape> *p_hulls, bool p_world) {
+bool Builder::add_brush(const Dictionary &p_brush, Surfaces *p_surfaces, Vector<Shape> *p_hulls, bool p_world, bool p_occluder) {
 	const bool trimesh = p_world && (options.trimesh_collision || (options.entity_map.is_valid() && options.entity_map->get_trimesh_collision()));
 	Array faces = p_brush.get("faces", Array());
 	bool displaced = false;
@@ -1388,6 +1420,11 @@ bool Builder::add_brush(const Dictionary &p_brush, Surfaces *p_surfaces, Vector<
 	if (first || outside_cordons(bounds)) {
 		return false;
 	}
+	const Vector3 center = bounds.get_center() / CHUNK_SIZE;
+	chunk = vformat("@%d,%d,%d", int64_t(Math::floor(center.x)), int64_t(Math::floor(center.y)), int64_t(Math::floor(center.z)));
+	// SourceGD's occluders: large closed world brushes that are opaque on every side.
+	bool occludes = p_occluder && !displaced && p_surfaces != nullptr && faces.size() >= 4;
+	Vector<PackedVector3Array> occluder_faces;
 
 	PackedVector3Array hull;
 	PackedVector3Array triangles;
@@ -1413,6 +1450,7 @@ bool Builder::add_brush(const Dictionary &p_brush, Surfaces *p_surfaces, Vector<
 			points.push_back(to_godot(p));
 		}
 		hull.append_array(points);
+		occluder_faces.push_back(points);
 		// The editor marks faces hidden between touching brushes; they would only add seams.
 		if (bool(face.get("covered", false))) {
 			continue;
@@ -1425,12 +1463,16 @@ bool Builder::add_brush(const Dictionary &p_brush, Surfaces *p_surfaces, Vector<
 		String name = face.get("material", "");
 		// Hammer's tools/ materials (nodraw, skip, clip, trigger) collide but are never drawn.
 		if (p_surfaces == nullptr || name.to_lower().begins_with("tools/")) {
+			occludes = false;
 			continue;
 		}
 
 		const AntiTile mode = anti_tile_of(face);
 		Vector2 size;
 		Ref<Material> face_material = variant(name, String(), mode, size);
+		const StandardMaterial3D *standard = Object::cast_to<StandardMaterial3D>(face_material.ptr());
+		const bool opaque = face_material.is_null() || (standard != nullptr && standard->get_transparency() == BaseMaterial3D::TRANSPARENCY_DISABLED);
+		occludes = occludes && shaded.is_null() && opaque;
 		const Lighting::Face *baked = lit ? lighting.faces.getptr(Lighting::key(node_id, uint32_t(i))) : nullptr;
 		// Faces on each lightmap slice get surfaces of their own, which make_mesh gives meshes of their own.
 		const String slice = baked != nullptr ? "#lm" + itos(baked->slice) : String();
@@ -1467,6 +1509,17 @@ bool Builder::add_brush(const Dictionary &p_brush, Surfaces *p_surfaces, Vector<
 			vertex(k);
 		}
 	}
+	const Vector3 extent = bounds.size;
+	const double second = MAX(MIN(extent.x, extent.y), MIN(MAX(extent.x, extent.y), extent.z));
+	if (occludes && occluder_faces.size() == faces.size() && second * scale >= 2.0) {
+		for (const PackedVector3Array &polygon : occluder_faces) {
+			const int base = occluder_points.size();
+			occluder_points.append_array(polygon);
+			for (int k = 1; k + 1 < polygon.size(); k++) {
+				occluder_indices.append_array(PackedInt32Array({ base, base + k + 1, base + k }));
+			}
+		}
+	}
 	if (trimesh) {
 		world_triangles.append_array(triangles);
 		return true;
@@ -1481,40 +1534,44 @@ bool Builder::add_brush(const Dictionary &p_brush, Surfaces *p_surfaces, Vector<
 }
 
 MeshInstance3D *Builder::make_mesh(Surfaces &p_surfaces, const Vector3 &p_offset) {
-	// Godot gives a mesh instance one lightmap slice, so lightmapped surfaces split off by slice; -1 is unlit.
-	RBMap<int, Ref<ArrayMesh>> meshes;
+	// Godot gives a mesh instance one lightmap slice, so surfaces split off by chunk and slice; -1 is unlit.
+	RBMap<String, std::pair<int, Ref<ArrayMesh>>> meshes;
 	for (KeyValue<String, Ref<SurfaceTool>> &kv : p_surfaces) {
-		const int at = kv.key.rfind("#lm");
-		const int slice = at >= 0 ? kv.key.substr(at + 3).to_int() : -1;
-		if (!meshes.has(slice)) {
+		const int cut = kv.key.rfind("@");
+		const String base = cut >= 0 ? kv.key.left(cut) : kv.key;
+		const int at = base.rfind("#lm");
+		const int slice = at >= 0 ? base.substr(at + 3).to_int() : -1;
+		const String group = (cut >= 0 ? kv.key.substr(cut) : String()) + "#" + itos(slice);
+		if (!meshes.has(group)) {
 			Ref<ArrayMesh> mesh;
 			mesh.instantiate();
-			meshes.insert(slice, mesh);
+			meshes.insert(group, { slice, mesh });
 		}
-		Ref<ArrayMesh> mesh = meshes[slice];
+		Ref<ArrayMesh> mesh = meshes[group].second;
 		kv.value->generate_tangents();
 		kv.value->commit(mesh);
 		int surface = mesh->get_surface_count() - 1;
-		mesh->surface_set_name(surface, kv.key);
+		mesh->surface_set_name(surface, base);
 		const Ref<Material> *mat = surface_materials.getptr(kv.key);
 		if (mat != nullptr && mat->is_valid()) {
 			mesh->surface_set_material(surface, *mat);
 		}
 	}
 	MeshInstance3D *first = nullptr;
-	for (const KeyValue<int, Ref<ArrayMesh>> &kv : meshes) {
+	int count = 0;
+	for (const KeyValue<String, std::pair<int, Ref<ArrayMesh>>> &kv : meshes) {
 		MeshInstance3D *mi = memnew(MeshInstance3D);
-		mi->set_mesh(kv.value);
+		mi->set_mesh(kv.value.second);
 		if (first == nullptr) {
 			first = mi;
 			mi->set_name("Mesh");
 			mi->set_position(-p_offset);
 		} else {
-			mi->set_name("Lightmap" + itos(kv.key));
+			mi->set_name("Chunk" + itos(++count));
 			first->add_child(mi);
 		}
-		if (kv.key >= 0) {
-			lightmap_users.push_back({ mi, kv.key });
+		if (kv.value.first >= 0) {
+			lightmap_users.push_back({ mi, kv.value.first });
 		}
 	}
 	if (first == nullptr) {
@@ -1632,7 +1689,7 @@ void Builder::walk(const Dictionary &p_node, int p_depth) {
 	}
 	String type = p_node.get("type", "");
 	if (type == "brush") {
-		add_brush(p_node, &world_surfaces, &world_hulls, true);
+		add_brush(p_node, &world_surfaces, &world_hulls, true, true);
 		return;
 	}
 	if (type == "entity") {
@@ -1749,6 +1806,15 @@ void Builder::finish_brushes(Node3D *p_into, const String &p_mesh, const String 
 	if (p_root && !world_triangles.is_empty()) {
 		world_hulls.push_back(Shape{ world_triangles, true });
 	}
+	if (p_root && !occluder_indices.is_empty()) {
+		Ref<ArrayOccluder3D> occluder;
+		occluder.instantiate();
+		occluder->set_arrays(occluder_points, occluder_indices);
+		OccluderInstance3D *occluders = memnew(OccluderInstance3D);
+		occluders->set_name("Occluders");
+		occluders->set_occluder(occluder);
+		add(p_into, occluders, false);
+	}
 	if (options.collision && !world_hulls.is_empty()) {
 		StaticBody3D *body = memnew(StaticBody3D);
 		body->set_name(p_collision);
@@ -1832,7 +1898,8 @@ void Builder::add_entity(const Dictionary &p_entity) {
 			autoplay(node, animation, String(properties.get("animation_loop", "")).strip_edges().to_lower());
 		}
 		if (node != nullptr && kind == "model") {
-			add_model_collision(node, String(properties.get("collision", "convex")).strip_edges().to_lower(), config, mesh_modes);
+			add_model_collision(node, String(properties.get("collision", "convex")).strip_edges().to_lower(), config, mesh_modes, model_shapes);
+			apply_fade(node, properties, scale);
 		}
 	}
 	if (node == nullptr) {
@@ -2105,6 +2172,8 @@ void Builder::add_environment(const Dictionary &p_properties) {
 		if (parse_vec3(p_properties["angles"], parsed_angles) && parsed_angles.is_finite() && Math::abs(parsed_angles.x) <= 360000 && Math::abs(parsed_angles.y) <= 360000) { angles = parsed_angles; }
 		else { UtilityFunctions::push_warning("MapCraft: light_environment invalid sun angles; using 50 135 0"); }
 	}
+	// Source's pitch key counts downward as negative, the opposite of angles.
+	if (String(p_properties.get("pitch", "")).strip_edges().is_valid_float()) { angles.x = -number_key(p_properties, "pitch", 0.0); }
 	// The sun shines down its -Z, which points along the entity's facing like a marker's.
 	sun->set_transform(Transform3D(godot_basis(map_angles(angles)) * Basis(Vector3(0, 1, 0), -Math_PI / 2.0), Vector3()));
 	sun->set_color(environment_color("sun_color", Color(1.0, 0.96, 0.9)));

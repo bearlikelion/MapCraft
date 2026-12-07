@@ -9,6 +9,7 @@ pub mod charts;
 mod file;
 pub mod lights;
 pub mod rgbe;
+pub mod vrad;
 
 use std::sync::atomic::{AtomicBool, AtomicU64};
 
@@ -263,8 +264,11 @@ impl Fnv {
 
 /// What a bake's file records: [`fingerprint`] of the map with the settings it was baked at, so a change to either
 /// marks the saved bake out of date.
-pub fn bake_fingerprint(map: &Map, settings: &Settings, surface: &dyn Fn(&str) -> Surface) -> u64 {
+pub fn bake_fingerprint(map: &Map, settings: &Settings, surface: &dyn Fn(&str) -> Surface, vrad: Option<&vrad::Vrad>) -> u64 {
     let mut h = Fnv(fingerprint(map, surface));
+    if let Some(v) = vrad {
+        h.bytes(&v.print.to_le_bytes());
+    }
     h.bytes(b"bands on Godot's axes");
     h.bytes(b"displacements lightmapped");
     h.bytes(b"buried luxels mended");

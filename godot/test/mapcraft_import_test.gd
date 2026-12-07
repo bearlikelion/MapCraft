@@ -82,16 +82,18 @@ func _check_imported(root: Node3D) -> void:
 	_check_prop(root.get_node_or_null("crate") as Node3D)
 	_check_mesh_keys(root.get_node_or_null("lidded") as Node3D, root.get_node_or_null("emptied") as Node3D)
 
-	var mesh: MeshInstance3D = root.get_node_or_null("WorldMesh") as MeshInstance3D
-	_expect(mesh != null and mesh.mesh.get_surface_count() == 8, \
+	var mesh: ArrayMesh = _world_mesh(root)
+	_expect(mesh != null and mesh.get_surface_count() == 8, \
 			"one surface per material, blend layer and anti-tiling mode")
+	_expect(root.get_node_or_null("Occluders") is OccluderInstance3D, \
+			"large opaque world brushes become occluders")
 	var group: MeshInstance3D = root.get_node_or_null("Group/Mesh") as MeshInstance3D
 	_expect(group != null and root.get_node("Group").get_class() == "Node3D", \
 			"a group becomes a Node3D holding its brushes' mesh")
 	if mesh != null and group != null:
-		_check_checker_surface(mesh.mesh as ArrayMesh)
-		_check_anti_tiling(mesh.mesh as ArrayMesh, group.mesh as ArrayMesh)
-		_check_blend(mesh.mesh as ArrayMesh)
+		_check_checker_surface(mesh)
+		_check_anti_tiling(mesh, group.mesh as ArrayMesh)
+		_check_blend(mesh)
 	var body: StaticBody3D = root.get_node_or_null("WorldCollision") as StaticBody3D
 	var holder: CollisionShape3D = null
 	if body != null and body.get_child_count() == 1:
@@ -112,6 +114,11 @@ func _check_prop(prop: Node3D) -> void:
 	var expected: Vector3 = Vector3(0.0, 0.0, -128.0) / UNITS_PER_METER
 	_expect(prop.position.is_equal_approx(expected), "the prop sits at its origin")
 	_expect(prop.basis.x.is_equal_approx(Vector3(0.0, 0.0, -2.0)), "the prop turns and scales")
+	var meshes: Array[Node] = prop.find_children("*", "MeshInstance3D", true, false)
+	var faded: GeometryInstance3D = meshes[0] as GeometryInstance3D if not meshes.is_empty() else null
+	_expect(faded != null and is_equal_approx(faded.visibility_range_end, 1500.0 / UNITS_PER_METER) \
+			and is_equal_approx(faded.visibility_range_end_margin, 500.0 / UNITS_PER_METER), \
+			"a prop fades out between fademindist and fademaxdist")
 	var shapes: Array[Node] = prop.find_children("*", "CollisionShape3D", true, false)
 	_expect(not shapes.is_empty() and (shapes[0] as CollisionShape3D).shape is ConvexPolygonShape3D, \
 			"a prop collides as a convex hull by default, saved inside its instanced model")
@@ -265,10 +272,7 @@ func _check_blend_fallbacks() -> void:
 		file.close()
 		var packed: PackedScene = load(copy) as PackedScene
 		var root: Node = packed.instantiate() if packed != null else null
-		var world: MeshInstance3D = null
-		if root != null:
-			world = root.get_node_or_null("WorldMesh") as MeshInstance3D
-		var mesh: ArrayMesh = world.mesh as ArrayMesh if world != null else null
+		var mesh: ArrayMesh = _world_mesh(root) if root != null else null
 		var surface: int = _surface_index(mesh, "checker|" + layer + suffix) if mesh != null else -1
 		_expect(surface >= 0, "a floor blending %s imports" % layer)
 		if surface >= 0:
@@ -371,8 +375,7 @@ func _check_tool_brushes() -> void:
 	map.entity_map = sdk.duplicate() as MapCraftEntityMap
 	map.entity_map.trimesh_collision = false
 	_expect(map.build() == OK, "a map with skip and clip builds")
-	var world: MeshInstance3D = map.get_node_or_null("WorldMesh") as MeshInstance3D
-	var mesh: ArrayMesh = world.mesh as ArrayMesh if world != null else null
+	var mesh: ArrayMesh = _world_mesh(map)
 	var drawn: int = 0
 	for i: int in mesh.get_surface_count() if mesh != null else 0:
 		drawn += mesh.surface_get_array_len(i)
@@ -400,8 +403,7 @@ func _check_phong() -> void:
 		map.map_file = path
 		map.entity_map = load(ENTITY_MAP) as MapCraftEntityMap
 		_expect(map.build() == OK, "a phong shaded map builds")
-		var world: MeshInstance3D = map.get_node_or_null("WorldMesh") as MeshInstance3D
-		var mesh: ArrayMesh = world.mesh as ArrayMesh if world != null else null
+		var mesh: ArrayMesh = _world_mesh(map)
 		var normals: PackedVector3Array = PackedVector3Array()
 		if mesh != null and mesh.get_surface_count() > 0:
 			normals = mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
@@ -572,6 +574,26 @@ func _check_editable_scene(map: String) -> void:
 		root.free()
 	_expect(not FileAccess.get_file_as_string(path).contains(map.get_file()), \
 			"%s's editable scene does not refer back to the map" % map)
+
+
+# The world's surfaces from every chunk, the first of each name.
+func _world_mesh(root: Node) -> ArrayMesh:
+	var world: MeshInstance3D = root.get_node_or_null("WorldMesh") as MeshInstance3D
+	if world == null:
+		return null
+	var chunks: Array[Node] = [world]
+	chunks.append_array(world.find_children("*", "MeshInstance3D", false, false))
+	var merged: ArrayMesh = ArrayMesh.new()
+	for chunk: Node in chunks:
+		var mesh: ArrayMesh = (chunk as MeshInstance3D).mesh as ArrayMesh
+		for i: int in mesh.get_surface_count() if mesh != null else 0:
+			if _surface_index(merged, mesh.surface_get_name(i)) >= 0:
+				continue
+			merged.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(i))
+			var at: int = merged.get_surface_count() - 1
+			merged.surface_set_name(at, mesh.surface_get_name(i))
+			merged.surface_set_material(at, mesh.surface_get_material(i))
+	return merged
 
 
 func _surface_material(mesh: ArrayMesh, surface_name: String) -> Material:

@@ -438,7 +438,7 @@ mod tests {
     fn writes_a_displaced_face_flat_with_a_warning() {
         use crate::mapcraft::plugin::types::Displacement;
         let v = Vec3 { x: 0.0, y: 0.0, z: 32.0 };
-        let disp = Displacement { power: 2, corners: (v, v, v, v), heights: vec![8.0; 25], blend: Vec::new(), blend_material: None };
+        let disp = Displacement { power: 2, corners: (v, v, v, v), heights: vec![8.0; 25], blend: Vec::new(), offsets: Vec::new(), blend_material: None };
         let map = MapData { name: "x".into(), world: Vec::new(), nodes: vec![node(None, with_face(|f| f.disp = Some(disp.clone())))] };
         let export = export(&map, "Quake").unwrap();
         assert_eq!(export.warnings, ["1 displaced faces are written flat; Quake maps have no displacements"]);

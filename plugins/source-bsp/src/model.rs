@@ -6,7 +6,7 @@ use glam::DVec3;
 use valve::{u16_at, u32_at};
 
 use crate::bsp::{Bsp, GAME_LUMP, STATIC_PROPS};
-use crate::byte_reader::{c_str, i32_at, index, unlzma, vec_at};
+use crate::byte_reader::{c_str, f32_at, i32_at, index, unlzma, vec_at};
 use crate::key_values::number;
 use crate::mapcraft::plugin::types::Entity;
 
@@ -42,16 +42,19 @@ pub(crate) fn static_props(bsp: &Bsp) -> Result<Vec<Entity>, String> {
     Ok(rest
         .chunks_exact(stride)
         .take(props)
-        .map(|r| Entity {
-            classname: "prop_static".into(),
-            properties: vec![
+        .map(|r| {
+            let mut properties = vec![
                 ("model".into(), dict.get(usize::from(u16_at(r, 24))).cloned().unwrap_or_default()),
                 ("origin".into(), format(vec_at(r, 0))),
                 ("angles".into(), format(vec_at(r, 12))),
                 ("skin".into(), i32_at(r, 32).to_string()),
-            ],
-            connections: Vec::new(),
-            brushes: Vec::new(),
+            ];
+            let (near, far) = (f32_at(r, 36), f32_at(r, 40));
+            if far > 0.0 && far.is_finite() && near.is_finite() {
+                properties.push(("fademindist".into(), number(near.clamp(0.0, far))));
+                properties.push(("fademaxdist".into(), number(far)));
+            }
+            Entity { classname: "prop_static".into(), properties, connections: Vec::new(), brushes: Vec::new() }
         })
         .collect())
 }

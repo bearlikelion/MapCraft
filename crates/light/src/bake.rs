@@ -10,6 +10,7 @@ use mapcraft_map::{FaceId, Map, NodeId, NodeKind};
 use crate::bvh::{Bvh, Triangle};
 use crate::charts::{self, Chart};
 use crate::lights::{self, Kind, Light, Lights};
+use crate::vrad::Vrad;
 use crate::{BakeError, Dirt, FaceMap, Lightmap, Progress, Settings, Slice, Surface, rgbe};
 
 /// Light dimmer than this adds nothing worth a shadow ray.
@@ -33,6 +34,8 @@ struct Luxels {
     buried: Vec<u16>,
     /// The share of its light dirt leaves each luxel; empty without dirt.
     dirt: Vec<f32>,
+    /// The light came from VRAD, so the bake adds nothing to it.
+    prelit: bool,
 }
 
 /// What the workers share.
@@ -43,18 +46,32 @@ struct Scene<'a> {
     lights: Lights,
     settings: &'a Settings,
     progress: &'a Progress,
+    vrad: Option<&'a Vrad>,
 }
 
-/// Whether light from `material` faces is blocked: triggers, clips and other volumes let it pass.
+/// Whether light from `material` faces is blocked: triggers, clips, sky and other volumes let it pass.
 fn casts_shadow(material: &str) -> bool {
     let m = material.to_ascii_lowercase();
     // An untextured face belongs to a zone or trigger drawn in its entity's color.
     if m.is_empty() {
         return false;
     }
-    !["tools/trigger", "tools/clip", "tools/skip", "tools/hint", "tools/origin", "tools/areaportal", "tools/invisible", "tools/player"]
-        .iter()
-        .any(|t| m.starts_with(t))
+    // Source names its tools `tools/toolsclip` and so on.
+    let m = m.strip_prefix("tools/tools").map_or(m.clone(), |rest| format!("tools/{rest}"));
+    ![
+        "tools/trigger",
+        "tools/clip",
+        "tools/skip",
+        "tools/hint",
+        "tools/origin",
+        "tools/areaportal",
+        "tools/invisible",
+        "tools/player",
+        "tools/npcclip",
+        "tools/skybox",
+    ]
+    .iter()
+    .any(|t| m.starts_with(t))
 }
 
 /// Triangles of every face that blocks light, each owned by its chart when it has one.
@@ -187,6 +204,29 @@ impl Scene<'_> {
     }
 
     /// Whether the luxel at `p` facing `n` lies inside a solid, not merely on its side: every way up from it meets the back of a face first.
+    /// VRAD's light over the chart when any of its luxels lie on a face VRAD lit; the others, such as a ramp's overlap VBSP cut away, take their neighbors' light.
+    fn prelit(&self, c: &Chart, reflect: DVec3, full: u16) -> Option<Luxels> {
+        let vrad = self.vrad?;
+        let faces = vrad.on_plane(c.normal, c.origin);
+        if faces.is_empty() {
+            return None;
+        }
+        let n = (c.w * c.h) as usize;
+        let dirt = if self.settings.dirt.is_some() { vec![1.0; n] } else { Vec::new() };
+        let mut out = Luxels { sh: Vec::with_capacity(n), exitant: Vec::with_capacity(n), buried: Vec::with_capacity(n), dirt, prelit: true };
+        for j in 0..c.h {
+            for i in 0..c.w {
+                let (p, _) = c.sample_at(DVec2::new(f64::from(i) + 0.5, f64::from(j) + 0.5));
+                let flat = p - c.normal * (p - c.origin).dot(c.normal);
+                let (light, mask) = vrad.light(&faces, flat, c.scale).map_or((DVec3::ZERO, full), |l| (l, 0));
+                out.sh.push([light, DVec3::ZERO, DVec3::ZERO, DVec3::ZERO]);
+                out.exitant.push(light * reflect);
+                out.buried.push(mask);
+            }
+        }
+        out.buried.contains(&0).then_some(out)
+    }
+
     fn buried(&self, c: &Chart, p: DVec3, n: DVec3) -> bool {
         let origin = p + n * self.settings.bias;
         [c.bu, -c.bu, c.bv, -c.bv].iter().all(|t| self.bvh.inside(origin, (n + *t * 0.5).normalize_or(n)))
@@ -364,6 +404,7 @@ pub fn bake(
     surface: &(dyn Fn(&str) -> Surface + Sync),
     skip: &BTreeSet<(NodeId, FaceId)>,
     settings: &Settings,
+    vrad: Option<&Vrad>,
     progress: &Progress,
 ) -> Result<(Lightmap, Vec<String>), BakeError> {
     let mut charts = charts::build(map, skip, settings.luxel);
@@ -374,8 +415,8 @@ pub fn bake(
     let luxels: u64 = charts.iter().map(|c| u64::from(c.w) * u64::from(c.h)).sum();
     progress.total.store(luxels * (1 + u64::from(gathers)), Ordering::Relaxed);
     progress.done.store(0, Ordering::Relaxed);
-    let scene = Scene { charts: &charts, surfaces, bvh: Bvh::new(triangles(map, &charts)), lights, settings, progress };
-    let fingerprint = crate::bake_fingerprint(map, settings, surface);
+    let scene = Scene { charts: &charts, surfaces, bvh: Bvh::new(triangles(map, &charts)), lights, settings, progress, vrad };
+    let fingerprint = crate::bake_fingerprint(map, settings, surface, vrad);
     let side = match settings.extra {
         0 | 1 => 1,
         2 | 3 => 2,
@@ -388,8 +429,11 @@ pub fn bake(
         let s = scene.surface(ci);
         let (albedo, emission) = (DVec3::from_array(s.albedo.map(f64::from)), DVec3::from_array(s.emission.map(f64::from)));
         let reflect = if settings.bounces > 0 { albedo } else { DVec3::ZERO };
+        if let Some(prelit) = scene.prelit(c, reflect, full) {
+            return prelit;
+        }
         let n = (c.w * c.h) as usize;
-        let mut out = Luxels { sh: Vec::with_capacity(n), exitant: Vec::with_capacity(n), buried: Vec::with_capacity(n), dirt: Vec::new() };
+        let mut out = Luxels { sh: Vec::with_capacity(n), exitant: Vec::with_capacity(n), buried: Vec::with_capacity(n), dirt: Vec::new(), prelit: false };
         let mut open = Vec::with_capacity(16);
         for j in 0..c.h {
             for i in 0..c.w {
@@ -429,7 +473,12 @@ pub fn bake(
             let s = scene.surface(ci);
             let albedo = DVec3::from_array(s.albedo.map(f64::from));
             let n = (c.w * c.h) as usize;
-            let mut out = Luxels { sh: Vec::with_capacity(n), exitant: Vec::with_capacity(n), buried: Vec::new(), dirt: Vec::new() };
+            let mut out = Luxels { sh: Vec::with_capacity(n), exitant: Vec::with_capacity(n), buried: Vec::new(), dirt: Vec::new(), prelit: false };
+            if totals.get(ci).is_some_and(|t| t.prelit) {
+                out.sh.resize(n, Sh::default());
+                out.exitant.resize(n, DVec3::ZERO);
+                return out;
+            }
             let buried = totals.get(ci).map_or(&[][..], |t| t.buried.as_slice());
             let mut open = Vec::with_capacity(16);
             for j in 0..c.h {
@@ -456,6 +505,11 @@ pub fn bake(
         prev = next;
     }
 
+    let mut warnings = warnings;
+    if vrad.is_some() {
+        let kept = totals.iter().filter(|t| t.prelit).count();
+        warnings.push(format!("{kept} of {} faces keep VRAD's light; the rest are baked", charts.len()));
+    }
     let min = scene.lights.minlight;
     for (t, c) in totals.iter_mut().zip(&charts) {
         for (sh, left) in t.sh.iter_mut().zip(&t.dirt) {
@@ -463,6 +517,9 @@ pub fn bake(
         }
         let buried: Vec<bool> = t.buried.iter().map(|m| *m == full).collect();
         mend(&mut t.sh, &buried, c.w as usize, c.h as usize);
+        if t.prelit {
+            continue;
+        }
         soften(&mut t.sh, c.w as usize, c.h as usize, settings.soft.min(8) as usize);
         if scene.lights.minlight_exclude.iter().any(|m| m.eq_ignore_ascii_case(&c.material)) {
             continue;
@@ -603,6 +660,16 @@ pub fn shade(texels: &[DVec3; 4], n: DVec3) -> DVec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sky_brushes_let_the_sun_through() {
+        assert!(!casts_shadow("tools/toolsskybox"));
+        assert!(!casts_shadow("TOOLS/toolsskybox2d"));
+        assert!(!casts_shadow("tools/toolsplayerclip"));
+        assert!(!casts_shadow("tools/toolstrigger"));
+        assert!(casts_shadow("tools/toolsnodraw"));
+        assert!(casts_shadow("tools/toolsblocklight"));
+    }
 
     #[test]
     fn a_direct_light_shades_back_to_its_brightness() {

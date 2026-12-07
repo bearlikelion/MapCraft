@@ -118,6 +118,8 @@ interface types {
         heights: list<f64>,
         /// Second layer share at each vertex from 0 to 1, in the same order; empty is 0 everywhere.
         blend: list<f64>,
+        /// Each vertex's move along the face in map space, in the same order, on top of its height; empty is none.
+        offsets: list<vec3>,
         /// The second layer's material, when the face has one.
         blend-material: option<string>,
     }
@@ -186,6 +188,8 @@ interface types {
         groups: list<group>,
         /// Materials the output uses that the SDK lacks, with their pictures; imports keep them.
         materials: list<material-info>,
+        /// Lighting an import brings from the file, such as a BSP's VRAD lightmaps (layout in `docs/plugin-api.md`); empty is none.
+        lighting: list<u8>,
     }
 
     /// A brush being exported: every face with its texture axes, and the brush's corners.

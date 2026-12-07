@@ -137,6 +137,8 @@ const IMPORT_FUEL: u64 = 60_000_000_000;
 pub struct Imported {
     pub nodes: Vec<mapcraft_format::Fragment>,
     pub materials: Vec<ImportedMaterial>,
+    /// Lighting the file carried, such as a BSP's VRAD lightmaps; empty is none.
+    pub lighting: Vec<u8>,
 }
 
 /// An RGBA8 picture for a material an import brought.
@@ -412,7 +414,8 @@ impl Plugin {
         match self.bindings.call_import_file(&mut self.store, importer, name, data, &wit_ctx) {
             Ok(Ok(mut out)) => {
                 let materials = convert::images(std::mem::take(&mut out.materials));
-                Ok(Imported { nodes: self.flat_note(convert::output(out, ctx)), materials })
+                let lighting = std::mem::take(&mut out.lighting);
+                Ok(Imported { nodes: self.flat_note(convert::output(out, ctx)), materials, lighting })
             }
             Ok(Err(message)) => Err(self.failed(message)),
             Err(e) => Err(self.trapped(e)),

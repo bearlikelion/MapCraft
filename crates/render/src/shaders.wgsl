@@ -53,15 +53,6 @@ override CULL_BACK: bool = false;
 // Faces seen from behind sit a hair deeper, so a face touching a brush wins over that brush's inside instead of flickering.
 const BACK_DEPTH: f32 = 0.99998;
 
-struct Deep {
-    @location(0) color: vec4<f32>,
-    @builtin(frag_depth) depth: f32,
-};
-
-fn deep(color: vec4<f32>, depth: f32, front: bool) -> Deep {
-    return Deep(color, select(depth * BACK_DEPTH, depth, front));
-}
-
 fn culled(i: MeshOut) -> bool {
     return CULL_BACK && dot(i.normal, globals.eye.xyz - i.world) < 0.0;
 }
@@ -235,7 +226,8 @@ struct MeshIn {
 };
 
 struct MeshOut {
-    @builtin(position) clip: vec4<f32>,
+    // The depth prepass and the shading pass must land on the same depth.
+    @invariant @builtin(position) clip: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) tint: vec4<f32>,
@@ -474,6 +466,7 @@ struct BakedIn {
     @location(0) pos: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) lightmap: vec2<f32>,
+    @location(3) normal: vec3<f32>,
 };
 
 // MeshOut's fields first, so the sky face shader reads a baked face too.
@@ -492,6 +485,9 @@ struct BakedOut {
 fn vs_baked(v: BakedIn) -> BakedOut {
     var o: BakedOut;
     o.clip = globals.view_proj * vec4<f32>(v.pos, 1.0);
+    if dot(v.normal, globals.eye.xyz - v.pos) < 0.0 {
+        o.clip.z *= BACK_DEPTH;
+    }
     o.normal = vec3<f32>(0.0, 0.0, 1.0);
     o.uv = v.uv;
     o.tint = vec4<f32>(1.0);
@@ -538,6 +534,11 @@ fn baked_surface(i: BakedOut, h: Hex) -> BakedSurface {
     // The picture's v grows down while its green points up.
     s.n = normalize(t * scale * maps.bump.x - b * scale * maps.bump.y + g * max(maps.bump.z, 0.0));
     s.face = g;
+    s.relief = 1.0;
+    // A flat normal map gives a relief of 1, so the light loop is only worth running on a tilted one.
+    if abs(maps.bump.x) + abs(maps.bump.y) < 0.02 {
+        return s;
+    }
     var level = 0.0;
     var bumped = 0.0;
     for (var k = 0u; k < u32(globals.ambient.w); k++) {
@@ -551,8 +552,14 @@ fn baked_surface(i: BakedOut, h: Hex) -> BakedSurface {
     return s;
 }
 
+// The depth prepass writes no color.
 @fragment
-fn fs_baked(i: BakedOut, @builtin(front_facing) front: bool) -> Deep {
+fn fs_depth() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
+
+@fragment
+fn fs_baked(i: BakedOut) -> @location(0) vec4<f32> {
     let a = layer(tex, samp, i.uv);
     let c = varied(a.color * material.tint, i.world);
     let s = baked_surface(i, a.hex);
@@ -561,12 +568,12 @@ fn fs_baked(i: BakedOut, @builtin(front_facing) front: bool) -> Deep {
         discard;
     }
     let emitted = (layer(emission_map, samp, i.uv).color.rgb + material.emission.rgb) * material.emission.a;
-    return deep(vec4<f32>(environment_color(to_linear(min(to_srgb(c.rgb) * light, vec3<f32>(1.0))) + emitted, i.world), 1.0), i.clip.z, front);
+    return vec4<f32>(environment_color(to_linear(min(to_srgb(c.rgb) * light, vec3<f32>(1.0))) + emitted, i.world), 1.0);
 }
 
 // MapCraft's baker stores linear light the way Godot applies it: the albedo times the lightmap, occluded, plus the sky's reflection.
 @fragment
-fn fs_baked_linear(i: BakedOut, @builtin(front_facing) front: bool) -> Deep {
+fn fs_baked_linear(i: BakedOut) -> @location(0) vec4<f32> {
     let a = layer(tex, samp, i.uv);
     let c = varied(a.color * material.tint, i.world);
     let s = baked_surface(i, a.hex);
@@ -580,12 +587,12 @@ fn fs_baked_linear(i: BakedOut, @builtin(front_facing) front: bool) -> Deep {
     let r = normalize(mix(reflect(-v, s.n), s.n, rough * rough));
     let shine = env_brdf(f0, rough, max(dot(s.n, v), 1e-4)) * hemisphere(r);
     let emitted = (layer(emission_map, samp, i.uv).color.rgb + material.emission.rgb) * material.emission.a;
-    return deep(vec4<f32>(environment_color((c.rgb * (1.0 - s.orm.b) * light + shine) * s.orm.r + emitted, i.world), 1.0), i.clip.z, front);
+    return vec4<f32>(environment_color((c.rgb * (1.0 - s.orm.b) * light + shine) * s.orm.r + emitted, i.world), 1.0);
 }
 
 @fragment
-fn fs_baked_unlit(i: BakedOut, @builtin(front_facing) front: bool) -> Deep {
-    return deep(vec4<f32>(varied(layer(tex, samp, i.uv).color * material.tint, i.world).rgb, 1.0), i.clip.z, front);
+fn fs_baked_unlit(i: BakedOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(varied(layer(tex, samp, i.uv).color * material.tint, i.world).rgb, 1.0);
 }
 
 // Quake's sky on a face: the view direction flattened toward a dome picks the spot, and the near

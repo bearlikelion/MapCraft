@@ -68,6 +68,7 @@ A `light_environment` without `_light` is read the way the MapCraft Godot addon 
 
 - Lit draws Godot's procedural sky behind the map from `sky_top_color`, `sky_horizon_color` and `ground_color`, with a glow around the sun.
 - The sun shines along `angles`: pitch is its height above the horizon in degrees and yaw the way its light travels, with `sun_color` and `sun_energy`.
+  A Source `pitch` key, where negative points down, takes the place of the pitch in `angles`, in baked light and in Godot.
 - Surfaces take light from the sky scaled by `ambient_energy`.
 - The picture goes through Godot's filmic tonemapper.
 
@@ -77,6 +78,11 @@ Unset keys take the addon's defaults; fog and shadows are not previewed.
 
 SDKs with a `[lightmaps]` section bake with MapCraft's own baker (**Run > Bake Lighting**), which reads `light`, `light_spot` and `light_environment` entities and these worldspawn keys.
 The Lit view follows edits with quick draft bakes; Bake Lighting makes the full one and saves it beside the map as a `.mclight` file.
+
+A map ported from a Source `.bsp` keeps the map's VRAD lightmaps as `vrad.lighting` in its asset folder.
+Every face that still lies where a lit face of the BSP did takes VRAD's light as it is; only faces that moved, are new, or that the game never drew are baked.
+The bake reports how many faces kept VRAD's light.
+Set `_lightmap_scale` to 16, VRAD's usual luxel size, to keep its shadows as sharp as in the game, at about eight times the `.mclight` size.
 
 | Key | Default | Read as |
 |---|---|---|

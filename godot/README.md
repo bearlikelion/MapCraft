@@ -46,12 +46,16 @@ For maps in user folders or downloads, with no import step:
 - Layers and groups become `Node3D` nodes named after them, nested as they are in MapCraft, so the scene keeps the map's hierarchy.
 - Brushes outside any group become one mesh, `WorldMesh`, with a surface per material, and one collision body, `WorldCollision`, with a shape per brush.
   A layer or group's own brushes become its `Mesh` and `Collision` children instead.
+- A mesh is cut into chunks of 2048 map units, and lightmap slices, with the first chunk as the mesh and the rest as its `Chunk` children, so Godot culls what the camera cannot see piece by piece.
+- Large opaque brushes outside entities, closed on every side and at least 2 meters across their middle dimension, become one `Occluders` node (`OccluderInstance3D`), as SurfsUp's SourceGD importer does.
+  Turn on `rendering/occlusion_culling/use_occlusion_culling` in the project for Godot to hide what they cover.
 - With trimesh collision, every world brush, grouped or not, collides as one triangle mesh in `WorldCollision`, so seams between ramp pieces in different groups cannot catch players.
 - Faces with `tools/` materials (`tools/nodraw`, `tools/skip`, `tools/trigger`) collide but are not drawn.
 - A brush with `tools/clip` on any face collides but draws none of its faces.
 - Point entities become `Marker3D` nodes at their origin, facing the way the entity faces.
 - Brush entities become `Area3D` nodes centered on their brushes, with a collision shape per brush.
 - An [entity map](#entity-maps) can make an entity a different node, a scene, a model or part of the world instead.
+- A model with `fademaxdist` fades out between `fademindist` and `fademaxdist` from the camera, as Source props do.
 - Entity keys become metadata on the node, typed as numbers, vectors, booleans or text (see [Details](#details)).
 - Prefab instances are built from the prefab's `.mcmap` file into a `Node3D` named after it, up to 16 prefabs deep and 256 copies per map; a prefab that contains itself is left out.
 - Everything outside an active cordon is left out.

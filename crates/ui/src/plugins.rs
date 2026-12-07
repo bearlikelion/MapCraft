@@ -317,7 +317,19 @@ impl MapCraftApp {
                 return;
             }
         };
-        if let Some(dir) = self.material_cache() {
+        let mut imported = imported;
+        let port = importer.sdk.as_deref().zip(self.project.sdk.as_ref()).is_some_and(|(from, sdk)| sdk.conversion_from(from).is_some());
+        let assets = path.with_extension("");
+        if port {
+            let (pictures, models) = self.save_port_assets(plugin, &assets, &mut imported);
+            self.output.push(format!("Kept {pictures} pictures and {models} models from {name} in {}", assets.display()));
+            if !imported.lighting.is_empty() {
+                let file = assets.join(crate::bake::VRAD_FILE);
+                if let Err(e) = std::fs::create_dir_all(&assets).and_then(|()| std::fs::write(&file, &imported.lighting)) {
+                    self.output.push(format!("Cannot keep {name}'s lightmaps in {}: {e}", file.display()));
+                }
+            }
+        } else if let Some(dir) = self.material_cache() {
             let saved = self.project.cache_materials(&dir, &imported.materials);
             if saved > 0 {
                 self.output.push(format!("Kept {saved} material pictures from {name} in {}", dir.display()));
@@ -329,10 +341,79 @@ impl MapCraftApp {
                 self.convert_import(importer, &name, layer);
                 self.mark_changed();
                 self.frame_all();
+                if port && !crate::assets::folders(&self.session.view).contains(&assets) {
+                    self.add_asset_folder(assets);
+                }
+                if port {
+                    self.port_sky();
+                }
                 self.add_companion_folder(path);
                 self.assets_checked = false;
             }
             Err(e) => self.status = e.to_string(),
+        }
+    }
+
+    /// Saves a ported map's full-size pictures and `.glb` models into its asset folder `dir` and points props at them.
+    fn save_port_assets(&mut self, plugin: &str, dir: &std::path::Path, imported: &mut mapcraft_plugin_host::Imported) -> (usize, usize) {
+        let key = self.project.models.key.clone();
+        let units = self.project.models.units_per_meter;
+        let Some(p) = self.project.plugin(plugin) else { return (0, 0) };
+        let mut pictures = 0;
+        for chunk in imported.materials.chunks(PICTURES_AT_ONCE) {
+            let names: Vec<String> = chunk.iter().map(|m| m.name.clone()).collect();
+            let full = p.load_materials(&names).unwrap_or_default();
+            for (i, m) in chunk.iter().enumerate() {
+                let (width, height, rgba) = match full.get(i).cloned().flatten() {
+                    Some(f) => (f.width, f.height, f.rgba),
+                    None => (m.width, m.height, m.rgba.clone()),
+                };
+                let Some(file) = asset_file(dir, &m.name, "png") else { continue };
+                let saved = file.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok())
+                    && image::save_buffer(&file, &rgba, width, height, image::ColorType::Rgba8).is_ok();
+                pictures += usize::from(saved);
+            }
+        }
+        let mut glbs: std::collections::BTreeMap<String, Option<String>> = std::collections::BTreeMap::new();
+        let mut models = 0;
+        for e in imported.nodes.iter_mut().flat_map(fragment_entities) {
+            let Some(mdl) = e.get(&key).map(|m| m.trim().replace('\\', "/").to_ascii_lowercase()).filter(|m| m.ends_with(".mdl")) else { continue };
+            let glb = glbs.entry(mdl.clone()).or_insert_with(|| {
+                let glb = format!("{}.glb", mdl.trim_end_matches(".mdl"));
+                let bytes = p
+                    .load_model(&mdl)
+                    .map_err(|e| e.to_string())
+                    .and_then(|m| crate::models::render_model(&mdl, m))
+                    .and_then(|m| mapcraft_render::model_glb(&m, units));
+                let file = asset_file(dir, glb.trim_end_matches(".glb"), "glb")?;
+                let saved = bytes.ok().is_some_and(|b| file.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&file, b).is_ok());
+                models += usize::from(saved);
+                saved.then_some(glb)
+            });
+            if let Some(glb) = glb {
+                e.set(key.clone(), glb.clone());
+            }
+        }
+        self.output.extend(p.take_log());
+        (pictures, models)
+    }
+
+    /// Shows a ported map's Source sky, the six pictures `skyname` names, as the world's sky shader.
+    fn port_sky(&mut self) {
+        let Some(world) = self.session.map.get(mapcraft_map::ROOT) else { return };
+        let (mapcraft_map::NodeKind::World(w), None) = (&world.kind, &world.shader) else { return };
+        let Some(sky) = w.get("skyname").map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()) else { return };
+        let faces = SKY_FACES.map(|f| (f, format!("skybox/{sky}{f}")));
+        if !faces.iter().all(|(_, m)| self.project.find_material(m).is_some()) {
+            return;
+        }
+        let mut e = self.session.map.edit();
+        let set = e
+            .set_shader(mapcraft_map::ROOT, Some(SOURCE_SKY.into()))
+            .and_then(|()| faces.iter().try_for_each(|(f, m)| e.set_shader_param(mapcraft_map::ROOT, f, Some(serde_json::Value::String(m.clone())))));
+        let changes = e.finish();
+        if set.is_ok() {
+            self.session.apply(&format!("Sky {sky}"), changes);
         }
     }
 
@@ -636,9 +717,81 @@ fn fragment_edges(frags: &[mapcraft_format::Fragment]) -> Vec<[DVec3; 2]> {
     out
 }
 
+/// Source's sky face suffixes, each the uniform holding that face.
+const SKY_FACES: [&str; 6] = ["rt", "bk", "lf", "ft", "up", "dn"];
+
+/// A Source sky box as Source draws it, after `st_to_vec` and the sky texture order: map +X shows `rt`, -X `lf`, +Y `bk`, -Y `ft`.
+const SOURCE_SKY: &str = "shader_type sky;
+
+uniform sampler2D rt : source_color, repeat_disable, filter_linear;
+uniform sampler2D bk : source_color, repeat_disable, filter_linear;
+uniform sampler2D lf : source_color, repeat_disable, filter_linear;
+uniform sampler2D ft : source_color, repeat_disable, filter_linear;
+uniform sampler2D up : source_color, repeat_disable, filter_linear;
+uniform sampler2D dn : source_color, repeat_disable, filter_linear;
+
+vec2 face_uv(float s, float t) {
+	return vec2(s + 1.0, 1.0 - t) * 0.5;
+}
+
+void sky() {
+	vec3 d = vec3(EYEDIR.x, -EYEDIR.z, EYEDIR.y);
+	vec3 a = abs(d);
+	if (a.x >= a.y && a.x >= a.z) {
+		COLOR = d.x > 0.0 ? texture(rt, face_uv(-d.y / a.x, d.z / a.x)).rgb : texture(lf, face_uv(d.y / a.x, d.z / a.x)).rgb;
+	} else if (a.y >= a.z) {
+		COLOR = d.y > 0.0 ? texture(bk, face_uv(d.x / a.y, d.z / a.y)).rgb : texture(ft, face_uv(-d.x / a.y, d.z / a.y)).rgb;
+	} else {
+		COLOR = d.z > 0.0 ? texture(up, face_uv(-d.y / a.z, -d.x / a.z)).rgb : texture(dn, face_uv(-d.y / a.z, d.x / a.z)).rgb;
+	}
+}
+";
+
+/// Pictures asked of a plugin in one call, so full-size ones do not pile up in its memory.
+const PICTURES_AT_ONCE: usize = 8;
+
+/// Where `name` goes under `dir` with `extension`; `None` for a name that would leave `dir`.
+fn asset_file(dir: &std::path::Path, name: &str, extension: &str) -> Option<std::path::PathBuf> {
+    let parts: Vec<&str> = name.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
+    if parts.is_empty() || parts.iter().any(|c| *c == ".." || c.contains(['\\', ':'])) {
+        return None;
+    }
+    let mut file = parts.iter().fold(dir.to_path_buf(), |p, c| p.join(c));
+    file.as_mut_os_string().push(format!(".{extension}"));
+    Some(file)
+}
+
+fn fragment_entities(f: &mut mapcraft_format::Fragment) -> Vec<&mut mapcraft_map::Entity> {
+    let mut out = Vec::new();
+    let mut stack = vec![f];
+    while let Some(f) = stack.pop() {
+        let mapcraft_format::Fragment { kind, children, .. } = f;
+        if let mapcraft_map::NodeKind::Entity(e) = kind {
+            out.push(e);
+        }
+        stack.extend(children.iter_mut());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_source_sky_takes_one_picture_per_face() {
+        let names: Vec<String> = mapcraft_render::uniforms(SOURCE_SKY).into_iter().filter(|u| u.ty == "sampler2D").map(|u| u.name).collect();
+        assert_eq!(names, SKY_FACES.map(String::from));
+    }
+
+    #[test]
+    fn port_assets_stay_inside_their_folder() {
+        let dir = std::path::Path::new("/maps/surf_x");
+        assert_eq!(asset_file(dir, "models/eich/squirrel", "glb"), Some(dir.join("models/eich/squirrel.glb")));
+        assert_eq!(asset_file(dir, "sandcastle/wood.1", "png"), Some(dir.join("sandcastle/wood.1.png")));
+        assert_eq!(asset_file(dir, "../etc/passwd", "png"), None);
+        assert_eq!(asset_file(dir, "", "png"), None);
+    }
     use mapcraft_plugin_host::{ParamKind, ParamSpec};
     use serde_json::json;
 

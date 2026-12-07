@@ -82,6 +82,13 @@ pub(crate) fn model_file(raw: &str) -> Option<String> {
     EXTENSIONS.iter().any(|e| e.eq_ignore_ascii_case(ext)).then(|| path.to_string())
 }
 
+/// A model a plugin read, as the views draw it.
+pub(crate) fn render_model(path: &str, m: mapcraft_plugin_host::PluginModel) -> Result<Model, String> {
+    let textures = m.textures.into_iter().map(|t| mapcraft_render::Picture { width: t.width, height: t.height, rgba: t.rgba }).collect();
+    let parts = m.parts.into_iter().map(|p| mapcraft_render::MeshPart { texture: p.texture, positions: p.positions, uvs: p.uvs, indices: p.indices }).collect();
+    mapcraft_render::mesh_model(path, parts, textures)
+}
+
 /// `uri` taken from the folder `path` is in, with `..` resolved; `None` when it climbs out.
 pub(crate) fn beside(path: &str, uri: &str) -> Option<String> {
     let mut parts: Vec<&str> = path.split('/').collect();
@@ -341,11 +348,7 @@ impl crate::project::Project {
         let plugin = self.plugins.iter_mut().find(|p| p.reads_model(path)).ok_or("no plugin reads it")?;
         let m = plugin.load_model(path).map_err(|e| e.to_string());
         problems.extend(plugin.take_log());
-        let m = m?;
-        let textures = m.textures.into_iter().map(|t| mapcraft_render::Picture { width: t.width, height: t.height, rgba: t.rgba }).collect();
-        let parts =
-            m.parts.into_iter().map(|p| mapcraft_render::MeshPart { texture: p.texture, positions: p.positions, uvs: p.uvs, indices: p.indices }).collect();
-        mapcraft_render::mesh_model(path, parts, textures)
+        render_model(path, m?)
     }
 
     /// Keys for a new point entity, with the model picked in the Models tab when `class` is the SDK's prop class.

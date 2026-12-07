@@ -25,6 +25,18 @@ const SKYBOX_WALL: f64 = 256.0;
 /// Brushes with these contents are ladders, which SourceGD keeps in their own collision body.
 pub(crate) const CONTENTS_LADDER: i32 = 0x2000_0000;
 
+/// Turns a drawn brush's clip sides, such as a ramp's playerclip underside, to nodraw, since one clip face hides a whole MapCraft brush.
+pub(crate) fn unclip(brush: &mut Brush) {
+    let Brush::Faces(faces) = brush else { return };
+    let tool = |m: &str| m.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("tools/"));
+    if !faces.iter().any(|f| !tool(&f.material)) {
+        return;
+    }
+    for f in faces.iter_mut().filter(|f| ["tools/toolsclip", "tools/toolsplayerclip"].iter().any(|c| f.material.eq_ignore_ascii_case(c))) {
+        f.material = NODRAW.into();
+    }
+}
+
 pub(crate) fn v3(p: DVec3) -> Vec3 {
     Vec3 { x: p.x, y: p.y, z: p.z }
 }
@@ -34,6 +46,13 @@ pub(crate) fn tangent(normal: DVec3) -> DVec3 {
     let a = normal.abs();
     let up = if a.z > a.x && a.z > a.y { DVec3::X } else { DVec3::Z };
     (up - normal * up.dot(normal)).normalize_or_zero()
+}
+
+/// Three points on the plane through `at`, in the order a face of a brush lists them.
+pub(crate) fn plane_points(normal: DVec3, at: DVec3) -> [DVec3; 3] {
+    let up = tangent(normal);
+    let right = up.cross(normal);
+    [at + right * 64.0, at, at + up * 64.0]
 }
 
 /// A huge square on the plane, clockwise seen from the front.
@@ -140,12 +159,10 @@ impl Map {
                 surf |= z > WALL && z < STANDABLE && area(w) >= MIN_RAMP_AREA;
                 let center = w.iter().sum::<DVec3>() / w.len() as f64;
                 let center = center - normal * (normal.dot(center) - dist);
-                let up = tangent(normal);
-                let right = up.cross(normal);
-                let place = |p: DVec3| v3(rotation * p + origin);
+                let [a, b, c] = plane_points(normal, center).map(|p| v3(rotation * p + origin));
                 let info = usize::try_from(texinfo).ok().and_then(|t| self.texinfos.get(t));
                 Face {
-                    points: (place(center + right * 64.0), place(center), place(center + up * 64.0)),
+                    points: (a, b, c),
                     material: info.map_or(NODRAW, |i| i.material.as_str()).to_string(),
                     uv: info.and_then(|i| tex_axis(rotation, origin, i.s).zip(tex_axis(rotation, origin, i.t))),
                     attrs: Vec::new(),

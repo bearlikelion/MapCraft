@@ -1016,6 +1016,11 @@ impl MapCraftApp {
         &self.status
     }
 
+    /// The output panel's lines, for tests.
+    pub fn output_for_test(&self) -> &[String] {
+        &self.output
+    }
+
     /// The status bar's hint when no message is showing, for tests.
     pub fn hint_for_test(&self) -> String {
         self.tool_hint()
@@ -1078,6 +1083,14 @@ impl MapCraftApp {
             p.camera.yaw = d.y.atan2(d.x).to_degrees();
             p.camera.pitch = d.z.atan2(d.truncate().length()).to_degrees();
         }
+    }
+
+    /// Waits for the GPU to finish what it was given, and returns the last CPU render time of view `index`, for frame timing.
+    pub fn finish_gpu_for_test(&self, index: usize) -> f32 {
+        if let Some(gpu) = &self.gpu {
+            let _ = gpu.state.device.poll(egui_wgpu::wgpu::PollType::wait_indefinitely());
+        }
+        self.render_ms.get(index).copied().unwrap_or_default()
     }
 
     pub fn load_pointfile_for_test(&mut self, path: &Path) {

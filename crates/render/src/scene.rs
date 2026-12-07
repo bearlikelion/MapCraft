@@ -337,14 +337,15 @@ pub fn build_scene(
                     let edge = if face_selected { PICKED_FACE_EDGE } else { edge };
                     if let (Some(grid), Some(d)) = (displaced.get(&index), &face.disp) {
                         let normals = d.normals(grid, plane_normal);
+                        let flat = d.unshifted(&w.0, plane_normal).unwrap_or_else(|| grid.clone());
                         let size_b = layer.map(size_of);
                         let v = |k: usize| MeshVertex {
                             pos: grid[k].as_vec3().to_array(),
                             normal: normals[k].as_vec3().to_array(),
-                            uv: face.uv(grid[k], size).as_vec2().to_array(),
+                            uv: face.uv(flat[k], size).as_vec2().to_array(),
                             tint,
                             tangent,
-                            blend_uv: size_b.map_or([0.0; 2], |s| face.uv(grid[k], s).as_vec2().to_array()),
+                            blend_uv: size_b.map_or([0.0; 2], |s| face.uv(flat[k], s).as_vec2().to_array()),
                             blend: if hidden { 0.0 } else { d.blend_at(k) as f32 },
                         };
                         let slope_tint = |[a, b, c]: [usize; 3]| {

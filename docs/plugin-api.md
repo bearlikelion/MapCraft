@@ -64,10 +64,11 @@ A `faces` face can also carry `attrs`, the game attributes MapCraft keeps per fa
 | `corners` | The face's four corners in grid order: the start corner, then counter-clockwise seen from outside; coming back from a plugin only the first is read, as the start corner |
 | `heights` | Each vertex's height along the face's outward normal, row by row: a row runs from the start corner toward the second corner, and rows step toward the fourth |
 | `blend` | Each vertex's share of the second layer, 0 to 1, in the same order; empty is 0 everywhere |
+| `offsets` | Each vertex's move along the face in map space, in the same order, on top of its height; any part along the normal is ignored, and empty is none |
 | `blend-material` | The second layer's material, when the face has one |
 
 The editor keeps at most 64 attributes a face, each key and value at most 1024 bytes.
-A displacement whose power is not 1 to 4, whose heights or blend do not fill the grid, or that holds a height that is not a number comes in flat, and the Output panel counts it.
+A displacement whose power is not 1 to 4, whose heights, blend or offsets do not fill the grid, or that holds a height or offset that is not a number comes in flat, and the Output panel counts it.
 A displacement on a face without exactly four corners is kept but draws and exports flat.
 
 ### Generator groups
@@ -95,6 +96,10 @@ The output is placed as it is, in map space, in a new layer named after the file
 A point entity named `worldspawn` in the output is not placed: its keys go on the map's world, filling in those the world does not have yet, so a file's level settings (such as Quake's `_sunlight` or `message`) come along without replacing the open map's own.
 An entity's `connections` are its outputs (Hammer's I/O), each wiring an output to an input of the entities named `target`, with a parameter, a delay in seconds and how many times it fires (-1 for every time); they show in the inspector's Outputs tab.
 A plugin with no importers returns an empty list and an error from `import-file`.
+
+An import's `lighting` carries light the file was compiled with; empty is none.
+Today it holds VRAD's lightmaps, which a port keeps in its asset folder as `vrad.lighting` and the baker uses on the faces they still fit.
+The layout, little endian: `MCVR`, u32 version 1, u32 face count, then per face the plane (normal and distance, 4 f32), two rows `(a, b, c, d)` (8 f32) taking a map point to its luxel with luxel centers at whole numbers, u32 width, height and outline point count, the outline (3 f32 each), and width x height ColorRGBExp32 luxels row by row.
 
 ## Exporters
 

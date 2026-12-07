@@ -94,7 +94,7 @@ It writes a `.vmf` that Hammer and Hammer++ open, with:
 - the world's keys and brushes, then every entity with its keys, outputs and brushes;
 - layers and groups as nested visgroups;
 - every side with its plane, material, texture axes, rotation 0, and its lightmap scale and smoothing groups (16 and 0 unless the face sets them);
-- displacements on world brushes, with their heights and blend alphas;
+- displacements on world brushes, with their heights, sideways offsets and blend alphas;
 - solid and entity ids from their place in the map and side ids counted up in order, so exporting the same map twice gives the same file and a compiler's `Brush N` names a brush MapCraft can find.
 
 If a different `.vmf` with that name is already there, it is kept beside the new one as `<name>.vmf.bak`.
@@ -105,7 +105,7 @@ If a different `.vmf` with that name is already there, it is kept beside the new
 
 ## Displacements
 
-[Displacements](displacements.md), the faces you sculpt into terrain, go both ways with their heights and their blend alphas.
+[Displacements](displacements.md), the faces you sculpt into terrain, go both ways with their heights, sideways offsets and blend alphas.
 
 - Import reads each side's `dispinfo` into a displacement of the same power, with every vertex's height along the face normal and its alpha as the blend weight.
 - Export writes a `dispinfo` for every displaced face of a world brush.

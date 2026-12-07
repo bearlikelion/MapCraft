@@ -48,6 +48,14 @@ pub(crate) struct BakeState {
 
 type Glow = std::collections::HashMap<String, [f32; 3]>;
 
+/// The first of `files` that holds VRAD's lightmaps.
+fn read_vrad(files: &[PathBuf]) -> Option<mapcraft_light::vrad::Vrad> {
+    files.iter().find_map(|f| std::fs::read(f).ok().and_then(|b| mapcraft_light::vrad::Vrad::read(&b)))
+}
+
+/// A ported map's VRAD lightmaps, kept in its asset folder; faces they still fit bake from them.
+pub(crate) const VRAD_FILE: &str = "vrad.lighting";
+
 /// `material` as the bake's fingerprint reads it: by the light it gives off.
 fn glowing(glow: &Glow, material: &str) -> mapcraft_light::Surface {
     mapcraft_light::Surface { emission: glow.get(material).copied().unwrap_or_default(), ..Default::default() }
@@ -191,7 +199,12 @@ impl MapCraftApp {
     /// [`mapcraft_light::bake_fingerprint`] a full bake of the shown map would carry.
     fn bake_print(&self) -> u64 {
         let glow = self.glows();
-        mapcraft_light::bake_fingerprint(self.view_map(), &self.full_settings(self.view_map()), &|m| glowing(&glow, m))
+        let vrad = read_vrad(&self.vrad_files());
+        mapcraft_light::bake_fingerprint(self.view_map(), &self.full_settings(self.view_map()), &|m| glowing(&glow, m), vrad.as_ref())
+    }
+
+    fn vrad_files(&self) -> Vec<PathBuf> {
+        crate::assets::folders(&self.session.view).into_iter().map(|f| f.join(VRAD_FILE)).filter(|f| f.is_file()).collect()
     }
 
     /// Bakes the shown map with MapCraft's own baker on a background thread.
@@ -213,6 +226,7 @@ impl MapCraftApp {
         let surfaces: std::collections::HashMap<String, mapcraft_light::Surface> =
             glow.into_iter().map(|(n, emission)| (n.clone(), mapcraft_light::Surface { albedo: self.albedo(&n), emission })).collect();
         let see_through = self.session.see_through.clone();
+        let vrad_files = self.vrad_files();
         let mut settings = self.full_settings(&map);
         if !manual {
             // Automatic bakes are drafts, quick enough to follow edits; Bake Lighting makes the full one.
@@ -230,7 +244,8 @@ impl MapCraftApp {
         let job = std::thread::spawn(move || {
             let skip = mapcraft_map::covered_faces(&map, None, &|m| see_through.contains(m));
             let surface = |m: &str| surfaces.get(m).copied().unwrap_or_default();
-            let (lightmap, warnings) = mapcraft_light::bake(&map, &surface, &skip, &settings, &watch)?;
+            let vrad = read_vrad(&vrad_files);
+            let (lightmap, warnings) = mapcraft_light::bake(&map, &surface, &skip, &settings, vrad.as_ref(), &watch)?;
             let bake = native_parts(&map, &lightmap, &sizes);
             Ok((lightmap, warnings, bake))
         });

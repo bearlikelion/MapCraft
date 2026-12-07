@@ -186,7 +186,7 @@ fn bake(args: &[String]) -> Result<(), String> {
     let progress = mapcraft_light::Progress::default();
     let started = std::time::Instant::now();
     let result = std::thread::scope(|s| {
-        let job = s.spawn(|| mapcraft_light::bake(&file.map, &|_| mapcraft_light::Surface::default(), &skip, &settings, &progress));
+        let job = s.spawn(|| mapcraft_light::bake(&file.map, &|_| mapcraft_light::Surface::default(), &skip, &settings, None, &progress));
         while !job.is_finished() {
             eprint!("\rbaking {:5.1}%", progress.fraction() * 100.0);
             std::thread::sleep(std::time::Duration::from_millis(500));

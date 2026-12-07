@@ -271,7 +271,7 @@ fn surf_ramp(p: &Params) -> Result<Output, String> {
     } else {
         vec![Entity { classname: "func_illusionary".into(), properties: Vec::new(), connections: Vec::new(), brushes: strips }]
     };
-    Ok(Output { brushes, entities, groups: Vec::new(), materials: Vec::new() })
+    Ok(Output { brushes, entities, groups: Vec::new(), materials: Vec::new(), lighting: Vec::new() })
 }
 
 fn bhop(p: &Params) -> Output {
@@ -325,7 +325,7 @@ fn bhop(p: &Params) -> Output {
             Brush::Hull(Hull { points, material: material.clone(), surfaces: Vec::new() })
         })
         .collect();
-    Output { brushes, entities: Vec::new(), groups: Vec::new(), materials: Vec::new() }
+    Output { brushes, entities: Vec::new(), groups: Vec::new(), materials: Vec::new(), lighting: Vec::new() }
 }
 
 impl Guest for SurfsUp {

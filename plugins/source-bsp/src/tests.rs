@@ -17,6 +17,7 @@ const SURF: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/BSPs/surf_utopia_njv.b
 const LZMA: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/BSPs/surf_fiellu_ksf.bsp";
 const EMERALD: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/BSPs/surf_emerald.bsp";
 const LARGEST: &str = "/mnt/Storage/Gamedev/SurfsUp/BhopMaps/BSPs/kz_bhop_badg3s.bsp";
+const SQUIRRELS: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/BSPs/surf_squirrelsonvacation.bsp";
 const CSS: &str = "/mnt/Storage/Gamedev/SurfsUp/CSS-Windows";
 
 /// Game files under the given folders, like the SDK's `cstrike` and `hl2` roots.
@@ -228,7 +229,8 @@ fn imports_a_surf_map() {
         .collect();
     assert!(faces.iter().any(|f| f.material == "tools/toolsplayerclip"));
     assert!(faces.iter().all(|f| !f.material.starts_with("maps/") && f.uv.is_some()));
-    assert!(faces.iter().all(|f| map.output.materials.iter().any(|m| m.name == f.material && m.color.is_some())));
+    let colored = |f: &&Face| f.material == NODRAW || map.output.materials.iter().any(|m| m.name == f.material && m.color.is_some());
+    assert!(faces.iter().all(colored), "every drawn material has its color");
     let illusionary = ents.iter().find(|e| e.classname == "func_illusionary").unwrap();
     let origin = vector(key(&illusionary.properties, "origin"));
     let points: Vec<DVec3> = illusionary.brushes.iter().flat_map(|b| windings(&planes_of(b))).flatten().collect();
@@ -252,7 +254,7 @@ fn finds_textures_in_the_map_and_the_game() {
     let game = Disk(vec![PathBuf::from(CSS).join("cstrike"), PathBuf::from(CSS).join("hl2")]);
     if let Some(data) = read(EMERALD) {
         let map = import(&data, &NO_FILES).unwrap();
-        assert_eq!(map.textures, (19, 0, 0), "surf_emerald embeds all its textures");
+        assert_eq!(map.textures, (25, 0, 0), "surf_emerald embeds all its textures and its sky");
         for m in &map.output.materials {
             let p = m.pixels.as_ref().unwrap();
             assert!(p.width <= 1024 && p.height <= 1024 && p.width > 1 && p.rgba.len() == (p.width * p.height * 4) as usize, "{}", m.name);
@@ -279,9 +281,84 @@ fn times_the_largest_map() {
 }
 
 #[test]
-fn a_port_keeps_its_credits_and_its_source() {
+fn a_port_keeps_its_credits_sky_and_source() {
     let world = vec![("skyname".to_string(), "sky_day01".to_string()), ("Author".to_string(), " Arblarg ".to_string()), ("message".to_string(), String::new())];
     let e = crate::import::world_entity(&world, "surf_utopia.v3.bsp");
     assert_eq!(e.classname, "worldspawn");
-    assert_eq!(e.properties, vec![("author".to_string(), "Arblarg".to_string()), ("ported_from".to_string(), "surf_utopia.v3".to_string())]);
+    let keys = [("author", "Arblarg"), ("skyname", "sky_day01"), ("ported_from", "surf_utopia.v3")];
+    assert_eq!(e.properties, keys.map(|(k, v)| (k.to_string(), v.to_string())).to_vec());
+}
+
+#[test]
+fn displacements_come_in_as_closed_brushes() {
+    let Some(file) = read(SQUIRRELS) else { return };
+    let map = import(&file, &NO_FILES).unwrap();
+    assert_eq!((map.displacements, map.skipped_displacements), (1706, 0));
+    let disps: Vec<&Brush> = world(&map).into_iter().filter(|b| matches!(b, Brush::Faces(f) if f.iter().any(|f| f.disp.is_some()))).collect();
+    assert_eq!(disps.len(), 1706);
+    for brush in disps {
+        assert_closed(brush);
+    }
+}
+
+#[test]
+fn the_maps_own_models_and_pictures_load_at_full_size() {
+    let Some(file) = read(SQUIRRELS) else { return };
+    let map = import(&file, &NO_FILES).unwrap();
+    let files = NO_FILES;
+    let library = valve::Library::new(&map.pak, &files);
+    let squirrel = valve::mdl::load(&library, "models/eich/squirrel.mdl", 4096).unwrap();
+    assert!(!squirrel.parts.is_empty() && !squirrel.pictures.is_empty());
+    let custom = map.output.materials.iter().find(|m| m.size.is_some_and(|s| s.0 >= 512)).unwrap();
+    let ((w, h, _), ..) = library.picture(&custom.name, 4096).unwrap();
+    assert_eq!(Some((w, h)), custom.size, "{}", custom.name);
+}
+
+#[test]
+fn blended_terrain_brings_its_second_texture() {
+    let Some(file) = read(SQUIRRELS) else { return };
+    let map = import(&file, &NO_FILES).unwrap();
+    let layer = world(&map)
+        .into_iter()
+        .filter_map(|b| match b {
+            Brush::Faces(f) => f.iter().find_map(|f| f.disp.as_ref()?.blend_material.clone()),
+            Brush::Hull(_) => None,
+        })
+        .next()
+        .unwrap();
+    let picture = map.output.materials.iter().find(|m| m.name == layer).and_then(|m| m.pixels.as_ref());
+    assert!(picture.is_some(), "{layer} comes with its picture");
+}
+
+#[test]
+fn ramps_keep_their_faces_beside_playerclip_sides() {
+    let Some(file) = read(SQUIRRELS) else { return };
+    let map = import(&file, &NO_FILES).unwrap();
+    let clip = |m: &str| m.eq_ignore_ascii_case("tools/toolsplayerclip") || m.eq_ignore_ascii_case("tools/toolsclip");
+    let mixed = world(&map).into_iter().filter(|b| match b {
+        Brush::Faces(f) => f.iter().any(|f| clip(&f.material)) && f.iter().any(|f| !f.material.to_ascii_lowercase().starts_with("tools/")),
+        Brush::Hull(_) => false,
+    });
+    assert_eq!(mixed.count(), 0, "a drawn brush keeps no clip side, which would hide it whole");
+}
+
+#[test]
+fn a_port_brings_vrads_lightmaps() {
+    let Some(file) = read(SQUIRRELS) else { return };
+    let map = import(&file, &NO_FILES).unwrap();
+    let lighting = &map.output.lighting;
+    assert!(lighting.starts_with(b"MCVR"));
+    let faces = lighting.get(8..12).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+    assert!(faces > 1000, "every lit face comes along, displacements included: {faces}");
+    // An HDR-only map's plain faces all point at offset 0; read through them, most faces would share the lump's first luxels.
+    let mut at = 12;
+    let mut starts = std::collections::BTreeSet::new();
+    for _ in 0..faces {
+        let word = |k: usize| u32::from_le_bytes(lighting[at + k..at + k + 4].try_into().unwrap()) as usize;
+        let (w, h, n) = (word(48), word(52), word(56));
+        at += 60 + 12 * n;
+        starts.insert(lighting[at..at + 16].to_vec());
+        at += 4 * w * h;
+    }
+    assert!(starts.len() * 2 > faces as usize, "faces read their own luxels: {} distinct of {faces}", starts.len());
 }

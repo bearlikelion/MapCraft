@@ -1,4 +1,4 @@
-use mapcraft_geom::DVec3;
+use mapcraft_geom::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
 
 /// The largest power: 17 by 17 vertices, as in Source.
@@ -16,6 +16,9 @@ pub struct Displacement {
     /// Share of the second layer at each vertex from 0 to 1, in the order of `heights`; empty is 0 everywhere.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blend: Vec<f64>,
+    /// Each vertex's move along the face, in units along the grid's rows and columns, in the order of `heights`; empty is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offsets: Vec<DVec2>,
     /// The second layer; `Face::blend_layer` decides whether it counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blend_material: Option<String>,
@@ -34,7 +37,7 @@ pub enum BlendRole {
 impl Displacement {
     pub fn new(power: u32, start: DVec3) -> Self {
         let n = side(power);
-        Self { power: power.clamp(1, MAX_POWER), start, heights: vec![0.0; n * n], blend: Vec::new(), blend_material: None }
+        Self { power: power.clamp(1, MAX_POWER), start, heights: vec![0.0; n * n], blend: Vec::new(), offsets: Vec::new(), blend_material: None }
     }
 
     /// Vertices along one side of the grid.
@@ -62,6 +65,11 @@ impl Displacement {
         self.blend.is_empty() || self.blend.len() == self.size() * self.size()
     }
 
+    /// Vertex `k`'s move along the face, zero where the file has no usable value.
+    pub fn offset_at(&self, k: usize) -> DVec2 {
+        self.offsets.get(k).copied().filter(|o| o.is_finite()).unwrap_or(DVec2::ZERO)
+    }
+
     /// Index of the point of `vertices` (from [`Displacement::vertices`]) closest to `p`.
     pub fn nearest(vertices: &[DVec3], p: DVec3) -> Option<usize> {
         (0..vertices.len()).min_by(|a, b| vertices[*a].distance_squared(p).total_cmp(&vertices[*b].distance_squared(p)))
@@ -74,12 +82,18 @@ impl Displacement {
         out.blend_material.clone_from(&self.blend_material);
         let blend = (!self.blend.is_empty()).then(|| self.blend_values());
         let mut weights = vec![0.0; m * m];
+        let along = |pick: fn(DVec2) -> f64| (0..n * n).map(|k| pick(self.offset_at(k))).collect::<Vec<f64>>();
+        let offsets = (!self.offsets.is_empty()).then(|| (along(|o| o.x), along(|o| o.y)));
         for j in 0..m {
             for i in 0..m {
                 let (x, y) = (i as f64 / (m - 1) as f64 * (n - 1) as f64, j as f64 / (m - 1) as f64 * (n - 1) as f64);
                 out.heights[j * m + i] = bilinear(&self.heights, n, x, y);
                 if let Some(b) = &blend {
                     weights[j * m + i] = bilinear(b, n, x, y);
+                }
+                if let Some((u, v)) = &offsets {
+                    out.offsets.resize(m * m, DVec2::ZERO);
+                    out.offsets[j * m + i] = DVec2::new(bilinear(u, n, x, y), bilinear(v, n, x, y));
                 }
             }
         }
@@ -95,7 +109,18 @@ impl Displacement {
         let flip = |at: &dyn Fn(usize) -> f64| (0..n * n).map(|k| at((k % n) * n + k / n)).collect::<Vec<f64>>();
         let heights = flip(&|k| self.heights.get(k).copied().unwrap_or(0.0));
         let blend = if self.blend.is_empty() { Vec::new() } else { flip(&|k| self.blend_at(k)) };
-        Self { power: self.power, start: self.start, heights, blend, blend_material: self.blend_material.clone() }
+        // Rows and columns swap, so each move's two parts swap too.
+        let offsets = if self.offsets.is_empty() {
+            Vec::new()
+        } else {
+            (0..n * n)
+                .map(|k| {
+                    let o = self.offset_at((k % n) * n + k / n);
+                    DVec2::new(o.y, o.x)
+                })
+                .collect()
+        };
+        Self { power: self.power, start: self.start, heights, blend, offsets, blend_material: self.blend_material.clone() }
     }
 
     /// The face's corners in grid order (start, then counter-clockwise from outside), or `None`
@@ -128,6 +153,40 @@ impl Displacement {
 
     /// The displaced grid, row by row.
     pub fn vertices(&self, polygon: &[DVec3], normal: DVec3) -> Option<Vec<DVec3>> {
+        let (u, v) = self.axes(polygon)?;
+        let points = self.unshifted(polygon, normal)?;
+        Some(points.into_iter().enumerate().map(|(k, p)| p + u * self.offset_at(k).x + v * self.offset_at(k).y).collect())
+    }
+
+    /// The grid's two directions along the face: toward the second corner and toward the fourth.
+    fn axes(&self, polygon: &[DVec3]) -> Option<(DVec3, DVec3)> {
+        let [c0, c1, _, c3] = self.corners(polygon)?;
+        Some(((c1 - c0).normalize_or_zero(), (c3 - c0).normalize_or_zero()))
+    }
+
+    /// Takes each vertex's move along the face from map-space `moves`, ignoring any part along the normal.
+    pub fn set_moves(&mut self, polygon: &[DVec3], moves: &[DVec3]) {
+        let Some((u, v)) = self.axes(polygon) else { return };
+        let cos = u.dot(v);
+        let det = 1.0 - cos * cos;
+        let parts = |m: &DVec3| {
+            let (a, b) = (m.dot(u), m.dot(v));
+            if det.abs() < 1e-9 { DVec2::new(a, 0.0) } else { DVec2::new((a - cos * b) / det, (b - cos * a) / det) }
+        };
+        let offsets: Vec<DVec2> = moves.iter().map(parts).collect();
+        self.offsets = if offsets.iter().all(|o| o.length_squared() < 1e-12) { Vec::new() } else { offsets };
+    }
+
+    /// Each vertex's move along the face in map space, in grid order; empty when it has none.
+    pub fn moves(&self, polygon: &[DVec3]) -> Vec<DVec3> {
+        match self.axes(polygon) {
+            Some((u, v)) if !self.offsets.is_empty() => (0..self.size() * self.size()).map(|k| u * self.offset_at(k).x + v * self.offset_at(k).y).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The grid raised by its heights but not moved along the face, where its texture is laid out, as in Source.
+    pub fn unshifted(&self, polygon: &[DVec3], normal: DVec3) -> Option<Vec<DVec3>> {
         Some(self.base(polygon)?.into_iter().zip(&self.heights).map(|(p, h)| p + normal * *h).collect())
     }
 

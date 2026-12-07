@@ -94,7 +94,7 @@ pub fn import(name: &str, data: &[u8]) -> Result<Imported, String> {
             r.shapes, r.brushes, r.on_face, r.triangles
         ));
     }
-    let output = Output { brushes: Vec::new(), entities: b.entities, groups: b.groups, materials: b.materials.infos };
+    let output = Output { brushes: Vec::new(), entities: b.entities, groups: b.groups, materials: b.materials.infos, lighting: Vec::new() };
     Ok(Imported { output, log })
 }
 

@@ -66,7 +66,6 @@ pub fn parse(text: &str) -> Result<Vec<Block<'_>>, String> {
 #[derive(Default)]
 struct Skipped {
     bad_displacements: usize,
-    sideways: usize,
     bad_connections: usize,
     cameras: usize,
     cordons: usize,
@@ -126,8 +125,8 @@ fn rows(info: &Block, name: &str, n: usize, width: usize, default: Option<f64>) 
     Some(out)
 }
 
-/// A side's `dispinfo` as heights along the face normal, and whether any vertex was offset sideways.
-fn dispinfo(info: &Block, normal: V) -> Option<(Displacement, bool)> {
+/// A side's `dispinfo` as heights along the face normal and moves along it.
+fn dispinfo(info: &Block, normal: V) -> Option<Displacement> {
     let power: u32 = info.key("power")?.trim().parse().ok().filter(|p| (2..=4).contains(p))?;
     let n = (1usize << power) + 1;
     let [x, y, z] = numbers(info.key("startposition")?)?;
@@ -140,6 +139,7 @@ fn dispinfo(info: &Block, normal: V) -> Option<(Displacement, bool)> {
     let offsets = rows(info, "offsets", n, 3, Some(0.0))?;
     let alphas = rows(info, "alphas", n, 1, Some(0.0))?;
     let mut sideways = false;
+    let mut moves = Vec::with_capacity(n * n);
     let heights = normals
         .as_chunks::<3>()
         .0
@@ -151,12 +151,14 @@ fn dispinfo(info: &Block, normal: V) -> Option<(Displacement, bool)> {
             let along = dot(moved, normal);
             let side = sub(moved, scaled(normal, along));
             sideways |= dot(side, side) > 0.01 * 0.01;
+            moves.push(Vec3 { x: side[0], y: side[1], z: side[2] });
             along + elevation
         })
         .collect();
     let start = Vec3 { x, y, z };
     let blend = alphas.iter().map(|a| a / 255.0).collect();
-    Some((Displacement { power, corners: (start, start, start, start), heights, blend, blend_material: None }, sideways))
+    let offsets = if sideways { moves } else { Vec::new() };
+    Some(Displacement { power, corners: (start, start, start, start), heights, blend, offsets, blend_material: None })
 }
 
 fn face(side: &Block, skipped: &mut Skipped) -> Option<Face> {
@@ -169,8 +171,7 @@ fn face(side: &Block, skipped: &mut Skipped) -> Option<Face> {
     let disp = side.blocks("dispinfo").next().and_then(|info| {
         let read = plane_normal([a, b, c], [d, e, f], [g, h, i]).and_then(|normal| dispinfo(info, normal));
         skipped.bad_displacements += usize::from(read.is_none());
-        skipped.sideways += usize::from(read.as_ref().is_some_and(|r| r.1));
-        read.map(|r| r.0)
+        read
     });
     let attrs = [("lightmapscale", "16"), ("smoothing_groups", "0")]
         .into_iter()
@@ -352,10 +353,7 @@ pub fn import(text: &str) -> Result<Import, String> {
     if s.bad_displacements > 0 {
         log.push(format!("{} unreadable displacements came in flat", s.bad_displacements));
     }
-    if s.sideways > 0 {
-        log.push(format!("{} displacements had sideways offsets, which MapCraft drops", s.sideways));
-    }
-    Ok(Import { output: Output { brushes, entities: top, groups, materials: Vec::new() }, log })
+    Ok(Import { output: Output { brushes, entities: top, groups, materials: Vec::new(), lighting: Vec::new() }, log })
 }
 
 fn line(out: &mut String, depth: usize, text: &str) {
@@ -486,7 +484,7 @@ impl Writer {
         pair(out, 4, "subdiv", "0")?;
         disp_rows(out, "normals", n, |k| vector(if height(k) < 0.0 { scaled(normal, -1.0) } else { normal }))?;
         disp_rows(out, "distances", n, |k| number(height(k).abs()))?;
-        disp_rows(out, "offsets", n, |_| Ok("0 0 0".into()))?;
+        disp_rows(out, "offsets", n, |k| d.offsets.get(k).map_or_else(|| Ok("0 0 0".into()), |o| vector([o.x, o.y, o.z])))?;
         disp_rows(out, "offset_normals", n, |_| vector(normal))?;
         disp_rows(out, "alphas", n, |k| {
             let w = d.blend.get(k).copied().filter(|w| w.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0);
@@ -839,7 +837,7 @@ mod tests {
         let mut blend = vec![0.0; 25];
         (blend[4], blend[12]) = (1.0, 0.25);
         let corners = (p(0.0, 0.0), p(64.0, 0.0), p(64.0, 64.0), p(0.0, 64.0));
-        faces[0].disp = Some(Displacement { power: 2, corners, heights, blend, blend_material: None });
+        faces[0].disp = Some(Displacement { power: 2, corners, heights, blend, offsets: Vec::new(), blend_material: None });
         faces
     }
 
@@ -937,7 +935,9 @@ mod tests {
             grid("offsets", &"3 0 0 ".repeat(5))
         );
         let read = import(&side(&slid)).unwrap();
-        assert!(read.log.iter().any(|l| l == "1 displacements had sideways offsets, which MapCraft drops"), "{:?}", read.log);
+        let Brush::Faces(faces) = &read.output.brushes[0] else { panic!("hull") };
+        let d = faces[0].disp.as_ref().unwrap();
+        assert_eq!((d.heights[0], d.offsets.len(), d.offsets[0].x), (1.0, 25, 3.0), "moves along the face come along");
     }
 
     const SURF: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/Decomp/surf_activation_d.vmf";

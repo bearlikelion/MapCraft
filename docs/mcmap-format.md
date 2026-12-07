@@ -177,7 +177,10 @@ A face with four corners may carry a `disp`: Hammer-style displacement that turn
 - `start` picks the corner the grid starts at: the polygon corner nearest it.
 - Vertex `(i, j)` is entry `j * size + i`: `i` steps from the start corner toward the next corner counter-clockwise from outside, and `j` steps from the start corner toward the previous one.
 - `heights` has one value per vertex in that order, measured along the face's outward normal.
+- `offsets`, when present, has one `[u, v]` per vertex in that order: how far the vertex also moves along the face, `u` toward the next corner and `v` toward the previous one, in map units.
+  It is missing when no vertex moves along the face, and maps holding it are schema 5.
 - `disp_vertices` is the displaced grid in map space, row by row, written for importers and ignored on read.
+- `disp_uv_vertices`, written only when `offsets` is present, is the grid raised by `heights` alone; lay the texture out from these points, so a vertex moved along the face keeps the texture of where it started, as in Source.
   Triangulate cell `(i, j)` with corners `a = (i, j)`, `b = (i + 1, j)`, `c = (i + 1, j + 1)`, `d = (i, j + 1)` as `a b c` and `a c d` when `i + j` is even, else `a b d` and `b c d`; these are counter-clockwise from outside.
 - A brush with any displaced face counts only as its displaced faces, as in Source: importers draw and collide with the displaced surfaces and skip the brush's other faces.
   Collide with them as triangles, not as a convex hull.

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const FORMAT: &str = "mapcraft.map";
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 pub const EXTENSION: &str = "mcmap";
 
 #[derive(Debug, thiserror::Error)]
@@ -172,6 +172,10 @@ fn node_value(map: &Map, own: &Map, id: NodeId, derived: &mut Derived) -> Result
                     }
                     if let Some(grid) = displaced.get(&i) {
                         obj.insert("disp_vertices".into(), json!(grid.iter().map(|p| tidy(*p)).collect::<Vec<_>>()));
+                        let flat = f.disp.as_ref().filter(|d| !d.offsets.is_empty()).and_then(|d| d.unshifted(&w.0, f.plane()?.normal));
+                        if let Some(flat) = flat {
+                            obj.insert("disp_uv_vertices".into(), json!(flat.iter().map(|p| tidy(*p)).collect::<Vec<_>>()));
+                        }
                     }
                 }
             }
@@ -241,9 +245,10 @@ pub fn to_string_with(map: &Map, sdk: Option<&str>, view: &Value, see_through: &
         .flat_map(|b| &b.faces)
         .any(|f| f.blend_layer().is_some() || f.disp.as_ref().is_some_and(|d| !d.blend.is_empty()));
     let shaded = map.nodes().any(|(_, n)| n.shader.is_some());
+    let moved = map.nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces).any(|f| f.disp.as_ref().is_some_and(|d| !d.offsets.is_empty()));
     let mut doc = json!({
         "format": FORMAT,
-        "schema_version": if shaded { 4 } else if boolean { 3 } else if blended { 2 } else { 1 },
+        "schema_version": if moved { 5 } else if shaded { 4 } else if boolean { 3 } else if blended { 2 } else { 1 },
         "generator": concat!("MapCraft ", env!("CARGO_PKG_VERSION")),
     });
     if let Some(obj) = doc.as_object_mut() {
@@ -564,6 +569,8 @@ mod tests {
         assert_eq!(version(&sample()), 1, "unpainted maps stay readable by older builds");
         assert_eq!(version(&displaced(sample(), |d| d.blend_material = Some(String::new()))), 1, "an empty layer name is no blend");
         assert_eq!(version(&displaced(sample(), |d| d.blend_material = Some("grass".into()))), 2, "a layer counts before any paint");
+        let moved = displaced(sample(), |d| d.offsets = vec![mapcraft_geom::DVec2::new(3.0, -1.0); 25]);
+        assert_eq!((version(&moved), from_str(&moved.to_string().unwrap()).unwrap() == moved), (json!(5), true), "moves along the face round trip");
 
         let old = from_str(&displaced(sample(), |_| {}).to_string().unwrap()).unwrap();
         let disps = || old.map.nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces).filter_map(|f| f.disp.as_ref()).collect::<Vec<_>>();

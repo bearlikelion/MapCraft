@@ -4,21 +4,38 @@
 
 mod bsp;
 mod byte_reader;
+mod disp;
 mod entity;
 mod import;
 mod key_values;
+mod light;
 mod material;
 mod model;
 #[cfg(test)]
 mod tests;
 mod world;
 
+use std::cell::RefCell;
+
 use mapcraft::plugin::host;
-use mapcraft::plugin::types::ImporterSpec;
+use mapcraft::plugin::types::{ImporterSpec, ModelPart, Vec3};
 
 wit_bindgen::generate!({ path: "../../wit", world: "plugin" });
 
 struct SourceBsp;
+
+/// Largest picture side handed out, the most a SurfsUp map pack carries.
+const FULL_PICTURE: usize = 4096;
+
+thread_local! {
+    /// The last imported map's embedded files, where its own pictures and models come from.
+    static PAK: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The last imported map's files, then the game's.
+fn with_library<T>(f: impl FnOnce(&valve::Library) -> T) -> T {
+    PAK.with_borrow(|pak| f(&valve::Library::new(pak, &HostFiles)))
+}
 
 struct HostFiles;
 
@@ -39,11 +56,11 @@ impl Guest for SourceBsp {
             name: "Source BSP".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             commands: Vec::new(),
-            materials: false,
+            materials: true,
             importers: vec![ImporterSpec { id: "bsp".into(), label: "Source BSP".into(), extensions: vec!["bsp".into()], sdk: Some("cstrike".into()) }],
             exporters: Vec::new(),
             validates: false,
-            models: Vec::new(),
+            models: vec!["mdl".into()],
         }
     }
 
@@ -56,13 +73,22 @@ impl Guest for SourceBsp {
             return Err(format!("unknown importer {importer}"));
         }
         let mut map = import::import(&data, &HostFiles).map_err(|e| format!("{name}: {e}"))?;
+        PAK.set(std::mem::take(&mut map.pak));
         map.output.entities.push(import::world_entity(&map.world, &name));
         for warning in &map.warnings {
             host::log(&format!("{name}: {warning}"));
         }
         host::log(&format!(
-            "{name}: {} world brushes ({} ramps), {} entities ({} brush entities, {} static props); dropped {} brushes with no volume; skipped {} displacements",
-            map.world_brushes, map.ramps, map.entities, map.brush_entities, map.static_props, map.dropped_brushes, map.displacements,
+            "{name}: {} world brushes ({} ramps), {} entities ({} brush entities, {} static props); dropped {} brushes with no volume; {} displacements ({} skipped, {} moved along their faces)",
+            map.world_brushes,
+            map.ramps,
+            map.entities,
+            map.brush_entities,
+            map.static_props,
+            map.dropped_brushes,
+            map.displacements,
+            map.skipped_displacements,
+            map.sideways_displacements,
         ));
         let (embedded, game, missing) = map.textures;
         host::log(&format!("{name}: textures: {embedded} from the map, {game} from the game's files, {missing} missing"));
@@ -80,11 +106,35 @@ impl Guest for SourceBsp {
         Err(format!("unknown exporter {exporter}"))
     }
     fn load_materials(names: Vec<String>) -> Vec<Option<Image>> {
-        names.iter().map(|_| None).collect()
+        with_library(|library| {
+            names
+                .iter()
+                .map(|name| {
+                    let picture = library.picture(name, FULL_PICTURE).map(|((width, height, rgba), ..)| Image { width, height, rgba });
+                    library.forget_pictures();
+                    picture
+                })
+                .collect()
+        })
     }
 
     fn load_model(path: String) -> Result<Model, String> {
-        Err(format!("this plugin reads no models: {path}"))
+        let model = with_library(|library| valve::mdl::load(library, &path, FULL_PICTURE))?;
+        let textures = model.pictures.into_iter().map(|(width, height, rgba)| Image { width, height, rgba }).collect();
+        let parts = model
+            .parts
+            .into_iter()
+            .map(|p| ModelPart {
+                texture: p.picture.and_then(|i| u32::try_from(i).ok()),
+                positions: p.mesh.positions.into_iter().map(|[x, y, z]| Vec3 { x, y, z }).collect(),
+                uvs: p.mesh.uvs.into_iter().map(|[u, v]| (u, v)).collect(),
+                indices: p.mesh.indices,
+                material: Some(p.material),
+                lightmap: None,
+                lightmap_uvs: Vec::new(),
+            })
+            .collect();
+        Ok(Model { parts, textures })
     }
 
     fn validate(_map: MapData) -> Vec<Issue> {

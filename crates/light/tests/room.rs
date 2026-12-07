@@ -47,7 +47,7 @@ fn run(map: &Map, settings: &Settings) -> Lightmap {
 }
 
 fn run_with(map: &Map, settings: &Settings, surface: &(dyn Fn(&str) -> Surface + Sync)) -> Lightmap {
-    let (lm, warnings) = bake(map, surface, &BTreeSet::new(), settings, &Progress::default()).unwrap();
+    let (lm, warnings) = bake(map, surface, &BTreeSet::new(), settings, None, &Progress::default()).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     lm
 }
@@ -305,9 +305,12 @@ fn a_glowing_material_lights_the_room_and_is_part_of_the_bake() {
     let floor = |energy: f32| seen(&run_with(&map, &direct_only(), &glow(energy)), &map, walls[0], DVec3::Z, DVec3::new(4.0, 4.0, 0.0));
     assert!(floor(1.0) > 0.1, "glowing walls light the floor: {}", floor(1.0));
     assert!(floor(0.0) < 1e-3, "and not at no energy: {}", floor(0.0));
-    let print = |energy: f32| mapcraft_light::bake_fingerprint(&map, &direct_only(), &glow(energy));
+    let print = |energy: f32| mapcraft_light::bake_fingerprint(&map, &direct_only(), &glow(energy), None);
     assert_eq!(print(1.0), print(1.0));
     assert_ne!(print(1.0), print(0.0), "a bake at another energy is out of date");
+    let vrad = |rgbe: [u8; 4]| mapcraft_light::vrad::Vrad::read(&vrad_face([0.0, 0.0, 1.0], 0.0, &[[0.0; 3]; 3], rgbe)).unwrap();
+    let with = |rgbe: [u8; 4]| mapcraft_light::bake_fingerprint(&map, &direct_only(), &glow(1.0), Some(&vrad(rgbe)));
+    assert_ne!(with([64, 0, 64, 0]), with([64, 64, 0, 0]), "a bake from other VRAD light is out of date");
 }
 
 #[test]
@@ -322,4 +325,38 @@ fn worldspawn_sets_the_bake_options() {
     assert_eq!(s.dirt, Some(mapcraft_light::Dirt { depth: 64.0, scale: 1.0, gain: 1.0, angle: 90.0 }));
     let plain = Settings::default().for_map(&Map::new());
     assert_eq!((plain.extra, plain.soft, plain.bounce_color, plain.dirt), (1, 0, 1.0, None));
+}
+
+/// VRAD's layout for one face: its plane, luxels 64 units apart from the corner, outline and one luxel color.
+fn vrad_face(normal: [f32; 3], dist: f32, outline: &[[f32; 3]], rgbe: [u8; 4]) -> Vec<u8> {
+    let mut b = b"MCVR".to_vec();
+    for v in [1u32, 1] {
+        b.extend(v.to_le_bytes());
+    }
+    for v in normal.into_iter().chain([dist]).chain([0.0; 8]) {
+        b.extend(v.to_le_bytes());
+    }
+    for v in [1u32, 1, outline.len() as u32] {
+        b.extend(v.to_le_bytes());
+    }
+    outline.iter().flatten().for_each(|v| b.extend(v.to_le_bytes()));
+    b.extend(rgbe);
+    b
+}
+
+#[test]
+fn a_face_where_vrad_lit_one_keeps_its_light_and_the_rest_bake() {
+    let mut map = Map::new();
+    let walls = room(&mut map, DVec3::ZERO, DVec3::splat(256.0));
+    light(&mut map, DVec3::splat(128.0), &[("light", "255 255 255 300")]);
+    // A floor that VRAD lit a quarter as bright as white.
+    let floor = [[0.0, 0.0, 0.0], [256.0, 0.0, 0.0], [256.0, 256.0, 0.0], [0.0, 256.0, 0.0]];
+    let vrad = mapcraft_light::vrad::Vrad::read(&vrad_face([0.0, 0.0, 1.0], 0.0, &floor, [64, 64, 64, 0])).unwrap();
+    let settings = Settings::default();
+    let (lm, warnings) = bake(&map, &|_| Surface::default(), &BTreeSet::new(), &settings, Some(&vrad), &Progress::default()).unwrap();
+    assert_eq!(warnings, ["1 of 36 faces keep VRAD's light; the rest are baked"]);
+    let kept = seen(&lm, &map, walls[0], DVec3::Z, DVec3::new(128.0, 128.0, 0.0));
+    assert!((kept - 64.0 / 255.0).abs() < 0.01, "the floor shows VRAD's light: {kept}");
+    let baked = seen(&lm, &map, walls[1], -DVec3::Z, DVec3::new(128.0, 128.0, 256.0));
+    assert!(baked > 0.05, "the ceiling is baked from the light: {baked}");
 }

@@ -19,7 +19,7 @@ Textures packed into the map itself load without it.
 Choose **File > Import > Source BSP** and pick a `.bsp` file.
 
 - Everything goes into a new layer named after the file, as one undo step, and the views frame it.
-- The Output panel (`Ctrl+5`) sums up what came in: world brushes and how many are ramps, entities, brush entities, static props, dropped brushes, skipped displacements, and how many textures came from the map, from the game or were missing.
+- The Output panel (`Ctrl+5`) sums up what came in: world brushes and how many are ramps, entities, brush entities, static props, dropped brushes, displacements, and how many textures came from the map, from the game or were missing.
 - When textures are missing because the Counter-Strike: Source folder is not set, it says so.
 
 ![The File menu with Import open, showing Source BSP](img/bsp-import.webp)
@@ -33,11 +33,25 @@ Choose **File > Import > Source BSP** and pick a `.bsp` file.
   Sides with no texture get `tools/toolsnodraw`.
 - **Brush entities:** their brushes, placed by the entity's origin and angles, with every key except `model`.
 - **Point entities:** with all their keys.
-- **Static props:** as `prop_static` point entities with `model`, `origin`, `angles` and `skin`.
+- **Displacements:** as brushes whose top face carries the grid, with each vertex's height, its move along the face and its blend alpha.
+  A WorldVertexTransition material's `$basetexture2` becomes the face's blend material.
+- **Static props:** as `prop_static` point entities with `model`, `origin`, `angles` and `skin`, and `fademindist` and `fademaxdist` when the prop fades out.
 - **Materials:** faces keep their Source material names (lower case, without `materials/`), and patched cubemap copies go back to their base material.
+  A texture's alpha shows through only when its material sets `$translucent`, `$alphatest` or an `$alpha` below 1; otherwise Source uses it as a shine mask, so it comes in opaque.
+- **Sky:** worldspawn's `skyname` is kept, and its six `skybox/<name>` faces come in as materials.
 
 Pictures come from the map's own packed files first, then from the game's packages, shrunk to fit in memory.
 They are saved as PNG files in the `materials` folder of MapCraft's data folder (`~/.local/share/mapcraft/materials` on Linux), so they show in the Materials tab in later sessions too.
+
+### Ported maps keep their own textures and models
+
+When the import converts the map to another SDK, such as a CS:S map imported into SurfsUp, the map's textures and models become the map's own assets, so it plays like the original:
+
+- A folder named after the `.bsp` is written beside it, such as `surf_x/` beside `surf_x.bsp`, and added to the map's asset folders.
+- Every texture the map uses, from its packed files or the game's packages, is saved there at full size as `<material>.png`.
+- Every prop model is saved there as `models/<path>.glb` with its textures inside, and the props point at it.
+- The world gets a sky shader that draws the six `skybox/<name>` faces as Source does.
+- Saving and playing the map packs all of it into the map's `.mcpck`.
 
 ### How the layer is sorted
 
@@ -59,15 +73,20 @@ It stands where SurfsUp spawns the player: the teleport destination named like t
 
 Faces of visible brushes that the game never draws are often `tools/toolsnodraw`, which walls off the inside of a compiled map.
 Turn off **View > Show Nodraw** to see past them.
+A drawn brush's clip sides, such as the player clip under a surf ramp, come in as nodraw, since one clip face would hide the whole brush.
+
+### Lighting
+
+A port keeps the map's VRAD lightmaps in its asset folder, and the Lit view and Bake Lighting use them on every face that has not moved (see [Baked lighting](../lighting.md#baked-lighting)).
+Faces you move or add are baked from the map's lights, so the rest of the map keeps the light it had in Counter-Strike: Source.
 
 ## Limits
 
-- Displacements are skipped.
 - Brushes with no volume, and brushes with more than 2048 sides, are dropped.
 - Overlays are not read.
-- Models are not drawn: props are only points.
+- Without a conversion, models are drawn from the game's packages but stay `.mdl` files the SDK cannot pack.
 - Textures that were not found show as MapCraft's missing texture checkerboard.
-- Godot looks for materials in its own material folder, not in MapCraft's data folder.
+- Without a conversion, Godot looks for materials in its own material folder, not in MapCraft's data folder.
   To see the textures in Godot, copy the PNG files from there into that folder, keeping their subfolders.
 
 ## Zone a CS:S surf map for SurfsUp

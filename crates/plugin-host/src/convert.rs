@@ -207,6 +207,8 @@ fn displacement(d: &t::Displacement) -> Option<Displacement> {
         && d.heights.iter().all(|h| h.is_finite() && h.abs() <= 1e6)
         && start.is_finite()
         && (d.blend.is_empty() || d.blend.len() == n * n)
+        && (d.offsets.is_empty() || d.offsets.len() == n * n)
+        && d.offsets.iter().all(|o| vec3(o).is_finite() && vec3(o).abs().max_element() <= 1e6)
         && d.blend_material.as_ref().is_none_or(|m| m.len() <= MAX_TEXT);
     if !ok {
         return None;
@@ -222,9 +224,11 @@ fn brush(b: t::Brush, ctx: &Context, flat: &mut usize) -> Option<Brush> {
     let tex = |m: &str| TexDefaults { material: if m.is_empty() { ctx.material.clone() } else { m.to_string() }, scale: ctx.scale };
     match b {
         t::Brush::Faces(faces) => {
-            let faces: Vec<Face> = faces
+            let mut moves: Vec<Vec<DVec3>> = Vec::new();
+            let mut faces: Vec<Face> = faces
                 .iter()
                 .map(|f| {
+                    moves.push(f.disp.as_ref().map(|d| d.offsets.iter().map(vec3).collect()).unwrap_or_default());
                     let mut face = Face::new([vec3(&f.points.0), vec3(&f.points.1), vec3(&f.points.2)], &tex(&f.material));
                     if let Some((u, v)) = &f.uv
                         && let (Some(u), Some(v)) = (tex_axis(u), tex_axis(v))
@@ -240,6 +244,15 @@ fn brush(b: t::Brush, ctx: &Context, flat: &mut usize) -> Option<Brush> {
                     face
                 })
                 .collect();
+            // Moves along a face need its corners, so the brush is solved once before pruning.
+            if moves.iter().any(|m| !m.is_empty()) {
+                let solid = Brush { faces: faces.clone(), ..Brush::default() }.solid().ok()?;
+                for ((face, w), m) in faces.iter_mut().zip(&solid.faces).zip(&moves) {
+                    if let (Some(d), Some(w), false) = (&mut face.disp, w, m.is_empty()) {
+                        d.set_moves(&w.0, m);
+                    }
+                }
+            }
             Brush::pruned(faces).ok()
         }
         t::Brush::Hull(h) => {
@@ -270,6 +283,7 @@ fn wit_displacement(f: &Face, d: &Displacement, polygon: &[DVec3]) -> Option<t::
         corners: (wit_vec3(a), wit_vec3(b), wit_vec3(c), wit_vec3(e)),
         heights: d.heights.clone(),
         blend: if d.blend.is_empty() { Vec::new() } else { d.blend_values() },
+        offsets: d.moves(polygon).into_iter().map(wit_vec3).collect(),
         blend_material: f.blend_layer().map(str::to_string),
     })
 }

@@ -199,8 +199,11 @@ impl<'a> Library<'a> {
     /// The textures that picture the material, Hammer's `%tooltexture` first, following `include` through patch materials.
     fn textures(&self, material: &str) -> Vec<String> {
         let mut name = material.to_string();
-        for _ in 0..MAX_INCLUDES {
-            let Some((vmt, _)) = self.find(&format!("materials/{name}.vmt"), usize::MAX) else { break };
+        for depth in 0..MAX_INCLUDES {
+            let Some((vmt, _)) = self.find(&format!("materials/{name}.vmt"), usize::MAX) else {
+                // A bare texture, such as a blend's second one, pictures itself.
+                return if depth == 0 { vec![normalize(material)] } else { Vec::new() };
+            };
             let text = String::from_utf8_lossy(&vmt);
             let tokens = tokens(&text);
             let found: Vec<String> = ["%tooltexture", "$basetexture"]
@@ -214,6 +217,26 @@ impl<'a> Library<'a> {
             }
         }
         Vec::new()
+    }
+
+    /// The second texture a WorldVertexTransition material mixes in by vertex alpha.
+    pub fn second_texture(&self, material: &str) -> Option<String> {
+        let mut name = material.to_string();
+        for _ in 0..MAX_INCLUDES {
+            let (vmt, _) = self.find(&format!("materials/{name}.vmt"), usize::MAX)?;
+            let text = String::from_utf8_lossy(&vmt);
+            let tokens = tokens(&text);
+            match (tokens.first(), value(&tokens, "include")) {
+                (Some(Token::Text(s)), Some(include)) if s.eq_ignore_ascii_case("patch") => {
+                    name = normalize(include).trim_start_matches("materials/").trim_end_matches(".vmt").to_string();
+                }
+                (Some(Token::Text(s)), _) if s.eq_ignore_ascii_case("worldvertextransition") => {
+                    return value(&tokens, "$basetexture2").map(|t| normalize(t).trim_start_matches("materials/").trim_end_matches(".vtf").to_string());
+                }
+                _ => return None,
+            }
+        }
+        None
     }
 
     /// Whether the material mixes two textures by vertex alpha itself, as a WorldVertexTransition does.
@@ -237,6 +260,35 @@ impl<'a> Library<'a> {
     /// The material's picture, no wider or taller than `max`, where its texture was found, and
     /// the texture's full size.
     pub fn picture(&self, material: &str, max: usize) -> Option<Found> {
+        let mut found = self.texture_picture(material, max)?;
+        if !self.see_through(material) {
+            found.0.2.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+        }
+        Some(found)
+    }
+
+    /// Whether Source draws the material's alpha as see-through; otherwise alpha masks shine.
+    pub fn see_through(&self, material: &str) -> bool {
+        let mut name = material.to_string();
+        for _ in 0..MAX_INCLUDES {
+            let Some((vmt, _)) = self.find(&format!("materials/{name}.vmt"), usize::MAX) else { return false };
+            let text = String::from_utf8_lossy(&vmt);
+            let tokens = tokens(&text);
+            let on = |key| value(&tokens, key).is_some_and(|v| v.trim().parse::<f64>().is_ok_and(|n| n != 0.0));
+            if on("$translucent") || on("$alphatest") || value(&tokens, "$alpha").and_then(|v| v.trim().parse::<f64>().ok()).is_some_and(|a| a < 1.0) {
+                return true;
+            }
+            match (tokens.first(), value(&tokens, "include")) {
+                (Some(Token::Text(s)), Some(include)) if s.eq_ignore_ascii_case("patch") => {
+                    name = normalize(include).trim_start_matches("materials/").trim_end_matches(".vmt").to_string();
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    fn texture_picture(&self, material: &str, max: usize) -> Option<Found> {
         self.textures(material).iter().find_map(|texture| {
             let path = format!("materials/{texture}.vtf");
             if let Some(known) = self.decoded.borrow().get(&path) {
@@ -348,6 +400,21 @@ mod tests {
         let library = Library::new(&[], &files);
         assert!(library.blends("nature/blend") && library.blends("nature/patched"));
         assert!(!library.blends("brick/wall") && !library.blends("missing"));
+        assert_eq!(library.second_texture("nature/patched").as_deref(), Some("b"));
+        assert_eq!(library.second_texture("brick/wall"), None);
+    }
+
+    #[test]
+    fn only_translucent_materials_see_through() {
+        let files = Loose(HashMap::from([
+            ("materials/glass/pane.vmt".to_string(), b"LightmappedGeneric { $basetexture glass/pane $translucent 1 }".to_vec()),
+            ("materials/glass/patched.vmt".to_string(), b"patch { include \"materials/brick/wall.vmt\" insert { $alphatest 1 } }".to_vec()),
+            ("materials/glass/faded.vmt".to_string(), b"UnlitGeneric { $alpha 0.5 }".to_vec()),
+            ("materials/brick/wall.vmt".to_string(), b"LightmappedGeneric { $basetexture brick/wall $translucent 0 }".to_vec()),
+        ]));
+        let library = Library::new(&[], &files);
+        assert!(["glass/pane", "glass/patched", "glass/faded"].iter().all(|m| library.see_through(m)));
+        assert!(!library.see_through("brick/wall") && !library.see_through("missing"));
     }
 
     #[test]

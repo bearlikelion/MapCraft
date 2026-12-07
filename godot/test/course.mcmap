@@ -1218,7 +1218,9 @@
             ["model", "Assets/Models/box.glb"],
             ["angles", "0 90 0"],
             ["scale", "2"],
-            ["origin", "0 128 0"]
+            ["origin", "0 128 0"],
+            ["fademindist", "1000"],
+            ["fademaxdist", "2000"]
           ]
         },
         {

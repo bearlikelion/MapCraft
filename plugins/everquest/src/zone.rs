@@ -216,7 +216,7 @@ pub fn import(name: &str, data: &[u8]) -> Result<Imported, String> {
     log.push(format!("{name}: {} lights", lights.len()));
     out.push(Group { name: "Lights".into(), hidden: false, brushes: Vec::new(), entities: lights });
     out.retain(|g| !g.brushes.is_empty() || !g.entities.is_empty());
-    Ok(Imported { output: Output { brushes: Vec::new(), entities: Vec::new(), groups: out, materials: materials.infos(&zone) }, log })
+    Ok(Imported { output: Output { brushes: Vec::new(), entities: Vec::new(), groups: out, materials: materials.infos(&zone), lighting: Vec::new() }, log })
 }
 
 /// The mesh's triangles, counter-clockwise about their fronts.

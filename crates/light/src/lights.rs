@@ -186,6 +186,8 @@ fn environment(e: &Entity, warnings: &mut Vec<String>) -> (Option<Light>, Sky) {
         [p, y, ..] => (*p, *y),
         _ => (50.0, 135.0),
     };
+    // Source's `pitch` key counts downward as negative, the opposite of `angles`.
+    let pitch = number(e, "pitch").map_or(pitch, |p| -p);
     let energy = bounded("sun_energy", 1.0, 64.0, warnings);
     let spread = (bounded("sun_spread", 0.5, 90.0, warnings) / 2.0).to_radians();
     let sun = Light {
@@ -349,6 +351,16 @@ mod tests {
         let l = light(&[("_light", "255 255 255 255"), ("_fifty_percent_distance", "300"), ("range", "500")]);
         assert!((l.falloff.at(300.0) - 0.5).abs() < 1e-6);
         assert_eq!(l.attenuation(500.0), 0.0);
+    }
+
+    #[test]
+    fn a_source_pitch_points_the_sun_down() {
+        let mut e = Entity::new("light_environment");
+        e.set("angles", "-44 207 0");
+        e.set("pitch", "-44");
+        let (sun, _) = environment(&e, &mut Vec::new());
+        let Kind::Sun { toward, .. } = sun.unwrap().kind else { panic!() };
+        assert!((toward.z - 44f64.to_radians().sin()).abs() < 1e-9, "{toward}");
     }
 
     #[test]

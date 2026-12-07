@@ -776,7 +776,7 @@ In the editor it bakes in the background and shows the result in the Lit view: c
             let settings = mapcraft_light::Settings::default().for_map(&s.map);
             let skip = mapcraft_map::covered_faces(&s.map, None, &|m| s.see_through.contains(m));
             let progress = mapcraft_light::Progress::default();
-            let (lightmap, warnings) = mapcraft_light::bake(&s.map, &|_| mapcraft_light::Surface::default(), &skip, &settings, &progress)
+            let (lightmap, warnings) = mapcraft_light::bake(&s.map, &|_| mapcraft_light::Surface::default(), &skip, &settings, None, &progress)
                 .map_err(|e| EngineError::Argument(e.to_string()))?;
             let out = path.with_extension("mclight");
             std::fs::write(&out, mapcraft_light::write(&lightmap)).map_err(|e| EngineError::Argument(format!("cannot write {}: {e}", out.display())))?;

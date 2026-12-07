@@ -197,7 +197,7 @@ pub fn build(map: &Map, skip: &BTreeSet<(NodeId, FaceId)>, luxel: f64) -> Vec<Ch
             let to_chart = |p: DVec3| (DVec2::new(p.dot(bu), p.dot(bv)) - corner) / scale;
             let bumps = displaced.get(&index).zip(face.disp.as_ref()).and_then(|(points, d)| {
                 let corners = d.corners(&w.0)?.map(to_chart);
-                let reach = d.heights.iter().fold(0.0f64, |m, h| m.max(h.abs()));
+                let reach = d.heights.iter().enumerate().fold(0.0f64, |m, (k, h)| m.max(h.abs() + d.offset_at(k).length()));
                 Some(Bumps { corners, n: d.size(), normals: d.normals(points, plane.normal), points: points.clone(), reach })
             });
             charts.push(Chart {
