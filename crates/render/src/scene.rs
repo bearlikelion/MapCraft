@@ -561,6 +561,11 @@ fn read_light(e: &Entity, origin: DVec3) -> Option<Light> {
     })
 }
 
+/// Whether the views read worldspawn's `key`: its lighting keys start with `_`, and Quake has `light`.
+pub fn world_key_shows(key: &str) -> bool {
+    key.starts_with('_') || key.eq_ignore_ascii_case("light")
+}
+
 /// Quake's worldspawn lighting, as ericw-tools reads it: the minimum light level and the sun.
 fn read_quake_world(world: &Entity, scene: &mut SceneData) {
     let num = |k: &str| world.get(k).map(numbers).unwrap_or_default();
@@ -931,6 +936,22 @@ mod tests {
         assert!(close(aimed.color[0], 300.0 / 255.0) && aimed.color[3] == 2.0, "bad brightness falls back to 300");
         assert_eq!(scene.lights.len(), 4);
         assert!(scene.sky.is_none(), "a Source sun brings no sky");
+    }
+
+    #[test]
+    fn a_map_title_shows_in_no_view() {
+        let scene = |key: &str| {
+            let mut map = Map::new();
+            let mut e = map.edit();
+            let mut world = Entity::new("worldspawn");
+            world.set(key, "200");
+            e.set_kind(ROOT, NodeKind::World(world)).unwrap();
+            map.apply(e.finish());
+            format!("{:?}", build_scene(&map, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &NoStyle, false, None))
+        };
+        for key in ["message", "author", "light", "_minlight", "_sunlight"] {
+            assert_eq!(scene(key) != scene("message"), world_key_shows(key), "{key}");
+        }
     }
 
     #[test]

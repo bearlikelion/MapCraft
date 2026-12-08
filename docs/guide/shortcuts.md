@@ -86,6 +86,7 @@ The tables are generated from the editor's code, so they match the version this 
 |---|---|
 | Search Commands | `F3` |
 | Preferences | `Ctrl+Comma` |
+| Open Data Folder | *none* |
 | Undo | `Ctrl+Z` |
 | Redo | `Ctrl+Shift+Z, Ctrl+Y` |
 | Undo in Selection | `Ctrl+Alt+Z` |
@@ -135,6 +136,7 @@ The tables are generated from the editor's code, so they match the version this 
 | Shader Material: Graph | *none* |
 | Shader Material: Script | *none* |
 | Transform | `Ctrl+M` |
+| Move to Pointer | `Shift+G` |
 | Array | `Ctrl+Shift+D` |
 | Randomize Transform | *none* |
 | Replace Materials | *none* |
@@ -146,6 +148,7 @@ The tables are generated from the editor's code, so they match the version this 
 | Yaw 90° Counter-Clockwise | *none* |
 | Check for Problems | `Alt+P` |
 | New Layer | `Ctrl+Shift+N` |
+| Rename Layer or Group | `F2` |
 | Edit Linked Copy Here | *none* |
 | Make Linked Copy Real | *none* |
 | Carve | `Ctrl+Shift+C` |
@@ -176,7 +179,6 @@ The tables are generated from the editor's code, so they match the version this 
 | Flip Y | `Ctrl+I` |
 | Flip Z | `Ctrl+Alt+L` |
 | Merge Brushes | `Ctrl+J` |
-| Merge Faces | *none* |
 | Fix Z-Fighting | *none* |
 | Apply Current Material | `Shift+T` |
 | Clear Material | *none* |
@@ -304,6 +306,7 @@ The tables are generated from the editor's code, so they match the version this 
 | Add Shader | *none* |
 | Remove Shader | *none* |
 | Select Brushes With Same Shader | *none* |
+| Merge Faces | *none* |
 | Blend Current Material | *none* |
 | Remove Blend Material | *none* |
 | Fill Blend | *none* |

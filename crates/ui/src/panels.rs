@@ -492,6 +492,7 @@ impl MapCraftApp {
             ui.label(RichText::new("Nothing matches").color(crate::chrome::TEXT_WEAK));
         }
         let mut action: Option<(NodeId, &'static str)> = None;
+        let world_shown = matches!(self.inspector_view(), InspectorView::World);
         let mut mesh_action: Option<(NodeId, String, bool)> = None;
         if enter {
             let matches: Vec<NodeId> = rows.iter().filter(|r| r.2.is_none()).map(|(id, _, _)| *id).filter(|id| found.contains_key(id)).collect();
@@ -544,7 +545,7 @@ impl MapCraftApp {
                 let Some(n) = self.session.map.get(id) else { continue };
                 let hit = found.get(&id);
                 let label = hit.cloned().unwrap_or_else(|| n.kind.label());
-                let selected = self.session.selection.contains(&id);
+                let selected = self.session.selection.contains(&id) || (id == ROOT && world_shown);
                 let (row, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click_and_drag());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label.clone()));
                 let painter = ui.painter_at(row);
@@ -733,11 +734,12 @@ impl MapCraftApp {
                 }
             }
             "select" => {
-                self.session.selection = BTreeSet::from([id]);
+                // The world is shown with nothing selected: selecting it would take every brush along.
+                self.session.selection = BTreeSet::from_iter((id != ROOT).then_some(id));
                 self.tree_anchor = Some(id);
             }
             "toggle-select" => {
-                if !self.session.selection.remove(&id) {
+                if id != ROOT && !self.session.selection.remove(&id) {
                     self.session.selection.insert(id);
                 }
                 self.tree_anchor = Some(id);
@@ -751,8 +753,12 @@ impl MapCraftApp {
                     self.session.selection.clear();
                 }
                 let range = rows.get(from.min(to)..=from.max(to)).unwrap_or_default();
-                self.session.selection.extend(range.iter().filter(|r| r.2.is_none()).map(|r| r.0));
+                self.session.selection.extend(range.iter().filter(|r| r.2.is_none() && r.0 != ROOT).map(|r| r.0));
                 self.tree_revealed = self.session.selection.clone();
+            }
+            "frame" if id == ROOT => {
+                self.session.selection.clear();
+                self.frame_all();
             }
             "frame" => {
                 self.session.selection = BTreeSet::from([id]);
@@ -1615,7 +1621,7 @@ impl MapCraftApp {
         let point = single && !world && !solid;
         let class = self.project.game.class(&original.classname);
         let named = single && !world && (find_key(&original, "targetname").is_some() || class.as_ref().is_some_and(|c| c.property("targetname").is_some()));
-        let angles = point && class.as_ref().is_some_and(|c| c.property("angles").is_some());
+        let angles = point && (class.as_ref().is_some_and(|c| c.property("angles").is_some()) || find_key(&original, "angles").is_some());
         let model = (!world && !solid).then(|| self.project.model_path(&original).and_then(|p| self.project.models.get(&p))).flatten();
         let animations = model.map(|m| m.animations.clone()).filter(|a| !a.is_empty() && class.as_ref().is_none_or(|c| c.property(ANIMATION_KEY).is_none()));
         let hidden = |k: &str| {
@@ -1633,8 +1639,9 @@ impl MapCraftApp {
         if point && self.section(ui, &Section { key: "entity.transform", title: "Transform", ..Default::default() }) {
             let origin = class.as_ref().and_then(|c| c.property("origin")).cloned().unwrap_or_else(|| Property { name: "origin".into(), ..Default::default() });
             self.fgd_row(ui, &ents, &Property { ty: "origin".into(), ..origin }, Some("Origin"), &targets, &mut edits);
-            if let Some(p) = class.as_ref().and_then(|c| c.property("angles")) {
-                self.fgd_row(ui, &ents, &Property { ty: "angle".into(), ..p.clone() }, Some("Angles"), &targets, &mut edits);
+            if angles {
+                let p = class.as_ref().and_then(|c| c.property("angles")).cloned().unwrap_or_else(|| Property { name: "angles".into(), ..Default::default() });
+                self.fgd_row(ui, &ents, &Property { ty: "angle".into(), ..p }, Some("Angles"), &targets, &mut edits);
             }
         }
 
@@ -1732,8 +1739,12 @@ impl MapCraftApp {
         if single {
             edits.apply(&mut e, class.as_ref());
             if (dirty || !edits.is_empty()) && e != original {
+                let shown = |e: &Entity| e.properties.iter().filter(|(k, _)| mapcraft_render::world_key_shows(k)).cloned().collect::<Vec<_>>();
+                // A title or credit shows in no view, so typing one rebuilds nothing.
+                let unseen = world && !self.scene_dirty && shown(&e) == shown(&original);
                 let kind = if world { NodeKind::World(e) } else { NodeKind::Entity(e) };
                 self.set_kind(first, kind, "Edit entity");
+                self.scene_dirty &= !unseen;
             }
         } else if !edits.is_empty() {
             let ids: Vec<NodeId> = ents.iter().map(|(id, _)| *id).collect();
@@ -1763,6 +1774,8 @@ impl MapCraftApp {
         let default = ents.iter().all(|(_, e)| find_key(e, &p.name).is_none_or(|(_, v)| p.default.as_deref().is_some_and(|d| inspect::same(v, d))));
         let names: BTreeSet<&str> = targets.iter().map(|(n, _)| n.as_str()).collect();
         let warn = !mixed && mapcraft_engine::is_broken_link(Some(&self.project.game), Some(&p.ty), &names, &p.name, &first);
+        let wide = inspect::fgd_wide(p, &values);
+        let vector = inspect::vec3_of(&first, true).filter(|_| wide && p.ty != "flags").map(|v| inspect::spaced(&v));
         let prop = Prop {
             label,
             key: &p.name,
@@ -1777,8 +1790,9 @@ impl MapCraftApp {
             slot: if default || p.name.eq_ignore_ascii_case("origin") { Slot::None } else { Slot::Revert },
             readonly: p.readonly.then_some("Read only in the FGD."),
             warn,
-            wide: inspect::fgd_wide(p, &values),
+            wide,
             icon: None,
+            vector: vector.as_deref(),
         };
         let id = egui::Id::new(("fgd", ents.first().map_or(0, |(id, _)| id.0), &p.name));
         let mut change = Change::None;
@@ -1803,7 +1817,9 @@ impl MapCraftApp {
                 r
             })
         };
-        if out.slot {
+        if let Some(text) = out.pasted {
+            edits.changes.push((p.name.clone(), Change::Set(text)));
+        } else if out.slot {
             match &p.default {
                 Some(d) => edits.changes.push((p.name.clone(), Change::Set(d.clone()))),
                 None => edits.remove.push(p.name.clone()),
@@ -2380,12 +2396,21 @@ impl MapCraftApp {
         let Some(NodeKind::Prefab(p)) = self.session.map.get(id).map(|n| n.kind.clone()) else { return };
         let mut edited = p.clone();
         if self.section(ui, &Section { key: "prefab.transform", title: "Transform", ..Default::default() }) {
-            inspect::row(ui, &Prop { label: "Origin", key: "origin", wide: true, ..Default::default() }, |ui| {
+            let pasted = |out: inspect::RowOut| out.pasted.and_then(|t| inspect::vec3_of(&t, false));
+            let text = inspect::spaced(&edited.origin.to_array());
+            let out = inspect::row(ui, &Prop { label: "Origin", key: "origin", wide: true, vector: Some(&text), ..Default::default() }, |ui| {
                 inspect::vec(ui, edited.origin.as_mut(), inspect::XYZ, -inspect::LIMIT..=inspect::LIMIT, 1.0, "", [false; 3]).0
             });
-            inspect::row(ui, &Prop { label: "Angles", key: "angles", wide: true, ..Default::default() }, |ui| {
+            if let Some(v) = pasted(out) {
+                edited.origin = v.into();
+            }
+            let text = inspect::spaced(&edited.angles.to_array());
+            let out = inspect::row(ui, &Prop { label: "Angles", key: "angles", wide: true, vector: Some(&text), ..Default::default() }, |ui| {
                 inspect::vec(ui, edited.angles.as_mut(), inspect::PYR, -inspect::ANGLE_LIMIT..=inspect::ANGLE_LIMIT, 1.0, "°", [false; 3]).0
             });
+            if let Some(v) = pasted(out) {
+                edited.angles = v.into();
+            }
         }
         let doc = self.session.path.clone();
         let Some(src) = crate::app::prefab_loader(&mut self.prefab_cache, doc)(&p.path) else {

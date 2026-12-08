@@ -60,12 +60,15 @@ pub(crate) struct Prop<'a> {
     pub readonly: Option<&'a str>,
     pub warn: bool,
     pub wide: bool,
+    /// The row's three numbers as text: a right click on the row copies them or pastes copied ones over them.
+    pub vector: Option<&'a str>,
 }
 
 #[derive(Default)]
 pub(crate) struct RowOut {
     pub changed: bool,
     pub slot: bool,
+    pub pasted: Option<String>,
 }
 
 pub(crate) enum Note {
@@ -135,7 +138,7 @@ impl Change {
                     n.resize(3, 0.0);
                 }
                 *n.get_mut(*i)? = *v;
-                Some(n.iter().map(|x| format!("{}", x + 0.0)).collect::<Vec<_>>().join(" "))
+                Some(spaced(&n))
             }
             Change::Bit(b, on) => {
                 let t = old.trim();
@@ -144,6 +147,11 @@ impl Change {
             }
         }
     }
+}
+
+/// Numbers as the text a key holds them in, with no negative zero.
+pub(crate) fn spaced(n: &[f64]) -> String {
+    n.iter().map(|x| format!("{}", x + 0.0)).collect::<Vec<_>>().join(" ")
 }
 
 /// Whitespace separated finite numbers; `None` when any token is not one.
@@ -396,9 +404,11 @@ impl MapCraftApp {
 }
 
 /// The label cell: inset label text, an optional icon, and the revert or remove slot at its right end.
-fn label_cell(ui: &mut Ui, p: &Prop, width: f32) -> (Id, bool) {
+fn label_cell(ui: &mut Ui, p: &Prop, width: f32) -> (Id, bool, Option<String>) {
     ui.allocate_ui_with_layout(vec2(width, ROW_H), Layout::right_to_left(Align::Center), |ui| {
         ui.set_min_size(vec2(width, ROW_H));
+        // Made before the label and the slot, so both stay on top of it.
+        let pasted = p.vector.and_then(|text| value_menu(&ui.interact(ui.max_rect(), ui.unique_id().with("value"), Sense::CLICK), text));
         let slot = match p.slot {
             Slot::None => false,
             Slot::Revert => icon_button(ui, "recover", &format!("Revert {}", p.label), SLOT, false).on_hover_text("Back to the default").clicked(),
@@ -429,7 +439,8 @@ fn label_cell(ui: &mut Ui, p: &Prop, width: f32) -> (Id, bool) {
                 let full =
                     egui::WidgetText::from(rich.clone()).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x;
                 let elided = full > ui.available_width();
-                let l = ui.add(Label::new(rich).truncate().show_tooltip_when_elided(false).sense(Sense::hover()));
+                // Selectable text would take the right click meant for the row's menu.
+                let l = ui.add(Label::new(rich).truncate().show_tooltip_when_elided(false).sense(Sense::hover()).selectable(p.vector.is_none()));
                 let mut tip = if elided && !p.tip.starts_with(p.label) { join(p.label, p.tip) } else { p.tip.to_string() };
                 if p.val == Val::Mixed {
                     tip = join(&tip, "Values differ; editing sets them all.");
@@ -440,9 +451,25 @@ fn label_cell(ui: &mut Ui, p: &Prop, width: f32) -> (Id, bool) {
                 if tip.is_empty() { l.id } else { l.on_hover_text(tip).id }
             })
             .inner;
-        (id, slot)
+        (id, slot, pasted)
     })
     .inner
+}
+
+/// A vector row's right click menu; the text to paste over the row when Paste Value was picked.
+fn value_menu(r: &Response, text: &str) -> Option<String> {
+    let slot = Id::new("copied-vector");
+    let mut pasted = None;
+    r.context_menu(|ui| {
+        let copied: Option<String> = ui.data(|d| d.get_temp(slot));
+        if ui.add(icons::button(Some("ActionCopy"), "Copy Value")).clicked() {
+            ui.data_mut(|d| d.insert_temp(slot, text.to_string()));
+        }
+        if ui.add_enabled(copied.is_some(), icons::button(Some("clipboard"), "Paste Value")).clicked() {
+            pasted = copied;
+        }
+    });
+    pasted
 }
 
 fn join(a: &str, b: &str) -> String {
@@ -460,21 +487,22 @@ pub(crate) fn row(ui: &mut Ui, p: &Prop, value: impl FnOnce(&mut Ui) -> Response
     }
     let w = ui.available_width().max(0.0);
     let enabled = p.readonly.is_none();
-    let (label, slot, r) = if p.wide {
-        let (label, slot) = label_cell(ui, p, w);
+    let (label, slot, pasted, r) = if p.wide {
+        let (label, slot, pasted) = label_cell(ui, p, w);
         let r = ui.allocate_ui_with_layout(vec2(w, ROW_H), Layout::left_to_right(Align::Center), |ui| ui.add_enabled_ui(enabled, value).inner).inner;
-        (label, slot, r)
+        (label, slot, pasted, r)
     } else {
         ui.horizontal(|ui| {
-            let (label, slot) = label_cell(ui, p, label_width(w));
+            let (label, slot, pasted) = label_cell(ui, p, label_width(w));
             let rest = ui.available_width().max(0.0);
             let r = ui.allocate_ui_with_layout(vec2(rest, ROW_H), Layout::left_to_right(Align::Center), |ui| ui.add_enabled_ui(enabled, value).inner).inner;
-            (label, slot, r)
+            (label, slot, pasted, r)
         })
         .inner
     };
+    let pasted = pasted.or_else(|| p.vector.and_then(|text| value_menu(&r, text))).filter(|_| enabled);
     let r = r.labelled_by(label);
-    RowOut { changed: r.changed(), slot }
+    RowOut { changed: r.changed(), slot, pasted }
 }
 
 /// A raw key and value pair, both editable, with a remove slot after the value.
@@ -493,7 +521,7 @@ pub(crate) fn raw_row(ui: &mut Ui, key: &mut String, value: &mut String) -> RowO
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let slot = icon_button(ui, "trash_can", &label, SLOT, false).on_hover_text(label.as_str()).clicked();
             let v = ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::TextEdit::singleline(value).desired_width(f32::INFINITY))).inner;
-            RowOut { changed: k.changed() || v.changed(), slot }
+            RowOut { changed: k.changed() || v.changed(), slot, pasted: None }
         })
         .inner
     })
@@ -912,7 +940,7 @@ fn vec3_value(
 }
 
 /// Three numbers, with an empty value as zeros when `empty_zero`.
-fn vec3_of(s: &str, empty_zero: bool) -> Option<[f64; 3]> {
+pub(crate) fn vec3_of(s: &str, empty_zero: bool) -> Option<[f64; 3]> {
     if empty_zero && s.trim().is_empty() {
         return Some([0.0; 3]);
     }

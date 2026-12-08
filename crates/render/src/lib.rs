@@ -29,7 +29,7 @@ pub use model::{
 };
 pub use scene::{
     BatchKey, EntityStyle, Light, LineVertex, MeshVertex, NoStyle, SELECTED_EDGE, SceneData, Sky, Slope, WORLD_EDGE, box_lines, build_scene, entity_bounds,
-    is_tool_material,
+    is_tool_material, world_key_shows,
 };
 pub use sheet::{Shot, frame_camera, headless_renderer, named_views, render_sheet};
 

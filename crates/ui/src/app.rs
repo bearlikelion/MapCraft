@@ -88,6 +88,8 @@ impl Default for PaintBrush {
 
 /// Compile output lines kept to read problems from: the last ones, where compilers report failures.
 const MAX_COMPILE_LOG: usize = 50_000;
+/// Seconds a text field stays quiet before the views catch up with what was typed.
+const TYPING_PAUSE: f64 = 0.4;
 const CHANGELOG_URL: &str = "https://mapcraft.site/changelog/";
 
 pub(crate) struct CompileJob {
@@ -131,6 +133,8 @@ pub struct MapCraftApp {
     pub(crate) drag: Drag,
     pub(crate) render_mode: RenderMode,
     pub(crate) scene_dirty: bool,
+    /// When a key last went to the editor, in egui's time.
+    typed_at: f64,
     pub(crate) status: String,
     pub(crate) output: Vec<String>,
     pub(crate) issues: Vec<Issue>,
@@ -170,6 +174,8 @@ pub struct MapCraftApp {
     pub(crate) cursor_world: Option<DVec3>,
     /// Which view the pointer was last over and what world point that is, so a paste can land there.
     pub(crate) paste_spot: Option<(usize, Rect, Pos2)>,
+    /// Move to Pointer is carrying a preview of the selection: the shift that sets it down under the pointer.
+    pub(crate) reposition: Option<DVec3>,
     /// The map with prefab instances and mirror halves expanded, and the real node each added node belongs to.
     pub(crate) display: Option<(Map, BTreeMap<NodeId, NodeId>)>,
     pub(crate) prefab_cache: HashMap<String, Option<Map>>,
@@ -231,6 +237,8 @@ pub struct MapCraftApp {
     pub(crate) snap_points: Option<Vec<(NodeId, DVec3)>>,
     /// [`Self::target_names`] of the map as it is, until it changes.
     pub(crate) targets: std::cell::OnceCell<std::rc::Rc<Vec<(String, String)>>>,
+    /// Bounds of every brush and point entity the views show, until the map changes, so a pick passes by what its ray misses.
+    pub(crate) boxes: std::cell::OnceCell<BTreeMap<NodeId, mapcraft_geom::Aabb>>,
     /// The view and point a drag or a placing tool would snap to, and whether a corner caught it.
     pub(crate) snap_mark: Option<(usize, DVec3, bool)>,
     /// The viewport under the pointer, which Space maximizes.
@@ -341,6 +349,7 @@ impl MapCraftApp {
             drag: Drag::None,
             render_mode: RenderMode::Textured,
             scene_dirty: true,
+            typed_at: f64::NEG_INFINITY,
             status: gpu_error.unwrap_or_default(),
             output: Vec::new(),
             issues: Vec::new(),
@@ -368,6 +377,7 @@ impl MapCraftApp {
             clip_view: None,
             cursor_world: None,
             paste_spot: None,
+            reposition: None,
             display: None,
             prefab_cache: HashMap::new(),
             dialogs: Dialogs { recovery, running, ..Dialogs::default() },
@@ -407,6 +417,7 @@ impl MapCraftApp {
             inspector_focus: None,
             snap_points: None,
             targets: Default::default(),
+            boxes: Default::default(),
             snap_mark: None,
             hovered_pane: None,
             extrude_hover: None,
@@ -770,6 +781,7 @@ impl MapCraftApp {
         self.bake.changed();
         self.snap_points = None;
         self.targets.take();
+        self.boxes.take();
         if let Some(notice) = self.session.notice.take() {
             self.status = notice;
         }
@@ -911,7 +923,19 @@ impl MapCraftApp {
         }
     }
 
+    /// Whether a text field took a key moments ago, so the views wait for a pause instead of rebuilding per character.
+    fn typing(&mut self, ctx: &egui::Context) -> bool {
+        let key = |e: &egui::Event| matches!(e, egui::Event::Text(_) | egui::Event::Key { pressed: true, .. });
+        let (now, typed) = ctx.input(|i| (i.time, i.events.iter().any(key)));
+        if typed {
+            self.typed_at = now;
+        }
+        ctx.text_edit_focused() && now - self.typed_at < TYPING_PAUSE
+    }
+
     pub(crate) fn rebuild_scene(&mut self) {
+        self.targets.take();
+        self.boxes.take();
         self.update_display();
         let picked = self.shown_faces();
         let Some(gpu) = &mut self.gpu else { return };
@@ -996,7 +1020,7 @@ impl MapCraftApp {
 
     /// The view the pointer was last over and the world point under it, for tests.
     pub fn paste_spot_for_test(&self) -> Option<(usize, DVec3)> {
-        self.paste_spot.and_then(|(i, rect, pos)| Some((i, self.paste_point(i, rect, pos)?)))
+        self.paste_spot.and_then(|(i, rect, pos)| Some((i, self.paste_point(i, rect, pos, &BTreeSet::new())?)))
     }
 
     /// Where the inspector's UV view was drawn, its zoom and its center, for tests.
@@ -1188,6 +1212,8 @@ impl MapCraftApp {
         let unfocused = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(false))));
         if matches!(self.drag, Drag::Extrude { .. }) && (escape || unfocused) {
             self.cancel_extrude();
+        } else if escape && self.reposition.is_some() {
+            self.reposition = None;
         } else if escape && !self.tree_drag.is_empty() {
             self.tree_drag.clear();
         } else if escape && !ctx.egui_wants_keyboard_input() {
@@ -1318,6 +1344,7 @@ impl MapCraftApp {
             }
             "edit.search" => self.dialogs.search = Some(crate::dialogs::CommandSearch::default()),
             "tools.transform" => self.dialogs.transform.open = true,
+            "tools.move_to_pointer" => self.toggle_reposition(),
             "tools.roll_cw" | "tools.roll_ccw" | "tools.pitch_cw" | "tools.pitch_ccw" | "tools.yaw_cw" | "tools.yaw_ccw" => {
                 let cam = self.hovered_pane.and_then(|i| self.panes.get(i)).or(self.panes.first()).map(|p| p.camera);
                 if let Some(axis) = cam.and_then(|c| turn_axis(&c, id)) {
@@ -1638,9 +1665,14 @@ impl MapCraftApp {
         if !self.prefs.get().view.paste_at_pointer {
             return None;
         }
-        let (index, rect, pos) = self.paste_spot?;
-        let at = self.paste_point(index, rect, pos)?;
         let Ok(Some(boxed)) = mapcraft_engine::Session::clipboard_bounds(text) else { return None };
+        self.pointer_shift(boxed, &BTreeSet::new())
+    }
+
+    /// The shift that puts `boxed`'s middle under the pointer in 2D, or its bottom on the face under it in 3D, where `skip` nodes are no face.
+    pub(crate) fn pointer_shift(&self, boxed: mapcraft_geom::Aabb, skip: &BTreeSet<NodeId>) -> Option<DVec3> {
+        let (index, rect, pos) = self.paste_spot?;
+        let at = self.paste_point(index, rect, pos, skip)?;
         let cam = self.panes.get(index)?.camera;
         let mut d = at - boxed.center();
         if cam.is_2d() {
@@ -1746,6 +1778,7 @@ impl MapCraftApp {
                         self.action_button(ui, "tools.check_problems", "Check for Problems", true);
                         let any = !self.session.selection.is_empty();
                         self.action_button(ui, "tools.transform", "Transform…", any);
+                        self.action_button(ui, "tools.move_to_pointer", "Move to Pointer", any);
                         self.action_button(ui, "tools.array", "Array…", any);
                         self.action_button(ui, "tools.randomize", "Randomize Transform…", any);
                         self.action_button(ui, "tools.replace_materials", "Replace Materials…", true);
@@ -2649,7 +2682,8 @@ impl eframe::App for MapCraftApp {
         self.track_last_box();
         self.fit_stretched();
         self.uv_hovered = None;
-        if self.scene_dirty {
+        let typing = self.typing(&ctx);
+        if self.scene_dirty && !typing {
             self.rebuild_scene();
         }
         egui::Panel::top("menu").show(ui, |ui| {

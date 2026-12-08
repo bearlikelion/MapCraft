@@ -160,6 +160,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "edit.preferences" => "cog",
         "tools.check_problems" => "list_checkboxes",
         "tools.transform" => "gimbal",
+        "tools.move_to_pointer" => "location",
         "tools.replace_materials" | "panel.materials" => "swatches",
         "prefab.save" => "CreateNewSceneFrom",
         "prefab.insert" => "Instance",

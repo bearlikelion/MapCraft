@@ -153,8 +153,12 @@ A brush entity also shows the **Brushes** section, with its brushes' type, mater
 
 ### Transform
 
-A point entity's **Origin**, and its **Angles** when the class has them, come first, three fields each.
+A point entity's **Origin**, and its **Angles** when the class has them or the entity has an `angles` key, come first, three fields each.
 Drag a field to change it, hold `Shift` to drag slowly, or click it to type a number.
+
+Right click a row of three fields, on its name or on a field, and choose **Copy Value** to copy all three numbers at once.
+**Paste Value** on another such row, on this entity or any other, sets its three numbers to the copied ones.
+This works on every setting that holds three numbers, and on a prefab's Origin and Angles.
 
 ### Properties
 

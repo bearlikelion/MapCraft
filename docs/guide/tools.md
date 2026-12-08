@@ -465,6 +465,7 @@ They are in the **Tools** menu.
 | **Rotate 90° Counter-Clockwise** | `Ctrl+Shift+R` | The same, the other way |
 | **Snap Selection to Grid** | `Ctrl+B` | Moves each selected object, without reshaping it, so its lowest corner (or an entity's or prefab's origin) sits on the nearest grid point |
 | **Drop to Floor** | `End` | Moves each selected object straight down until it rests on the first solid brush below it |
+| **Move to Pointer** | `Shift+G` | Carries a preview box of the selection under the pointer: its middle in a 2D view, its base on the surface under the pointer in the 3D view. A click or `Shift+G` again sets the selection down there, and `Escape` or a right click leaves it where it was |
 | **Transform** | `Ctrl+M` | Opens the Transform dialog |
 | **Array** | `Ctrl+Shift+D` | Opens the Array dialog |
 | **Randomize Transform** | none | Opens the Randomize Transform dialog |

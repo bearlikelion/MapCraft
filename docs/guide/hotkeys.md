@@ -53,6 +53,7 @@ Most tool keys sit on the left hand side of the keyboard, so you can switch tool
 | `Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y` | Undo, redo |
 | `Ctrl+Alt+Z`, `Ctrl+Alt+Shift+Z` | Undo or redo the last edit to the selection only |
 | `Ctrl+D` | Duplicates the selection, in place at the same grid position |
+| `Shift+G` | Brings the selection to the pointer, from anywhere in the map: a preview box follows the pointer, and a click sets the selection down |
 | `Ctrl+C`, `Ctrl+X`, `Ctrl+V` | Copies, cuts and pastes the selection; **View > Paste at Pointer** drops the paste under the pointer instead of a grid step away, and is on by default |
 | `Delete` | Deletes the selection; in the Clip tool it takes back the last clip point, and in the Vertex tool it deletes the picked corners |
 | `Ctrl+A`, `Ctrl+Shift+A` | Selects everything, or nothing |

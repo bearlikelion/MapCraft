@@ -2207,6 +2207,67 @@ fn paste_lands_under_the_pointer_when_that_option_is_on() {
 }
 
 #[test]
+fn a_click_on_the_world_row_shows_the_world_and_selects_no_brush() {
+    use egui_kittest::kittest::NodeT;
+    use mapcraft_geom::{Aabb, DVec3};
+    use std::collections::BTreeSet;
+    fn world_row(h: &Harness<MapCraftApp>) -> (Pos2, bool) {
+        let row = h.query_all_by_label("World").find(|n| n.rect().right() < 320.0 && n.rect().width() > 200.0).unwrap();
+        (row.rect().center(), row.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
+    }
+    let (mut h, _settings) = editor();
+    let brush = h.state_mut().session_for_test().create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+    h.state_mut().session_for_test().selection = BTreeSet::from([brush]);
+    h.run_steps(2);
+    let (at, lit) = world_row(&h);
+    assert!(!lit, "with a brush selected the world row is not the one shown");
+    click(&mut h, at);
+    assert_eq!(h.state_mut().session_for_test().selection, BTreeSet::new(), "the world is shown with nothing selected");
+    h.run_steps(2);
+    assert!(world_row(&h).1, "and its row is lit, since the inspector shows the world");
+}
+
+#[test]
+fn move_to_pointer_carries_a_preview_and_sets_the_selection_down_on_a_click() {
+    use mapcraft_geom::{Aabb, DVec3};
+    use std::collections::BTreeSet;
+    fn middle(h: &mut Harness<MapCraftApp>) -> DVec3 {
+        let session = h.state_mut().session_for_test();
+        let brush = session.selection.iter().next().copied().unwrap();
+        session.map.get(brush).unwrap().kind.brush().unwrap().bounds().unwrap().center()
+    }
+    let (mut h, _settings) = editor();
+    let brush = h.state_mut().session_for_test().create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+    h.state_mut().session_for_test().selection = BTreeSet::from([brush]);
+    h.run_steps(2);
+
+    // Pane 1 is the Top view.
+    let spot = h.state().screen_for_test(1, DVec3::new(192.0, 192.0, 0.0));
+    h.hover_at(spot);
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::SHIFT, egui::Key::G);
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(middle(&mut h), DVec3::splat(32.0), "the preview moves nothing, and Escape leaves the selection where it was");
+
+    h.key_press_modifiers(Modifiers::SHIFT, egui::Key::G);
+    h.run_steps(2);
+    click(&mut h, spot);
+    assert_eq!(middle(&mut h), DVec3::new(192.0, 192.0, 32.0), "a click sets it down under the pointer, keeping its depth");
+    assert_eq!(h.state_mut().session_for_test().selection, BTreeSet::from([brush]), "and that click picks nothing");
+
+    h.key_press_modifiers(Modifiers::SHIFT, egui::Key::G);
+    h.run_steps(2);
+    h.hover_at(h.state().screen_for_test(1, DVec3::new(-128.0, 64.0, 0.0)));
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::SHIFT, egui::Key::G);
+    h.run_steps(2);
+    assert_eq!(middle(&mut h), DVec3::new(-128.0, 64.0, 32.0), "the shortcut again sets it down too");
+    assert!(h.state_mut().session_for_test().undo() && middle(&mut h) == DVec3::new(192.0, 192.0, 32.0), "each move is one undo step");
+}
+
+#[test]
 fn duplicating_in_place_keeps_the_grid_position() {
     use mapcraft_geom::{Aabb, DVec3};
     use std::collections::BTreeSet;
@@ -2278,4 +2339,49 @@ fn the_rotate_step_and_the_scale_amounts_work_from_the_tool_strip() {
     tap(&mut h, "Apply scale");
     h.run_steps(2);
     assert_eq!(size(&mut h).x, 256.0, "a scale thinner than the grid is refused");
+}
+
+#[test]
+fn a_right_click_on_a_vector_row_copies_its_value_and_pastes_it_on_another() {
+    use mapcraft_geom::DVec3;
+    use std::collections::BTreeSet;
+    fn key(h: &mut Harness<MapCraftApp>, id: mapcraft_map::NodeId, key: &str) -> String {
+        let e = h.state_mut().session_for_test().map.get(id).unwrap().kind.entity().unwrap().clone();
+        e.properties.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_default()
+    }
+    // Right clicks `row` on its name or on its first field, then picks `item`.
+    fn menu(h: &mut Harness<MapCraftApp>, row: &str, on_label: bool, item: &str) {
+        let field = h.get_by_label(row).rect();
+        let at = if on_label { field.left_center() + egui::vec2(12.0, -field.height()) } else { field.center() };
+        h.hover_at(at);
+        h.run_steps(1);
+        for pressed in [true, false] {
+            h.event(Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+        }
+        h.run_steps(2);
+        h.get_by_label(item).click();
+        h.run_steps(2);
+    }
+    let (mut h, _settings) = editor();
+    let s = h.state_mut().session_for_test();
+    let a = s.create_point_entity("mystery_thing", DVec3::new(64.0, -32.0, 16.0), vec![("angles".into(), "0 180 0".into())]).unwrap();
+    let b = s.create_point_entity("mystery_thing", DVec3::ZERO, vec![("angles".into(), "0 0 0".into())]).unwrap();
+    s.selection = BTreeSet::from([a]);
+    h.run_steps(2);
+    menu(&mut h, "Origin", true, "Copy Value");
+    h.state_mut().session_for_test().selection = BTreeSet::from([b]);
+    h.run_steps(2);
+    menu(&mut h, "Origin", false, "Paste Value");
+    assert_eq!(key(&mut h, b, "origin"), "64 -32 16", "the copied origin lands on the other entity");
+
+    h.state_mut().session_for_test().selection = BTreeSet::from([a]);
+    h.run_steps(2);
+    menu(&mut h, "Angles", false, "Copy Value");
+    h.state_mut().session_for_test().selection = BTreeSet::from([b]);
+    h.run_steps(2);
+    menu(&mut h, "Angles", true, "Paste Value");
+    assert_eq!(key(&mut h, b, "angles"), "0 180 0", "an angles key no FGD declares is a vector row too");
+    assert_eq!(key(&mut h, a, "origin"), "64 -32 16", "and the entity copied from is left alone");
+    assert!(h.state_mut().session_for_test().undo());
+    assert_eq!(key(&mut h, b, "angles"), "0 0 0", "undo takes the paste back");
 }

@@ -209,6 +209,8 @@ pub(crate) fn closest_on_axis(center: DVec3, axis: DVec3, origin: DVec3, dir: DV
 }
 
 const PREVIEW: [f32; 4] = [1.0, 1.0, 0.2, 1.0];
+/// Units a brush's bounds grow by before a pick tests them, so rounding never hides a face a ray grazes.
+const BOX_SLACK: f64 = 0.01;
 const LEAK: [f32; 4] = [1.0, 0.1, 0.1, 1.0];
 
 /// How close on screen, in points, a corner must be to catch a dragged point.
@@ -266,17 +268,19 @@ impl MapCraftApp {
     pub(crate) fn pick_all(&self, origin: DVec3, dir: DVec3, surface: bool, grow: &dyn Fn(f64) -> f64) -> Vec<(NodeId, f64)> {
         let map = self.view_map();
         let reach = if surface { map.visible_nodes() } else { map.editable_nodes() };
+        let boxes = self.boxes.get_or_init(|| map.nodes().filter_map(|(id, _)| Some((id, self.leaf_bounds(id)?))).collect());
         let mut hits: Vec<(NodeId, f64)> = Vec::new();
         for (id, n) in map.nodes() {
             if !reach.contains(&id) {
                 continue;
             }
             let t = match &n.kind {
+                NodeKind::Brush(_) if boxes.get(&id).is_some_and(|b| b.expanded(BOX_SLACK).ray_hit(origin, dir).is_none()) => None,
                 // A boolean group's Add brushes are reached through the pieces of its result.
                 NodeKind::Brush(_) if mapcraft_map::boolean::source_op(map, id) == Some(mapcraft_map::Operation::Add) => None,
                 NodeKind::Brush(b) => b.ray_hit(origin, dir).map(|(t, _)| t),
                 NodeKind::Entity(e) if n.children.is_empty() => {
-                    let b = self.point_box(e);
+                    let b = boxes.get(&id).copied().unwrap_or_else(|| self.point_box(e));
                     let half = (b.max - b.min) / 2.0;
                     let pad = DVec3::splat(grow(b.center().distance(origin)));
                     Aabb::new(b.center() - half.max(pad), b.center() + half.max(pad)).ray_hit(origin, dir)
@@ -694,6 +698,9 @@ impl MapCraftApp {
         {
             let b = self.new_entity_box(at);
             box_lines(&mut out, b.min, b.max, PREVIEW);
+        }
+        if let (Some(shift), Some(b)) = (self.reposition, self.selection_bounds()) {
+            box_lines(&mut out, b.min + shift, b.max + shift, PREVIEW);
         }
         if let Some(trail) = &self.pointfile {
             out.extend(trail.points.windows(2).flat_map(|w| w.iter().map(|p| LineVertex::new(*p, LEAK))));
@@ -1178,6 +1185,10 @@ impl MapCraftApp {
             }
         }
 
+        if self.reposition.is_some() {
+            self.reposition_input(hover.is_some(), response);
+            return;
+        }
         let primary_pos = response.interact_pointer_pos();
         // Drags start where the button went down, not where the drag threshold was crossed.
         if response.drag_started_by(egui::PointerButton::Primary)
@@ -2047,8 +2058,8 @@ impl MapCraftApp {
         }
     }
 
-    /// Where the pointer is in view `index`: on the view plane in 2D, on the face or ground under it in 3D.
-    pub(crate) fn paste_point(&self, index: usize, rect: Rect, pos: Pos2) -> Option<DVec3> {
+    /// Where the pointer is in view `index`: on the view plane in 2D, on the face or ground under it in 3D, where `skip` nodes are no face.
+    pub(crate) fn paste_point(&self, index: usize, rect: Rect, pos: Pos2, skip: &BTreeSet<NodeId>) -> Option<DVec3> {
         let cam = self.panes.get(index)?.camera;
         let (at, size) = (dvec(pos - rect.min), dvec(rect.size()));
         if cam.is_2d() {
@@ -2056,8 +2067,39 @@ impl MapCraftApp {
         }
         let (origin, dir) = cam.ray(at, size);
         let ground = || Some(-origin.z / dir.z).filter(|t| *t > 0.0 && *t < 16384.0).unwrap_or(1024.0);
-        let t = self.pick(origin, dir, true).map_or_else(ground, |(_, t)| t);
-        Some(origin + dir * t)
+        let hit = self.pick_all(origin, dir, true, &|_| 0.0).into_iter().find(|(id, _)| !skip.contains(id));
+        Some(origin + dir * hit.map_or_else(ground, |(_, t)| t))
+    }
+
+    /// Carries the Move to Pointer preview under the pointer; a click sets the selection down there and a right click leaves it be.
+    fn reposition_input(&mut self, hovered: bool, response: &egui::Response) {
+        if response.secondary_clicked() {
+            self.reposition = None;
+        } else if response.clicked() || response.drag_stopped_by(egui::PointerButton::Primary) {
+            self.end_reposition();
+        } else if hovered && let Some(shift) = self.selection_bounds().and_then(|b| self.pointer_shift(b, &self.moving_nodes())) {
+            self.reposition = Some(shift);
+        }
+    }
+
+    /// Starts carrying a preview of the selection under the pointer, or sets the selection down where the preview is.
+    pub(crate) fn toggle_reposition(&mut self) {
+        if self.reposition.is_some() {
+            self.end_reposition();
+        } else if self.session.selection.is_empty() {
+            self.status = "Select something to move to the pointer".into();
+        } else if matches!(self.drag, Drag::None) {
+            self.reposition = Some(DVec3::ZERO);
+            self.status = format!("Click or press {} again to set it down, Escape to leave it", self.chord("tools.move_to_pointer"));
+        }
+    }
+
+    fn end_reposition(&mut self) {
+        let Some(shift) = self.reposition.take().filter(|s| s.length_squared() > 1e-12) else { return };
+        if let Err(e) = self.session.translate_selection(shift, None) {
+            self.status = e.to_string();
+        }
+        self.mark_changed();
     }
 
     /// What an orbit in view `index` turns about: the surface under the press, else a point ahead.

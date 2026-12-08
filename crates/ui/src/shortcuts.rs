@@ -108,6 +108,7 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("edit.preferences", "Preferences", "Ctrl+Comma"),
     ("edit.open_data_folder", "Open Data Folder", ""),
     ("tools.transform", "Transform", "Ctrl+M"),
+    ("tools.move_to_pointer", "Move to Pointer", "Shift+G"),
     ("tools.array", "Array", "Ctrl+Shift+D"),
     ("tools.randomize", "Randomize Transform", ""),
     ("tools.replace_materials", "Replace Materials", ""),
