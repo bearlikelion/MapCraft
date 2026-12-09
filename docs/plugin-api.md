@@ -103,6 +103,8 @@ The layout, little endian: `MCVR`, u32 version 1, u32 face count, then per face 
 A displacement's rows are zero and its outline has four points: its luxels spread evenly over the outline, across from the first point to the last and down from the first to the second.
 After the faces the blob may go on with light baked per model vertex: a u32 entry count, then per entry a u32 vertex count and that many ColorRGBExp32 colors.
 An entity's `vertex_light` key names its entry by index, and its model's `lightmap-uvs` give each vertex's place in the entry as U; the baker copies the entries into the `.mclight` (see [`mclight-format.md`](mclight-format.md)).
+After the vertex light, whose entry count is then always written, the blob may end with what the compiled map's sky faces hide: a whole [`.mcsky`](mcsky-format.md), starting at its `MCSK`.
+A port keeps that part in its asset folder as `sky.mcsky`, apart from `vrad.lighting`, and packs it with the map.
 
 ## Exporters
 

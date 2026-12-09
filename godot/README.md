@@ -126,6 +126,22 @@ An `ambient_color` key sets that flat ambient color outright, at `ambient_energy
 With `default_environment` on, a map with no such entity gets one with the default values.
 MapCraft's Lit view previews this sky and sun from a `light_environment` with the same keys.
 
+### A ported map's sky
+
+A pack holding `sky.mcsky` ([the format](../docs/mcsky-format.md)), which MapCraft writes when it ports a Source BSP, gives the map a `MapCraftSkyView` node named `SkyView`.
+It does what SurfsUp's SourceGD importer does with a map's sky:
+
+- Its `SkyWindow` and `SkyWindow2D` meshes are the compiled map's sky faces, drawn through `shaders/mapcraft_sky_window.gdshader`.
+  A face shows the sky and writes the depth of the back of its sky brush, so whatever lies farther away is hidden, as Source never draws it.
+  A camera whose vis cluster sees past a face is hidden nothing by it; the view finds each camera's cluster in the map's vis tree every frame.
+- The group holding a `sky_camera` entity is the 3D skybox, scaled by the camera's `scale` (16 without one) around the camera's origin.
+  When the game runs, the view moves it into a `SubViewport` with a world of its own, whose camera follows the player's, and the 3D sky faces show that render.
+  That world gets a copy of the map's environment, linear and without effects, with fog from the camera's `fogenable`, `fogcolor`, `fogstart`, `fogend` and `fogmaxdensity` keys, and a copy of the sun without shadows.
+  A map with its six sky pictures also shows that render as its own sky, through `shaders/mapcraft_sky_view.gdshader`, so the skybox is behind the whole view.
+- `tools/toolsskybox2d` faces, the `SkyWindow2D` mesh, show only the six sky pictures.
+- A camera in the `skybox_viewers` group gets a skybox render of its own, as the panes of a split screen need; the viewport's camera and up to two more are served.
+- In the editor the view does nothing, so the 3D skybox sits in the map's world at its scale.
+
 ## SurfsUp
 
 The SurfsUp entity map gives SurfsUp v2 and v3 what their custom maps expect:

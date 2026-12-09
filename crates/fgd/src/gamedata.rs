@@ -35,6 +35,13 @@ impl EntityClass {
         self.properties.iter().find(|p| p.name.eq_ignore_ascii_case(name))
     }
 
+    /// The dropdown key offering `value`, ignoring case, and whether that is its value now: `current` gives a key's value, and a key without one has its default.
+    pub fn choice<'a>(&'a self, value: &str, current: impl Fn(&str) -> Option<&'a str>) -> Option<(&'a Property, bool)> {
+        let p = self.properties.iter().find(|p| p.ty == "choices" && p.choices.iter().any(|c| c.value.eq_ignore_ascii_case(value)))?;
+        let now = current(&p.name).or(p.default.as_deref()).unwrap_or_default();
+        Some((p, now.trim().eq_ignore_ascii_case(value)))
+    }
+
     fn helper(&self, names: &[&str]) -> Option<&Helper> {
         self.helpers.iter().rev().find(|h| names.iter().any(|n| h.name.eq_ignore_ascii_case(n)))
     }
@@ -267,6 +274,20 @@ mod tests {
         let gd = GameData::parse_str("@PointClass = lamp [ spawnflags(flags) = [ 1 : \"Off\" : 1 2 : \"Quiet\" : 0 4 : \"Loud\" : 1 ] ]");
         let c = gd.class("lamp").unwrap();
         assert_eq!(c.property("spawnflags").unwrap().default.as_deref(), Some("5"));
+    }
+
+    #[test]
+    fn a_dropdown_value_is_found_with_whether_it_is_current() {
+        let gd = GameData::parse_str(
+            "@SolidClass = worldspawn [ game_mode(choices) : \"Game mode\" : \"surf\" : \"How it plays.\" = [ \"surf\" : \"Surf\" \"jump\" : \"Long Jump\" ] ]",
+        );
+        assert!(gd.diagnostics.is_empty(), "{:?}", gd.diagnostics);
+        let world = gd.class("worldspawn").unwrap();
+        let is = |value: &str, now: Option<&'static str>| world.choice(value, |_| now).map(|(p, on)| (p.display.clone(), on));
+        assert_eq!(is("Surf", None), Some(("Game mode".into(), true)), "an unset key has its default");
+        assert_eq!(is("Jump", Some("jump")), Some(("Game mode".into(), true)));
+        assert_eq!(is("Surf", Some("jump")), Some(("Game mode".into(), false)));
+        assert_eq!(is("Map", Some("jump")), None, "no dropdown offers it");
     }
 
     #[test]

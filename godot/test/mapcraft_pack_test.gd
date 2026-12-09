@@ -206,7 +206,7 @@ func _check_containers() -> void:
 	_expect_refused("a pack with trailing data", longer, "data after its last entry")
 	_expect_refused("a zip file", "PK\u0003\u0004 not a pack".to_utf8_buffer(), \
 			"not a MapCraft pack")
-	_expect_refused("a newer pack", _patched32(good, 4, 5), "version 5")
+	_expect_refused("a newer pack", _patched32(good, 4, 6), "version 6")
 	_expect_refused("a huge entry count", _patched32(good, 8, 0xFFFFFFFF), "4294967295 entries")
 	_expect_refused("overlapping entries", _patched64(good, second_offset, \
 			good.decode_u64(first_offset)), "does not start where")

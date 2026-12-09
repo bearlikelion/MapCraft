@@ -41,9 +41,10 @@ const int64_t MAX_GLTF_SKINS = 256;
 const int64_t MAX_ANIMATION_COMPONENTS = int64_t(1) << 24;
 const char *GLTF_EXTENSIONS[] = { "KHR_materials_emissive_strength", "KHR_materials_unlit", "KHR_mesh_quantization", "KHR_texture_transform" };
 
-const uint32_t VERSION = 4;
+const uint32_t VERSION = 5;
 const char *MAP_ENTRY = "map.mcmap";
 const char *LIGHTING_ENTRY = "lighting.mclight";
+const char *SKY_ENTRY = "sky.mcsky";
 const int64_t HEADER_LEN = 12;
 const uint8_t PNG_SIGNATURE[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
 const uint8_t PNG_IHDR[8] = { 0, 0, 0, 13, 'I', 'H', 'D', 'R' };
@@ -60,6 +61,7 @@ enum class Kind {
 	MATERIAL,
 	MAP,
 	LIGHTING,
+	SKY,
 };
 
 uint32_t le16(const uint8_t *p) {
@@ -111,6 +113,9 @@ Kind kind_of(const uint8_t *p_name, int64_t p_len, String &r_error) {
 	}
 	if (name == LIGHTING_ENTRY) {
 		return Kind::LIGHTING;
+	}
+	if (name == SKY_ENTRY) {
+		return Kind::SKY;
 	}
 	Kind kind = Kind::GLB;
 	String folder = "models/";
@@ -902,7 +907,7 @@ Error MapCraftPack::parse(const PackedByteArray &p_data, String &r_error) {
 		return ERR_FILE_CORRUPT;
 	}
 	if (le32(p + 4) < 1 || le32(p + 4) > VERSION) {
-		r_error = "is version " + itos(le32(p + 4)) + ", this addon reads versions 1 to 4";
+		r_error = "is version " + itos(le32(p + 4)) + ", this addon reads versions 1 to 5";
 		return ERR_FILE_UNRECOGNIZED;
 	}
 	const uint32_t count = le32(p + 8);
@@ -941,6 +946,10 @@ Error MapCraftPack::parse(const PackedByteArray &p_data, String &r_error) {
 		}
 		if (le32(p + 4) < 4 && raw.name == LIGHTING_ENTRY) {
 			r_error = "versions 1 to 3 cannot contain baked lighting";
+			return ERR_FILE_CORRUPT;
+		}
+		if (le32(p + 4) < 5 && raw.name == SKY_ENTRY) {
+			r_error = "versions 1 to 4 cannot contain a sky";
 			return ERR_FILE_CORRUPT;
 		}
 		raw.offset = le64(p + at + len);
@@ -997,9 +1006,18 @@ bool MapCraftPack::lighting(PackedByteArray &r_bytes) const {
 	return true;
 }
 
+bool MapCraftPack::sky(PackedByteArray &r_bytes) const {
+	const Entry *entry = entries.getptr("sky");
+	if (entry == nullptr || entry->name != SKY_ENTRY) {
+		return false;
+	}
+	r_bytes = data.slice(entry->offset, entry->offset + entry->length);
+	return true;
+}
+
 bool MapCraftPack::find(const String &p_stem, PackedByteArray &r_bytes, String &r_error) {
 	const Entry *entry = entries.getptr(p_stem.to_lower());
-	if (entry == nullptr || entry->name == MAP_ENTRY || entry->name == LIGHTING_ENTRY) {
+	if (entry == nullptr || entry->name == MAP_ENTRY || entry->name == LIGHTING_ENTRY || entry->name == SKY_ENTRY) {
 		return false;
 	}
 	r_bytes = data.slice(entry->offset, entry->offset + entry->length);

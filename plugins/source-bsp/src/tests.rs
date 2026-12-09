@@ -291,12 +291,15 @@ fn a_port_keeps_its_credits_sky_and_source() {
         ("author", "Arblarg"),
         ("skyname", "sky_day01"),
         ("ported_from", "surf_utopia.v3"),
+        ("game_mode", "surf"),
         ("collision", "convex"),
         ("lightmap_mode", "unshaded"),
         ("lightmap_gain", "2"),
         ("texture_blend", "linear"),
     ];
     assert_eq!(e.properties, keys.map(|(k, v)| (k.to_string(), v.to_string())).to_vec());
+    let modes = ["BHOP_Nature", "summit_bhop", "kz_cellblock", "climb_tower", "jump_beef", "de_dust2"].map(crate::import::game_mode);
+    assert_eq!(modes, [Some("bhop"), Some("bhop"), Some("climb"), Some("climb"), Some("jump"), None], "a name with no mode leaves the key off");
 }
 
 #[test]
@@ -451,4 +454,41 @@ fn only_solid_static_props_collide() {
     let props = crate::model::static_props(&Bsp::open(&file).unwrap(), false, &|_| None).unwrap().0;
     let keys: Vec<_> = props.iter().map(|p| (key(&p.properties, "solid"), key(&p.properties, "collision"))).collect();
     assert_eq!(keys, [(Some("0"), Some("none")), (Some("6"), None)]);
+}
+
+/// The sky a blob ends with: its face count, vis width and rows, and node count.
+fn sky_of(lighting: &[u8]) -> Option<(usize, usize, usize, usize)> {
+    let at = lighting.windows(8).position(|w| w == b"MCSK\x01\0\0\0")?;
+    let sky = &lighting[at..];
+    let word = |at: usize| u32::from_le_bytes(sky[at..at + 4].try_into().unwrap()) as usize;
+    let faces = word(8);
+    let mut at = 12;
+    for _ in 0..faces {
+        at += 20 + 24 * word(at + 16);
+    }
+    let (width, rows) = (word(at), word(at + 4));
+    at += 8 + width * rows * 2;
+    let nodes = word(at + 4);
+    at += 8 + nodes * 24;
+    let leafs = word(at);
+    assert_eq!(at + 4 + leafs * 4, sky.len(), "the sky ends the blob");
+    Some((faces, width, rows, nodes))
+}
+
+#[test]
+fn a_port_brings_its_sky_faces_and_what_sees_past_them() {
+    let Some(file) = read(SQUIRRELS) else { return };
+    let map = import(&file, &NO_FILES).unwrap();
+    assert!(map.warnings.is_empty(), "{:?}", map.warnings);
+    let (faces, width, rows, nodes) = sky_of(&map.output.lighting).unwrap();
+    assert!(faces > 500 && width > 0 && rows > 0 && nodes > 0, "{faces} faces, vis {width}x{rows}, {nodes} nodes");
+}
+
+/// Writes the sky of the map `SKY_BSP` names to the file `SKY_OUT` names, to measure against SourceGD's.
+#[test]
+fn writes_a_maps_sky_when_asked() {
+    let (Ok(bsp), Ok(out)) = (std::env::var("SKY_BSP"), std::env::var("SKY_OUT")) else { return };
+    let lighting = import(&std::fs::read(bsp).unwrap(), &NO_FILES).unwrap().output.lighting;
+    let at = lighting.windows(8).position(|w| w == b"MCSK\x01\0\0\0").unwrap_or(lighting.len());
+    std::fs::write(out, &lighting[at..]).unwrap();
 }

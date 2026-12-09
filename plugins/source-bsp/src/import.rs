@@ -15,7 +15,8 @@ use crate::light;
 use crate::mapcraft::plugin::types::{Brush, Entity, Group, Output};
 use crate::material::materials;
 use crate::model::static_props;
-use crate::world::{Bounds, CONTENTS_LADDER, MASK_PLAYERSOLID, Map, owners, pass_through, skybox_bounds, unclip, within};
+use crate::sky;
+use crate::world::{Bounds, CONTENTS_LADDER, MASK_PLAYERSOLID, Map, owners, pass_through, skybox_bounds, skybox_leaves, unclip, within};
 
 /// Groups in SourceGD's order, and whether each starts hidden like its collision bodies.
 const GROUPS: [(&str, bool); 7] = [
@@ -64,6 +65,7 @@ pub(crate) fn world_entity(world: &[(String, String)], file: &str) -> Entity {
         .collect();
     let stem = file.rsplit_once('.').map_or(file, |s| s.0);
     properties.push(("ported_from".into(), stem.into()));
+    properties.extend(game_mode(stem).map(|mode| ("game_mode".into(), mode.into())));
     // Source traces players against whole brushes, so the port collides brush by brush too.
     properties.push(("collision".into(), "convex".into()));
     // SourceGD draws lightmapped faces unlit, at twice their baked light.
@@ -71,6 +73,21 @@ pub(crate) fn world_entity(world: &[(String, String)], file: &str) -> Entity {
     properties.push(("lightmap_gain".into(), "2".into()));
     properties.push(("texture_blend".into(), "linear".into()));
     Entity { classname: "worldspawn".into(), properties, connections: Vec::new(), brushes: Vec::new() }
+}
+
+/// The game mode a movement map's name says it is for, the way SurfsUp reads a name.
+pub(crate) fn game_mode(stem: &str) -> Option<&'static str> {
+    let name = stem.to_ascii_lowercase();
+    let starts = |prefixes: &[&str]| prefixes.iter().any(|p| name.starts_with(p));
+    if starts(&["bhop_"]) || name.ends_with("_bhop") {
+        Some("bhop")
+    } else if starts(&["kz_", "climb_"]) {
+        Some("climb")
+    } else if starts(&["jump_"]) {
+        Some("jump")
+    } else {
+        starts(&["surf_"]).then_some("surf")
+    }
 }
 
 fn is_tool(brush: &Brush) -> bool {
@@ -103,7 +120,8 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
     let text = bsp.lump(ENTITIES)?;
     let parsed = parse_entities(&c_str(&text));
     let camera = parsed.iter().find(|k| key(k, "classname").is_some_and(|c| c.eq_ignore_ascii_case("sky_camera"))).map(|k| vector(key(k, "origin")));
-    let skybox = camera.and_then(|c| skybox_bounds(&bsp, &tree, &map.planes, c));
+    let sky_leaves = camera.map(|c| skybox_leaves(&bsp, &tree, &map.planes, c)).unwrap_or_default();
+    let skybox = skybox_bounds(&tree, &sky_leaves);
     let in_skybox = |b: Bounds| skybox.is_some_and(|s| within(s, b));
 
     let mut dropped = 0;
@@ -179,13 +197,19 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
     let library = Library::new(&pak, files);
     // Vertex light rides in the lighting blob, so a map without one keeps none.
     let lit = !lighting.faces.is_empty();
-    let (props, vertex_light) = static_props(&bsp, lighting.hdr, &|file| library.read(file).filter(|_| lit)).unwrap_or_else(|e| {
+    let (props, vertex_light, places) = static_props(&bsp, lighting.hdr, &|file| library.read(file).filter(|_| lit)).unwrap_or_else(|e| {
         warnings.push(e);
         Default::default()
     });
-    if !vertex_light.is_empty() {
+    let sky = sky::sky(&bsp, &tree, &map, &sky_leaves, &places).unwrap_or_else(|e| {
+        warnings.push(format!("sky: {e}"));
+        None
+    });
+    // The sky comes after the vertex light, so a blob with a sky always has both.
+    if !vertex_light.is_empty() || sky.is_some() {
         light::add_vertex_light(&mut lighting.faces, &vertex_light);
     }
+    lighting.faces.extend(sky.into_iter().flatten());
     let static_props = props.len();
     entities.extend(props.into_iter().map(|p| {
         let at = vector(key(&p.properties, "origin"));

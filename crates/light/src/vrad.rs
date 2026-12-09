@@ -7,6 +7,7 @@
 //! over its four-point outline, across from the first point to the last and down from the first to the second.
 //! A blob may go on with light baked per model vertex: a u32 count, then per entry a u32 vertex count
 //! and that many ColorRGBExp32 colors. An entity's `vertex_light` key names its entry.
+//! After that it may end with the compiled map's sky, which starts with `MCSK` (`docs/mcsky-format.md`).
 
 use std::collections::HashMap;
 
@@ -94,6 +95,36 @@ impl Vrad {
     pub(crate) fn light(&self, faces: &[usize], p: DVec3, reach: f64, displaced: bool) -> Option<DVec3> {
         let near = faces.iter().filter_map(|&i| self.faces.get(i)).map(|f| (f.displaced() != displaced, outside(f, p), f)).filter(|(_, d, _)| *d <= reach);
         near.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|(_, _, f)| sample(f, p))
+    }
+}
+
+/// A blob's light and the sky it ends with; either is empty when the blob has none.
+pub fn split_sky(bytes: &[u8]) -> (&[u8], &[u8]) {
+    let light_end = || {
+        let mut r = Reader { bytes, at: 0 };
+        if r.take(4)? != b"MCVR" || r.u32()? != 1 {
+            return None;
+        }
+        let faces = r.u32()?;
+        for _ in 0..faces {
+            r.take(48)?;
+            let (w, h, n) = (r.u32()? as usize, r.u32()? as usize, r.u32()? as usize);
+            r.take(n.checked_mul(12)?)?;
+            r.take(w.checked_mul(h)?.checked_mul(4)?)?;
+        }
+        let entries = r.u32()?;
+        for _ in 0..entries {
+            let n = r.u32()? as usize;
+            r.take(n.checked_mul(4)?)?;
+        }
+        Some((r.at, faces == 0 && entries == 0))
+    };
+    match light_end() {
+        Some((at, bare)) if bytes.get(at..).is_some_and(|sky| sky.starts_with(b"MCSK")) => {
+            let (light, sky) = bytes.split_at(at);
+            (if bare { &[] } else { light }, sky)
+        }
+        _ => (bytes, &[]),
     }
 }
 
@@ -237,6 +268,21 @@ mod tests {
         blob.extend([255, 0, 0, 0, 0, 255, 0, 1]);
         assert_eq!(Vrad::read(&blob).unwrap().vertex_light, [vec![DVec3::X, DVec3::Y * 2.0]]);
         assert!(Vrad::read(&blob[..blob.len() - 1]).is_none(), "a cut entry is damage");
+    }
+
+    #[test]
+    fn a_blobs_sky_splits_off_its_end() {
+        let mut blob = square([[0, 0, 0, 0]; 4]);
+        assert!(split_sky(&blob).1.is_empty());
+        blob.extend(0u32.to_le_bytes());
+        let light = blob.len();
+        blob.extend(b"MCSK\x01\0\0\0");
+        let (kept, sky) = split_sky(&blob);
+        assert_eq!((kept.len(), sky), (light, &b"MCSK\x01\0\0\0"[..]));
+        assert!(Vrad::read(kept).is_some(), "the light reads without its sky");
+        assert!(split_sky(&blob[4..]).1.is_empty(), "only a light blob has a sky");
+        let unlit = split_sky(b"MCVR\x01\0\0\0\0\0\0\0\0\0\0\0MCSK");
+        assert_eq!(unlit, (&[][..], &b"MCSK"[..]), "a sky alone leaves no light");
     }
 
     #[test]

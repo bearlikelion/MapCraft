@@ -11,6 +11,7 @@ mod key_values;
 mod light;
 mod material;
 mod model;
+mod sky;
 #[cfg(test)]
 mod tests;
 mod world;

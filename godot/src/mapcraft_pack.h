@@ -28,6 +28,8 @@ public:
 	bool map(PackedByteArray &r_bytes) const;
 	// The map's baked lighting (docs/mclight-format.md), unchecked: the builder parses it.
 	bool lighting(PackedByteArray &r_bytes) const;
+	// A ported map's sky (docs/mcsky-format.md), unchecked: the builder parses it.
+	bool sky(PackedByteArray &r_bytes) const;
 };
 
 } // namespace godot

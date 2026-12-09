@@ -212,16 +212,21 @@ pub(crate) fn owners(tree: &Tree, brushes: usize) -> Vec<Option<usize>> {
     owner
 }
 
-/// Bounds of the leaves the 3D skybox camera at `camera` sees, as SourceGD's `set_sky_camera` picks them: its PVS, or its area on a map without vis.
-pub(crate) fn skybox_bounds(bsp: &Bsp, tree: &Tree, planes: &[(DVec3, f64)], camera: DVec3) -> Option<Bounds> {
-    let leaf = tree.leafs.get(tree.point_leaf(planes, camera)?)?;
+/// The leaves the 3D skybox camera at `camera` sees, as SourceGD's `set_sky_camera` picks them: its PVS, or its area on a map without vis.
+pub(crate) fn skybox_leaves(bsp: &Bsp, tree: &Tree, planes: &[(DVec3, f64)], camera: DVec3) -> Vec<bool> {
+    let Some(leaf) = tree.point_leaf(planes, camera).and_then(|l| tree.leafs.get(l)) else { return Vec::new() };
     let pvs = cluster_pvs(bsp, leaf.cluster);
     let seen = |l: &Leaf| match usize::try_from(l.cluster) {
         _ if pvs.is_empty() => leaf.area > 0 && l.area == leaf.area,
         Ok(c) => pvs.get(c / 8).is_some_and(|b| b & (1 << (c % 8)) != 0),
         Err(_) => false,
     };
-    tree.leafs.iter().filter(|l| seen(l)).map(|l| (l.mins, l.maxs)).reduce(|(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
+    tree.leafs.iter().map(seen).collect()
+}
+
+/// Bounds of the 3D skybox's leaves.
+pub(crate) fn skybox_bounds(tree: &Tree, skybox: &[bool]) -> Option<Bounds> {
+    tree.leafs.iter().zip(skybox).filter(|(_, s)| **s).map(|(l, _)| (l.mins, l.maxs)).reduce(|(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
 }
 
 /// Whether `inner` lies within `outer`, allowing for the walls that seal it.

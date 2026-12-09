@@ -50,6 +50,9 @@ pub(crate) fn exp32(linear: DVec3) -> [u8; 4] {
 
 /// Ends the blob with light baked per model vertex: each entry a prop's ColorRGBExp32 colors.
 pub(crate) fn add_vertex_light(blob: &mut Vec<u8>, entries: &[Vec<u8>]) {
+    if blob.is_empty() {
+        blob.extend_from_slice(b"MCVR\x01\0\0\0\0\0\0\0");
+    }
     blob.extend_from_slice(&(entries.len() as u32).to_le_bytes());
     for entry in entries {
         blob.extend_from_slice(&((entry.len() / 4) as u32).to_le_bytes());

@@ -19,6 +19,7 @@ pub(crate) const LEAFS: usize = 10;
 pub(crate) const EDGES: usize = 12;
 pub(crate) const SURFEDGES: usize = 13;
 pub(crate) const MODELS: usize = 14;
+pub(crate) const LEAFFACES: usize = 16;
 pub(crate) const LEAFBRUSHES: usize = 17;
 pub(crate) const BRUSHES: usize = 18;
 pub(crate) const BRUSHSIDES: usize = 19;
@@ -136,12 +137,14 @@ pub(crate) fn texinfos(bsp: &Bsp) -> Result<(Vec<Texinfo>, Vec<Texdata>), String
     Ok((infos, texdata))
 }
 
-/// One leaf of the node tree: its vis cluster (negative when solid), area, bounds and brush list.
+/// One leaf of the node tree: its contents, vis cluster (negative when solid), area, bounds, face list and brush list.
 pub(crate) struct Leaf {
+    pub(crate) contents: i32,
     pub(crate) cluster: i16,
     pub(crate) area: u16,
     pub(crate) mins: DVec3,
     pub(crate) maxs: DVec3,
+    pub(crate) faces: (usize, usize),
     pub(crate) brushes: (usize, usize),
 }
 
@@ -162,10 +165,12 @@ impl Tree {
             .lump(LEAFS)?
             .chunks_exact(stride)
             .map(|r| Leaf {
+                contents: i32_at(r, 0),
                 cluster: i16_at(r, 4),
                 area: u16_at(r, 6) & 0x1ff,
                 mins: corner(r, 8),
                 maxs: corner(r, 14),
+                faces: (usize::from(u16_at(r, 20)), usize::from(u16_at(r, 22))),
                 brushes: (usize::from(u16_at(r, 24)), usize::from(u16_at(r, 26))),
             })
             .collect();
@@ -189,10 +194,19 @@ impl Tree {
     }
 }
 
+/// How many vis clusters the map has; 0 without vis.
+pub(crate) fn cluster_count(vis: &[u8]) -> usize {
+    usize::try_from(i32_at(vis, 0)).ok().filter(|&c| vis.len() >= 4 && c.saturating_mul(8).saturating_add(4) <= vis.len()).unwrap_or(0)
+}
+
 /// The clusters `cluster` can see, one bit each; empty when the map has no vis.
 pub(crate) fn cluster_pvs(bsp: &Bsp, cluster: i16) -> Vec<u8> {
-    let Ok(vis) = bsp.lump(VISIBILITY) else { return Vec::new() };
-    let clusters = index(i32_at(&vis, 0));
+    bsp.lump(VISIBILITY).map(|vis| pvs(&vis, i32::from(cluster))).unwrap_or_default()
+}
+
+/// One cluster's row of the visibility lump `vis`, run-length decoded.
+pub(crate) fn pvs(vis: &[u8], cluster: i32) -> Vec<u8> {
+    let clusters = index(i32_at(vis, 0));
     let Some(start) = usize::try_from(cluster).ok().filter(|&c| c < clusters).and_then(|c| vis.get(4 + c * 8..)).map(|r| index(i32_at(r, 0))) else {
         return Vec::new();
     };

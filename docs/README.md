@@ -20,5 +20,6 @@ If you only want to make maps, start with the [user guide](guide/README.md).
 
 - [The .mcmap format](mcmap-format.md): the map file, for anyone writing an importer or a game tool.
 - [The .mcpck format](mcpck-format.md): the pictures and models a map ships beside itself, with its limits and threat model.
+- [The .mcsky format](mcsky-format.md): what the sky faces of a ported Source map hide.
 - [Godot addon](../godot/README.md): the GDExtension's import plugin, runtime loader and entity maps.
 - [Architecture](architecture.md): how the code fits together, from crate layers and brushes to the document model, undo and coordinates.

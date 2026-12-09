@@ -48,6 +48,7 @@ Choose **File > Import > Source BSP** and pick a `.bsp` file.
 - **Materials:** faces keep their Source material names (lower case, without `materials/`), and patched cubemap copies go back to their base material.
   A texture's alpha shows through only when its material sets `$translucent`, `$alphatest` or an `$alpha` below 1; otherwise Source uses it as a shine mask, so it comes in opaque.
 - **Sky:** worldspawn's `skyname` is kept, and its six `skybox/<name>` faces come in as materials.
+- **Game mode:** a map named `surf_`, `bhop_`, `kz_`, `climb_` or `jump_` gets the world's `game_mode` set to match, unless the open map's world already has one.
 
 Pictures come from the map's own packed files first, then from the game's packages, shrunk to fit in memory.
 They are saved as PNG files in the `materials` folder of MapCraft's data folder (`~/.local/share/mapcraft/materials` on Linux), so they show in the Materials tab in later sessions too.
@@ -60,6 +61,7 @@ When the import converts the map to another SDK, such as a CS:S map imported int
 - Every texture the map uses, from its packed files or the game's packages, is saved there at full size as `<material>.png`.
 - Every prop model is saved there as `models/<path>.glb` with its textures inside, and the props point at it.
 - The world gets a sky shader that draws the six `skybox/<name>` faces as Source does.
+- What the map's sky brushes hide is saved there as `sky.mcsky` (see [Sky](#sky)).
 - Saving and playing the map packs all of it into the map's `.mcpck`.
 
 ### How the layer is sorted
@@ -139,3 +141,18 @@ What is left is done by hand:
 > [!NOTE]
 > SurfsUp maps collide as one triangle mesh in Godot, so seams between ramp brushes cannot catch players; see [Play it in Godot](godot.md#import-options).
 > [Entities and zones](entities.md) covers the inspector and Zone from Selection in more detail.
+
+### Sky
+
+Source never draws a sky brush.
+It shows the sky in its place, and leaves out the rooms its visibility data says cannot be seen from where the player stands.
+A game that draws the whole map shows other stages through the sky instead, so a port brings what the game needs to hide them, the way SurfsUp's SourceGD importer does:
+
+- Every sky face of the compiled map comes along with how far behind it its sky brush ends, and with which parts of the map see past it.
+  They are kept in the port's asset folder as `sky.mcsky` ([the format](../mcsky-format.md)) and packed with the map.
+- In the game those faces draw the sky and hide whatever lies behind their brush, except from the places Source would have shown it from.
+- The group holding the `sky_camera`, Skybox3D, is the map's 3D skybox: the game draws it behind the map at the camera's `scale`, around the camera, with the camera's fog.
+- A `tools/toolsskybox2d` face shows only the six sky pictures, never the 3D skybox.
+
+The sky faces are read from the compiled map, not from the brushes, so they stay where they were when a sky brush is moved or deleted; import the `.bsp` again after changing the map's sky.
+MapCraft's own views draw the sky brushes as they are, and the 3D skybox at its own small size.

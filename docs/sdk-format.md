@@ -95,7 +95,7 @@ steps = [
 | `paths.<name>.steam` | Finds the path in a Steam app's install folder when the user set nothing, such as `{ app = 240, find = ["cstrike"] }`; the first `find` entry that exists wins, and without `find` it is the install folder itself. Only builds shipped on Steam can ask Steam, so others leave it to the user or `default` |
 | `compile` | Compile profiles shown in the Run menu |
 | `workshop.app` | The game's Steam app id; builds shipped on Steam then offer File > Publish to Steam Workshop, which uploads the map as `<map name>.mcmap` with prefabs baked in, beside a `<map name>.mcpck` (see [`mcpck-format.md`](mcpck-format.md)) holding the PNG and JPEG pictures and `.glb` models it takes from the user's own texture folders |
-| `workshop.tags` | Tags the Publish window offers |
+| `workshop.tags` | Tags the Publish window offers; a tag spelled like a value of one of the world's dropdown keys, ignoring case, is set from that key instead of by hand, so SurfsUp's `Surf`, `Bhop`, `Jump` and `Climb` follow the world's **Game mode** |
 
 Relative paths are relative to the SDK folder.
 Unknown keys are an error, so typos are caught when the SDK loads.

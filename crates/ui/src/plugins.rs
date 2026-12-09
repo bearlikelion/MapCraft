@@ -323,10 +323,14 @@ impl MapCraftApp {
         if port {
             let (pictures, models) = self.save_port_assets(plugin, &assets, &mut imported);
             self.output.push(format!("Kept {pictures} pictures and {models} models from {name} in {}", assets.display()));
-            if !imported.lighting.is_empty() {
-                let file = assets.join(crate::bake::VRAD_FILE);
-                if let Err(e) = std::fs::create_dir_all(&assets).and_then(|()| std::fs::write(&file, &imported.lighting)) {
-                    self.output.push(format!("Cannot keep {name}'s lightmaps in {}: {e}", file.display()));
+            let (light, sky) = mapcraft_light::vrad::split_sky(&imported.lighting);
+            for (file, bytes, what) in [(crate::bake::VRAD_FILE, light, "lightmaps"), (mapcraft_format::pack::SKY_ENTRY, sky, "sky")] {
+                let file = assets.join(file);
+                if bytes.is_empty() {
+                    continue;
+                }
+                if let Err(e) = std::fs::create_dir_all(&assets).and_then(|()| std::fs::write(&file, bytes)) {
+                    self.output.push(format!("Cannot keep {name}'s {what} in {}: {e}", file.display()));
                 }
             }
         } else if let Some(dir) = self.material_cache() {

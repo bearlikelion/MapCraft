@@ -104,7 +104,20 @@ impl MapCraftApp {
         self.workshop.dialog = Some(Dialog { app: w.app, name, upload, tags, capture, job: None, staging: None, result: None, progress: None });
     }
 
+    /// For each tag, whether the world has it now and the key that says so, when the tag is spelled like a value of one of the world's dropdown keys.
+    fn world_tags(&self, tags: &[(String, bool)]) -> Vec<Option<(bool, String)>> {
+        let world = self.session.map.world();
+        let class = self.project.game.class(&world.classname);
+        let now = |key: &str| world.properties.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.as_str());
+        let follow = |tag: &str| {
+            let (key, on) = class.as_ref()?.choice(tag, now)?;
+            Some((on, if key.display.is_empty() { key.name.clone() } else { key.display.clone() }))
+        };
+        tags.iter().map(|(tag, _)| follow(tag)).collect()
+    }
+
     pub(crate) fn workshop_window(&mut self, ctx: &egui::Context) {
+        let world_tags = self.workshop.dialog.as_ref().map(|d| self.world_tags(&d.tags)).unwrap_or_default();
         let Ok(steam) = &self.workshop.steam else { return };
         steam.pump();
         let Some(d) = &mut self.workshop.dialog else { return };
@@ -201,8 +214,13 @@ impl MapCraftApp {
                     if !d.tags.is_empty() {
                         ui.label("Tags");
                         ui.horizontal_wrapped(|ui| {
-                            for (tag, on) in &mut d.tags {
-                                ui.checkbox(on, tag.as_str());
+                            for ((tag, on), world) in d.tags.iter_mut().zip(&world_tags) {
+                                let Some((now, key)) = world else {
+                                    ui.checkbox(on, tag.as_str());
+                                    continue;
+                                };
+                                *on = *now;
+                                ui.add_enabled(false, egui::Checkbox::new(on, tag.as_str())).on_disabled_hover_text(format!("Set by the world's {key}"));
                             }
                         });
                         ui.end_row();

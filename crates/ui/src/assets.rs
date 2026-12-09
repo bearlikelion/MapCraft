@@ -227,6 +227,10 @@ impl MapCraftApp {
                 .map_err(|e| format!("{model}: {e}"))?;
             entries.push((entry, pack::without_morphs(glb)));
         }
+        // A port's sky file holds what its compiled map hid behind sky faces.
+        if let Some(sky) = folders(&self.session.view).into_iter().map(|f| f.join(pack::SKY_ENTRY)).find(|f| f.is_file()) {
+            entries.push((pack::SKY_ENTRY.into(), read(&sky, &mut remaining)?));
+        }
         Ok(entries)
     }
 

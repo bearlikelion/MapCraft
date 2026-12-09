@@ -8,6 +8,7 @@
 #include "mapcraft_import_plugin.h"
 #include "mapcraft_loader.h"
 #include "mapcraft_map.h"
+#include "mapcraft_sky_view.h"
 
 using namespace godot;
 
@@ -18,6 +19,7 @@ static void initialize_mapcraft(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(MapCraftEntityMap);
 		GDREGISTER_CLASS(MapCraftMap);
 		GDREGISTER_CLASS(MapCraftLoader);
+		GDREGISTER_CLASS(MapCraftSkyView);
 		loader.instantiate();
 		ResourceLoader::get_singleton()->add_resource_format_loader(loader);
 	} else if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {

@@ -33,8 +33,14 @@ fn vertex_light(vhv: &[u8]) -> Option<Vec<u8>> {
     (!out.is_empty()).then_some(out)
 }
 
-/// `prop_static` entities from the `sprp` game lump, and the vertex light their `vertex_light` keys count into; every version keeps the fields read here at the same offsets. `read` finds a file the map embeds.
-pub(crate) fn static_props(bsp: &Bsp, hdr: bool, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<(Vec<Entity>, Vec<Vec<u8>>), String> {
+/// Where a static prop stands and the leaves it touches.
+pub(crate) type Place = (DVec3, Vec<usize>);
+
+/// `prop_static` entities, the vertex light their `vertex_light` keys count into, and each prop's place.
+pub(crate) type Props = (Vec<Entity>, Vec<Vec<u8>>, Vec<Place>);
+
+/// The props of the `sprp` game lump; every version keeps the fields read here at the same offsets. `read` finds a file the map embeds.
+pub(crate) fn static_props(bsp: &Bsp, hdr: bool, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Props, String> {
     let dir = bsp.lump(GAME_LUMP)?;
     let count = index(i32_at(&dir, 0));
     let Some(entry) = dir.get(4..).unwrap_or_default().as_chunks::<16>().0.iter().take(count).find(|e| u32_at(*e, 0) == STATIC_PROPS) else {
@@ -51,6 +57,8 @@ pub(crate) fn static_props(bsp: &Bsp, hdr: bool, read: &dyn Fn(&str) -> Option<V
     let dict: Vec<String> =
         body.get(4..).unwrap_or_default().as_chunks::<128>().0.iter().take(names).map(|n| c_str(n).to_ascii_lowercase().replace('\\', "/")).collect();
     let mut at = 4 + dict.len() * 128;
+    let leaves = body.get(at.saturating_add(4)..).unwrap_or_default().as_chunks::<2>().0;
+    let leaves = leaves.get(..index(i32_at(&body, at)).min(leaves.len())).unwrap_or_default();
     at = at.saturating_add(4).saturating_add(index(i32_at(&body, at)).saturating_mul(2));
     let props = index(i32_at(&body, at));
     if props == 0 {
@@ -63,6 +71,14 @@ pub(crate) fn static_props(bsp: &Bsp, hdr: bool, read: &dyn Fn(&str) -> Option<V
     }
     let format = |v: DVec3| format!("{} {} {}", number(v.x), number(v.y), number(v.z));
     let mut lights = Vec::new();
+    let places = rest
+        .chunks_exact(stride)
+        .take(props)
+        .map(|r| {
+            let (first, count) = (usize::from(u16_at(r, 26)), usize::from(u16_at(r, 28)));
+            (vec_at(r, 0), leaves.iter().skip(first).take(count).map(|l| usize::from(u16::from_le_bytes(*l))).collect())
+        })
+        .collect();
     let entities = rest
         .chunks_exact(stride)
         .take(props)
@@ -94,7 +110,7 @@ pub(crate) fn static_props(bsp: &Bsp, hdr: bool, read: &dyn Fn(&str) -> Option<V
             Entity { classname: "prop_static".into(), properties, connections: Vec::new(), brushes: Vec::new() }
         })
         .collect();
-    Ok((entities, lights))
+    Ok((entities, lights, places))
 }
 
 #[cfg(test)]

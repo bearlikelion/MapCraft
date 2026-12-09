@@ -12,7 +12,7 @@ Every integer is little-endian.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic, the bytes `MCPK` |
-| 4 | 4 | Version, `1` to `4` |
+| 4 | 4 | Version, `1` to `5` |
 | 8 | 4 | Entry count |
 | 12 | | Table of contents, one record per entry |
 
@@ -49,6 +49,7 @@ Readers refuse versions other than the ones they know.
 - Version 2 additionally supports `materials/<material>.json` PBR descriptors and `textures/<path>.png` or `.jpg` dependencies.
 - Version 3 additionally supports `map.mcmap`, the exact bytes of a `.mcmap`, at the top level and at most once.
 - Version 4 additionally supports `lighting.mclight`, the map's baked lighting in the [`.mclight` format](mclight-format.md), at the top level and at most once; it must start with `MCLM`.
+- Version 5 additionally supports `sky.mcsky`, a ported map's sky in the [`.mcsky` format](mcsky-format.md), at the top level and at most once; it must start with `MCSK`.
 - Nothing else may be in a pack: no Godot resources (`.tres`, `.res`, `.scn`, `.tscn`, `.pck`), scripts, shaders, SVG, WebP, glTF text files or native libraries.
 
 ## Baked lighting (version 4)
@@ -58,6 +59,13 @@ The editor adds it only when the `.mclight` beside the map was baked from the ma
 The Godot addon gives the map's lightmapped meshes UV2 from the file's face table, splits them into one mesh per atlas slice, adds a `LightmapGI` named `BakedLighting` with the atlas, and sets the `light_environment` sun to static bake mode so it lights only what moves.
 When the world's `lightmap_mode` key is `unshaded`, it adds no `LightmapGI` and draws each lightmapped face unlit, as its texture times its lightmap.
 A damaged entry is reported and the map falls back to realtime lighting.
+
+## Sky (version 5)
+
+The writer selects version 5 only when `sky.mcsky` is present, so packs without one stay readable by older addons, and versions 1 to 4 refuse that entry.
+The editor adds the `sky.mcsky` it finds in one of the map's asset folders, where importing a Source BSP into another SDK leaves it.
+The Godot addon adds a `MapCraftSkyView` named `SkyView` holding the map's sky faces, which hide what Source would not have drawn behind them, and draws the group holding the map's `sky_camera` as its 3D skybox (see the [addon's page](../godot/README.md#a-ported-maps-sky)).
+A damaged entry is reported and left out: the map still builds, without its sky faces.
 
 ## Self-contained maps (version 3)
 
@@ -70,7 +78,7 @@ A pack without a map, opened this way, builds nothing and logs that it holds no 
 ## PBR descriptors (version 2)
 
 The writer selects version 2 when a material descriptor or `textures/` entry is present; image/model-only exports remain version 1.
-Both readers accept versions 1 to 4; version 1 refuses version 2 entry kinds.
+Both readers accept versions 1 to 5; version 1 refuses version 2 entry kinds.
 A descriptor replaces the legacy picture for its material name, so those two entries cannot coexist.
 A descriptor is UTF-8 JSON, at most 16 KiB.
 Descriptor version 1 has these required fields and no others:

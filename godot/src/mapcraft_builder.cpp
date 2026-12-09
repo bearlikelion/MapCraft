@@ -49,6 +49,7 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include "mapcraft_pack.h"
+#include "mapcraft_sky_view.h"
 
 namespace godot {
 
@@ -70,6 +71,10 @@ const double VERTEX_LIGHT_PEAK = 8.0;
 // The editor's MACRO_AMOUNT in mapcraft_geom::noise.
 const double MACRO_AMOUNT = 0.15;
 const char *SHADER_DIR = "res://addons/mapcraft/shaders/";
+const char *SKY_FACES[6] = { "rt", "bk", "lf", "ft", "up", "dn" };
+const int64_t MAX_SKY_CORNERS = 32767;
+// Godot's largest texture side.
+const int64_t MAX_SKY_VIS_SIDE = 16384;
 
 // Column form of (x, y, z) -> (x, z, -y), a rotation, so windings keep their sense.
 const Basis TO_GODOT(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0));
@@ -894,6 +899,124 @@ struct Lighting {
 	}
 };
 
+// A ported map's sky (docs/mcsky-format.md), in map space.
+struct SkyData {
+	struct Face {
+		bool flat_sky = false;
+		float depth = -1.0f;
+		float reach = 0.0f;
+		int row = -1;
+		PackedVector3Array points;
+		PackedVector3Array normals;
+	};
+	Vector<Face> faces;
+	int vis_width = 0;
+	int vis_rows = 0;
+	PackedByteArray vis;
+	int headnode = -1;
+	PackedFloat32Array planes;
+	PackedInt32Array children;
+	PackedInt32Array clusters;
+
+	Error parse(const PackedByteArray &p_bytes, String &r_error) {
+		const int64_t total = p_bytes.size();
+		if (total < 12 || p_bytes[0] != 'M' || p_bytes[1] != 'C' || p_bytes[2] != 'S' || p_bytes[3] != 'K') {
+			r_error = "is not a MapCraft sky";
+			return ERR_FILE_UNRECOGNIZED;
+		}
+		if (p_bytes.decode_u32(4) != 1) {
+			r_error = "is a sky version this addon does not read";
+			return ERR_FILE_UNRECOGNIZED;
+		}
+		r_error = "is cut short or damaged";
+		int64_t at = 12;
+		for (int64_t left = p_bytes.decode_u32(8); left > 0; left--) {
+			if (total - at < 20) {
+				return ERR_FILE_CORRUPT;
+			}
+			Face face;
+			face.flat_sky = p_bytes.decode_u32(at) == 2;
+			face.depth = float(p_bytes.decode_float(at + 4));
+			face.reach = float(p_bytes.decode_float(at + 8));
+			face.row = int(p_bytes.decode_s32(at + 12));
+			const int64_t corners = p_bytes.decode_u32(at + 16);
+			at += 20;
+			if (corners < 3 || corners > MAX_SKY_CORNERS || corners * 24 > total - at || !Math::is_finite(face.depth) || !Math::is_finite(face.reach)) {
+				return ERR_FILE_CORRUPT;
+			}
+			for (int64_t k = 0; k < corners * 2; k++, at += 12) {
+				const Vector3 v(p_bytes.decode_float(at), p_bytes.decode_float(at + 4), p_bytes.decode_float(at + 8));
+				if (!v.is_finite()) {
+					return ERR_FILE_CORRUPT;
+				}
+				(k % 2 == 0 ? face.points : face.normals).push_back(v);
+			}
+			faces.push_back(face);
+		}
+		if (total - at < 8) {
+			return ERR_FILE_CORRUPT;
+		}
+		const int64_t width = p_bytes.decode_u32(at);
+		const int64_t rows = p_bytes.decode_u32(at + 4);
+		at += 8;
+		if (width > MAX_SKY_VIS_SIDE || rows > MAX_SKY_VIS_SIDE || width * rows * 2 > total - at) {
+			return ERR_FILE_CORRUPT;
+		}
+		vis_width = int(width);
+		vis_rows = int(rows);
+		vis = p_bytes.slice(at, at + width * rows * 2);
+		at += width * rows * 2;
+		for (const Face &face : faces) {
+			if (face.row < -1 || face.row >= rows) {
+				return ERR_FILE_CORRUPT;
+			}
+		}
+		if (total - at < 8) {
+			return ERR_FILE_CORRUPT;
+		}
+		headnode = int(p_bytes.decode_s32(at));
+		const int64_t nodes = p_bytes.decode_u32(at + 4);
+		at += 8;
+		if (nodes * 24 > total - at) {
+			return ERR_FILE_CORRUPT;
+		}
+		for (int64_t i = 0; i < nodes; i++, at += 24) {
+			for (int k = 0; k < 4; k++) {
+				planes.push_back(float(p_bytes.decode_float(at + k * 4)));
+			}
+			children.push_back(int32_t(p_bytes.decode_s32(at + 16)));
+			children.push_back(int32_t(p_bytes.decode_s32(at + 20)));
+		}
+		const int64_t leaves = total - at >= 4 ? int64_t(p_bytes.decode_u32(at)) : -1;
+		at += 4;
+		if (leaves < 0 || leaves * 4 != total - at) {
+			return ERR_FILE_CORRUPT;
+		}
+		for (int64_t i = 0; i < leaves; i++, at += 4) {
+			clusters.push_back(int32_t(p_bytes.decode_s32(at)));
+		}
+		r_error = String();
+		return OK;
+	}
+};
+
+// At its scale a 3D skybox would swamp the shadow atlas and the GI, and nothing collides with it.
+void quiet_skybox(Node *p_node) {
+	if (GeometryInstance3D *drawn = Object::cast_to<GeometryInstance3D>(p_node)) {
+		drawn->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+		drawn->set_gi_mode(GeometryInstance3D::GI_MODE_DISABLED);
+	}
+	for (int i = p_node->get_child_count() - 1; i >= 0; i--) {
+		Node *child = p_node->get_child(i);
+		if (Object::cast_to<CollisionShape3D>(child) != nullptr) {
+			p_node->remove_child(child);
+			memdelete(child);
+		} else {
+			quiet_skybox(child);
+		}
+	}
+}
+
 // Normals by quantized map point, shared by faces that meet within the angle.
 struct Phong {
 	double cos = 1.0;
@@ -957,6 +1080,12 @@ class Builder {
 	// Mesh instances drawn with the baked lighting, and the atlas slice each samples.
 	Vector<std::pair<MeshInstance3D *, int>> lightmap_users;
 	Ref<ShaderMaterial> sky_shader;
+	Ref<Sky> world_sky;
+	SkyData sky;
+	// The group holding the sky_camera is the 3D skybox.
+	Node3D *group = nullptr;
+	Node3D *skybox = nullptr;
+	Dictionary sky_camera;
 	// Brush shaders by source, so brushes with the same code share a material and a surface.
 	HashMap<String, Ref<ShaderMaterial>> brush_shaders;
 	HashMap<String, Node3D *> models;
@@ -1008,6 +1137,8 @@ class Builder {
 	void add(Node *p_parent, Node *p_child, bool p_readable_name);
 	void load_lighting();
 	void add_lightmap();
+	void load_sky();
+	void add_sky();
 
 public:
 	Builder(Node3D *p_root, const MapCraftBuildOptions &p_options) :
@@ -1925,6 +2056,156 @@ void Builder::load_lighting() {
 	lit = true;
 }
 
+void Builder::load_sky() {
+	PackedByteArray bytes;
+	if (!pack.sky(bytes)) {
+		return;
+	}
+	String error;
+	if (sky.parse(bytes, error) != OK) {
+		UtilityFunctions::push_error("MapCraft: the sky in ", pack_path, " ", error, ", so the map's sky faces are not drawn");
+		sky = SkyData();
+	}
+}
+
+void Builder::add_sky() {
+	if (sky.faces.is_empty()) {
+		return;
+	}
+	const Ref<Shader> shader = ResourceLoader::get_singleton()->load(String(SHADER_DIR) + "mapcraft_sky_window.gdshader");
+	if (shader.is_null()) {
+		UtilityFunctions::push_warning("MapCraft: ", SHADER_DIR, " has no sky window shader, so the map's sky faces are not drawn");
+		return;
+	}
+	Ref<Texture2D> pictures[6];
+	bool has_pictures = sky_shader.is_valid();
+	for (int i = 0; i < 6 && has_pictures; i++) {
+		pictures[i] = sky_shader->get_shader_parameter(SKY_FACES[i]);
+		has_pictures = pictures[i].is_valid();
+	}
+	Ref<ImageTexture> vis;
+	if (sky.vis_width > 0 && sky.vis_rows > 0) {
+		vis = ImageTexture::create_from_image(Image::create_from_data(sky.vis_width, sky.vis_rows, false, Image::FORMAT_RG8, sky.vis));
+	}
+	const auto window_material = [&]() {
+		Ref<ShaderMaterial> material;
+		material.instantiate();
+		material->set_shader(shader);
+		// First among transparents, or it paints over glass in front of it.
+		material->set_render_priority(Material::RENDER_PRIORITY_MIN);
+		for (int i = 0; i < 6 && has_pictures; i++) {
+			material->set_shader_parameter(SKY_FACES[i], pictures[i]);
+		}
+		material->set_shader_parameter("has_sky_faces", has_pictures);
+		material->set_shader_parameter("sky_vis", vis);
+		material->set_shader_parameter("has_sky_vis", vis.is_valid());
+		return material;
+	};
+	MapCraftSkyView *view = memnew(MapCraftSkyView);
+	view->set_name("SkyView");
+	add(root, view, false);
+	view->set_units_per_meter(1.0 / scale);
+	view->set_sky_window_material(window_material());
+	// toolsskybox2d never shows the 3D skybox, so its faces get a material of their own.
+	for (const bool flat_sky : { false, true }) {
+		PackedVector3Array positions;
+		PackedVector3Array normals;
+		PackedVector2Array hidden;
+		PackedFloat32Array reaches;
+		PackedInt32Array indices;
+		for (const SkyData::Face &face : sky.faces) {
+			if (face.flat_sky != flat_sky) {
+				continue;
+			}
+			const int base = positions.size();
+			for (int k = 0; k < face.points.size(); k++) {
+				positions.push_back(to_godot(face.points[k]));
+				normals.push_back(TO_GODOT.xform(face.normals[k]).normalized());
+				hidden.push_back(Vector2(face.depth < 0.0f ? -1.0f : face.depth * scale, face.row));
+				reaches.push_back(face.reach * scale);
+			}
+			for (int k = 1; k + 1 < face.points.size(); k++) {
+				indices.push_back(base);
+				indices.push_back(base + k);
+				indices.push_back(base + k + 1);
+			}
+		}
+		if (indices.is_empty()) {
+			continue;
+		}
+		AABB bounds(positions[0], Vector3());
+		for (const Vector3 &p : positions) {
+			bounds.expand_to(p);
+		}
+		const Vector3 center = bounds.get_center();
+		for (Vector3 &p : positions) {
+			p -= center;
+		}
+		Array arrays;
+		arrays.resize(Mesh::ARRAY_MAX);
+		arrays[Mesh::ARRAY_VERTEX] = positions;
+		arrays[Mesh::ARRAY_NORMAL] = normals;
+		// The depth a face may hide and its vis row go in UV2, its displacement's reach in CUSTOM0.
+		arrays[Mesh::ARRAY_TEX_UV2] = hidden;
+		arrays[Mesh::ARRAY_CUSTOM0] = reaches;
+		arrays[Mesh::ARRAY_INDEX] = indices;
+		Ref<ArrayMesh> mesh;
+		mesh.instantiate();
+		mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, Array(), Dictionary(), BitField<Mesh::ArrayFormat>(uint64_t(Mesh::ARRAY_CUSTOM_R_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT));
+		if (flat_sky) {
+			view->set_sky_2d_material(window_material());
+		}
+		mesh->surface_set_material(0, flat_sky ? view->get_sky_2d_material() : view->get_sky_window_material());
+		MeshInstance3D *window = memnew(MeshInstance3D);
+		window->set_name(flat_sky ? "SkyWindow2D" : "SkyWindow");
+		window->set_mesh(mesh);
+		window->set_position(center);
+		// The sun has to shine through the sky ceiling.
+		window->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+		window->set_gi_mode(GeometryInstance3D::GI_MODE_DISABLED);
+		add(view, window, false);
+	}
+	if (vis.is_valid()) {
+		PackedFloat32Array planes = sky.planes;
+		for (int64_t i = 0; i + 3 < planes.size(); i += 4) {
+			const Vector3 normal = TO_GODOT.xform(Vector3(planes[i], planes[i + 1], planes[i + 2]));
+			planes[i] = normal.x;
+			planes[i + 1] = normal.y;
+			planes[i + 2] = normal.z;
+			planes[i + 3] = float(planes[i + 3] * scale);
+		}
+		view->set_vis_headnode(sky.headnode);
+		view->set_vis_planes(planes);
+		view->set_vis_children(sky.children);
+		view->set_vis_clusters(sky.clusters);
+	}
+	if (skybox == nullptr) {
+		return;
+	}
+	Vector3 origin;
+	parse_vec3(sky_camera.get("origin", ""), origin);
+	double size = String(sky_camera.get("scale", "16")).to_float();
+	if (!Math::is_finite(size) || size <= 0.0) {
+		size = 16.0;
+	}
+	// Source's skybox camera bakes out to (point - origin) * scale.
+	skybox->set_transform(Transform3D(Basis().scaled(Vector3(size, size, size)), -to_godot(origin) * size));
+	quiet_skybox(skybox);
+	view->set_skybox(view->get_path_to(skybox));
+	view->set_sky_fog(sky_camera);
+	const Ref<Shader> behind = ResourceLoader::get_singleton()->load(String(SHADER_DIR) + "mapcraft_sky_view.gdshader");
+	if (has_pictures && world_sky.is_valid() && behind.is_valid()) {
+		// Source draws the 3D skybox behind the whole view, so the world's sky samples the view's renders too.
+		Ref<ShaderMaterial> material;
+		material.instantiate();
+		material->set_shader(behind);
+		for (int i = 0; i < 6; i++) {
+			material->set_shader_parameter(SKY_FACES[i], pictures[i]);
+		}
+		world_sky->set_material(material);
+	}
+}
+
 void Builder::add_lightmap() {
 	LightmapGI *gi = memnew(LightmapGI);
 	gi->set_name("BakedLighting");
@@ -2103,20 +2384,26 @@ void Builder::add_container(const Dictionary &p_node, int p_depth) {
 	String name = String(p_node.get("name", "")).validate_node_name();
 	node->set_name(name.is_empty() ? String(p_node.get("type", "")).capitalize() : name);
 	Node3D *outer = parent;
+	Node3D *outer_group = group;
 	Surfaces surfaces = world_surfaces;
 	Vector<Shape> hulls = world_hulls;
 	world_surfaces.clear();
 	world_hulls.clear();
 	parent = node;
+	group = String(p_node.get("type", "")) == "group" ? node : nullptr;
 	Array children = p_node.get("children", Array());
 	for (int i = 0; i < children.size(); i++) {
 		walk(children[i], p_depth + 1);
 	}
 	finish_brushes(node, "Mesh", "Collision", false);
 	parent = outer;
+	group = outer_group;
 	world_surfaces = surfaces;
 	world_hulls = hulls;
 	if (node->get_child_count() == 0) {
+		if (skybox == node) {
+			skybox = nullptr;
+		}
 		memdelete(node);
 		return;
 	}
@@ -2168,6 +2455,10 @@ void Builder::add_entity(const Dictionary &p_entity) {
 	} restore{ phong, phong };
 	Phong own_phong;
 	phong = read_phong(p_entity, own_phong) ? &own_phong : nullptr;
+	if (classname == "sky_camera" && skybox == nullptr && group != nullptr && options.prefabs_above.is_empty()) {
+		skybox = group;
+		sky_camera = properties;
+	}
 	Dictionary config;
 	if (options.entity_map.is_valid()) {
 		config = options.entity_map->entity_config(classname, solid);
@@ -2432,6 +2723,7 @@ void Builder::add_environment(const Dictionary &p_properties) {
 	sky.instantiate();
 	if (sky_shader.is_valid()) {
 		sky->set_material(sky_shader);
+		world_sky = sky;
 	} else {
 		sky->set_material(sky_material);
 	}
@@ -2570,6 +2862,7 @@ Error Builder::build(const Dictionary &p_doc, String &r_error) {
 		}
 		if (options.prefabs_above.is_empty()) {
 			load_lighting();
+			load_sky();
 		}
 	}
 	Dictionary map = p_doc.get("map", Dictionary());
@@ -2616,13 +2909,12 @@ Error Builder::build(const Dictionary &p_doc, String &r_error) {
 		add_environment(Dictionary());
 	}
 	if (!has_environment && sky_shader.is_valid()) {
-		Ref<Sky> sky;
-		sky.instantiate();
-		sky->set_material(sky_shader);
+		world_sky.instantiate();
+		world_sky->set_material(sky_shader);
 		Ref<Environment> environment;
 		environment.instantiate();
 		environment->set_background(Environment::BG_SKY);
-		environment->set_sky(sky);
+		environment->set_sky(world_sky);
 		environment->set_ambient_source(Environment::AMBIENT_SOURCE_SKY);
 		environment->set_reflection_source(Environment::REFLECTION_SOURCE_SKY);
 		WorldEnvironment *world = memnew(WorldEnvironment);
@@ -2631,6 +2923,7 @@ Error Builder::build(const Dictionary &p_doc, String &r_error) {
 		add(root, world, false);
 		has_environment = true;
 	}
+	add_sky();
 
 	finish_brushes(root, "WorldMesh", "WorldCollision", true);
 	if (lit && !lightmap_users.is_empty()) {

@@ -9,11 +9,13 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map as Object, Value};
 
 pub const EXTENSION: &str = "mcpck";
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// The map a self-contained pack carries, which needs version 3.
 pub const MAP_ENTRY: &str = "map.mcmap";
 /// The map's baked lighting (`docs/mclight-format.md`), which needs version 4.
 pub const LIGHTING_ENTRY: &str = "lighting.mclight";
+/// A ported map's sky (`docs/mcsky-format.md`), which needs version 5.
+pub const SKY_ENTRY: &str = "sky.mcsky";
 const MAGIC: &[u8; 4] = b"MCPK";
 const HEADER_LEN: u64 = 12;
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
@@ -67,6 +69,7 @@ enum Kind {
     Material,
     Map,
     Lighting,
+    Sky,
 }
 
 /// The pack that goes beside a map: `<map>.mcpck`.
@@ -168,7 +171,9 @@ pub fn write(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, PackError> {
     let mut out = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
     out.extend_from_slice(MAGIC);
     // Each pack takes the oldest version that holds its entries, so older games still read it.
-    let version: u32 = if sorted.iter().any(|(name, _)| name == LIGHTING_ENTRY) {
+    let version: u32 = if sorted.iter().any(|(name, _)| name == SKY_ENTRY) {
+        5
+    } else if sorted.iter().any(|(name, _)| name == LIGHTING_ENTRY) {
         4
     } else if sorted.iter().any(|(name, _)| name == MAP_ENTRY) {
         3
@@ -281,6 +286,9 @@ fn entries(bytes: &[u8]) -> Result<Vec<(String, &[u8])>, PackError> {
         if version < 4 && name == LIGHTING_ENTRY {
             return Err(invalid("versions 1 to 3 cannot contain baked lighting"));
         }
+        if version < 5 && name == SKY_ENTRY {
+            return Err(invalid("versions 1 to 4 cannot contain a sky"));
+        }
         toc.push((name, u64::from_le_bytes(c.array()?), u64::from_le_bytes(c.array()?)));
     }
     let mut at = c.at as u64;
@@ -333,6 +341,9 @@ fn kind_of(name: &str) -> Result<Kind, String> {
     if name == LIGHTING_ENTRY {
         return Ok(Kind::Lighting);
     }
+    if name == SKY_ENTRY {
+        return Ok(Kind::Sky);
+    }
     let (stem, kind, folder) = if let Some(stem) = name.strip_suffix(".png") {
         (stem, Kind::Png, "materials/")
     } else if let Some(stem) = name.strip_suffix(".jpg") {
@@ -342,7 +353,7 @@ fn kind_of(name: &str) -> Result<Kind, String> {
     } else if let Some(stem) = name.strip_suffix(".json") {
         (stem, Kind::Material, "materials/")
     } else {
-        return Err(format!("only .png, .jpg, .glb, material .json, {MAP_ENTRY} and {LIGHTING_ENTRY} entries are allowed"));
+        return Err(format!("only .png, .jpg, .glb, material .json, {MAP_ENTRY}, {LIGHTING_ENTRY} and {SKY_ENTRY} entries are allowed"));
     };
     let folder = if matches!(kind, Kind::Png | Kind::Jpeg) && stem.starts_with("textures/") { "textures/" } else { folder };
     match stem.strip_prefix(folder) {
@@ -366,6 +377,8 @@ fn check(name: &str, data: &[u8], pixels: &mut u64) -> Result<(), String> {
         },
         Kind::Lighting if data.starts_with(b"MCLM") => Ok(()),
         Kind::Lighting => Err("is not MapCraft baked lighting".into()),
+        Kind::Sky if data.starts_with(b"MCSK") => Ok(()),
+        Kind::Sky => Err("is not a MapCraft sky".into()),
         kind => image(data, kind, pixels),
     }
 }
@@ -983,11 +996,23 @@ mod tests {
     }
 
     #[test]
+    fn a_sky_needs_version_5() {
+        let map = br#"{"format":"mapcraft.map","schema_version":1}"#.to_vec();
+        let sky = write(&[entry(MAP_ENTRY, map), entry(SKY_ENTRY, b"MCSK\x01\0\0\0".to_vec())]).unwrap();
+        assert_eq!(sky[4], 5);
+        assert!(read(&sky).unwrap().iter().any(|(n, _)| n == SKY_ENTRY));
+        assert!(write_err(SKY_ENTRY, b"nope".to_vec()).contains("not a MapCraft sky"));
+        let mut older = sky;
+        older[4] = 4;
+        assert!(reason(read(&older)).contains("cannot contain a sky"));
+    }
+
+    #[test]
     fn bad_headers_are_refused() {
         assert!(reason(read(b"PK\x03\x04 zip file")).contains("not a MapCraft pack"));
         let mut newer = write(&good()).unwrap();
-        newer[4] = 5;
-        assert!(reason(read(&newer)).contains("version 5"));
+        newer[4] = 6;
+        assert!(reason(read(&newer)).contains("version 6"));
         assert!(reason(read(&raw(&[], u32::MAX, &[]))).contains("at most 1024"));
         assert!(reason(read(&raw(&[], MAX_ENTRIES + 1, &[]))).contains("at most 1024"));
     }

@@ -153,6 +153,12 @@ To vary them:
 
 ![Thirty orange platforms climbing in a spiral, with the Spiral pattern outlined in the inspector](img/surf-bhop.webp)
 
+## Game mode
+
+Select the World and pick its **Game mode**: Surf, Bhop, Climb or Long Jump.
+SurfsUp plays the map by that mode's rules, and File > Publish to Steam Workshop tags it with the same mode.
+A map that never set it is judged by its name, where `bhop_`, `kz_`, `climb_` and `jump_` maps are not surf maps.
+
 ## Zones
 
 Zones are see-through boxes that the game watches: start and finish timers, checkpoints, teleports and kill boxes.
