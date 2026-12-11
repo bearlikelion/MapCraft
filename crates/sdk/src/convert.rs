@@ -43,6 +43,21 @@ pub struct ClassRule {
     /// Only the first entity converted to its class is kept, as for a game with one spawn point.
     #[serde(default)]
     pub single: bool,
+    /// When set, only entities whose targetname contains one of these, ignoring case, take the rule.
+    #[serde(default)]
+    pub names: Vec<String>,
+    /// Entities whose targetname contains one of these, ignoring case, are left alone.
+    #[serde(default)]
+    pub not_names: Vec<String>,
+}
+
+impl ClassRule {
+    /// Whether the rule applies to an entity named `targetname`.
+    pub fn applies_to(&self, targetname: &str) -> bool {
+        let name = targetname.to_ascii_lowercase();
+        let has = |words: &[String]| words.iter().any(|w| name.contains(&w.to_ascii_lowercase()));
+        (self.names.is_empty() || has(&self.names)) && !has(&self.not_names)
+    }
 }
 
 impl Conversion {

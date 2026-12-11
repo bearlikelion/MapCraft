@@ -367,7 +367,7 @@ impl MapCraftApp {
         let b = focus.unwrap_or(Aabb::new(DVec3::splat(-256.0), DVec3::splat(256.0)));
         let eye = if a.get("eye").is_some() { Some(vec_arg(a, "eye").map_err(msg)?) } else { None };
         let look_at = if a.get("look_at").is_some() { vec_arg(a, "look_at").map_err(msg)? } else { b.center() };
-        if self.scene_dirty {
+        if self.scene_pending() {
             self.rebuild_scene();
         }
         let gpu = self.gpu.as_ref().ok_or("the editor has no GPU renderer")?;

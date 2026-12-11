@@ -75,6 +75,8 @@ const char *SKY_FACES[6] = { "rt", "bk", "lf", "ft", "up", "dn" };
 const int64_t MAX_SKY_CORNERS = 32767;
 // Godot's largest texture side.
 const int64_t MAX_SKY_VIS_SIDE = 16384;
+// Texels across the sky window's tree and leaf textures.
+const int64_t MAX_SKY_TREE_COLUMNS = 4096;
 
 // Column form of (x, y, z) -> (x, z, -y), a rotation, so windings keep their sense.
 const Basis TO_GODOT(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0));
@@ -190,6 +192,41 @@ void apply_fade(Node *p_model, const Dictionary &p_properties, double p_scale) {
 			g->set_visibility_range_end((near + far) * 0.5 * p_scale);
 			g->set_visibility_range_end_margin(MAX((far - near) * 0.5 * p_scale, 0.01));
 			g->set_visibility_range_fade_mode(GeometryInstance3D::VISIBILITY_RANGE_FADE_SELF);
+		}
+	}
+}
+
+// Source tints a brush entity's faces by rendercolor, and outside the normal render mode blends them by renderamt.
+void apply_render_color(Node *p_mesh, const Dictionary &p_properties) {
+	if (p_mesh == nullptr) {
+		return;
+	}
+	const Color tint = color_key(p_properties, "rendercolor", Color(1, 1, 1));
+	const double amount = number_key(p_properties, "renderamt", 255.0);
+	const double alpha = Math::is_finite(amount) ? CLAMP(amount / 255.0, 0.0, 1.0) : 1.0;
+	const bool blend = number_key(p_properties, "rendermode", 0.0) != 0.0 || alpha < 0.999;
+	if (!blend && tint.is_equal_approx(Color(1, 1, 1))) {
+		return;
+	}
+	TypedArray<Node> found = p_mesh->find_children("*", "MeshInstance3D", true, false);
+	found.push_back(p_mesh);
+	for (int i = 0; i < found.size(); i++) {
+		MeshInstance3D *instance = Object::cast_to<MeshInstance3D>(found[i]);
+		if (instance == nullptr || instance->get_mesh().is_null()) {
+			continue;
+		}
+		for (int s = 0; s < instance->get_mesh()->get_surface_count(); s++) {
+			const Ref<BaseMaterial3D> base = instance->get_mesh()->surface_get_material(s);
+			if (base.is_null()) {
+				continue;
+			}
+			Ref<BaseMaterial3D> tinted = base->duplicate();
+			const Color albedo = tinted->get_albedo();
+			tinted->set_albedo(Color(albedo.r * tint.r, albedo.g * tint.g, albedo.b * tint.b, albedo.a * (blend ? alpha : 1.0)));
+			if (blend) {
+				tinted->set_transparency(BaseMaterial3D::TRANSPARENCY_ALPHA);
+			}
+			instance->set_surface_override_material(s, tinted);
 		}
 	}
 }
@@ -917,6 +954,8 @@ struct SkyData {
 	PackedFloat32Array planes;
 	PackedInt32Array children;
 	PackedInt32Array clusters;
+	int pvs_clusters = 0;
+	PackedByteArray pvs;
 
 	Error parse(const PackedByteArray &p_bytes, String &r_error) {
 		const int64_t total = p_bytes.size();
@@ -924,7 +963,8 @@ struct SkyData {
 			r_error = "is not a MapCraft sky";
 			return ERR_FILE_UNRECOGNIZED;
 		}
-		if (p_bytes.decode_u32(4) != 1) {
+		const uint32_t version = p_bytes.decode_u32(4);
+		if (version != 1 && version != 2) {
 			r_error = "is a sky version this addon does not read";
 			return ERR_FILE_UNRECOGNIZED;
 		}
@@ -989,11 +1029,20 @@ struct SkyData {
 		}
 		const int64_t leaves = total - at >= 4 ? int64_t(p_bytes.decode_u32(at)) : -1;
 		at += 4;
-		if (leaves < 0 || leaves * 4 != total - at) {
+		if (leaves < 0 || leaves * 4 > total - at || (version == 1 && leaves * 4 != total - at)) {
 			return ERR_FILE_CORRUPT;
 		}
 		for (int64_t i = 0; i < leaves; i++, at += 4) {
 			clusters.push_back(int32_t(p_bytes.decode_s32(at)));
+		}
+		if (version == 2) {
+			const int64_t seers = total - at >= 4 ? int64_t(p_bytes.decode_u32(at)) : -1;
+			at += 4;
+			if (seers < 0 || seers > MAX_SKY_VIS_SIDE || seers * ((seers + 7) / 8) != total - at) {
+				return ERR_FILE_CORRUPT;
+			}
+			pvs_clusters = int(seers);
+			pvs = p_bytes.slice(at);
 		}
 		r_error = String();
 		return OK;
@@ -1139,6 +1188,7 @@ class Builder {
 	void add_lightmap();
 	void load_sky();
 	void add_sky();
+	void add_sky_pvs(MapCraftSkyView *p_view, const PackedFloat32Array &p_planes);
 
 public:
 	Builder(Node3D *p_root, const MapCraftBuildOptions &p_options) :
@@ -2068,6 +2118,49 @@ void Builder::load_sky() {
 	}
 }
 
+// The tree and every cluster's PVS as textures, so the sky window finds the cluster of what lies behind it.
+void Builder::add_sky_pvs(MapCraftSkyView *p_view, const PackedFloat32Array &p_planes) {
+	const int64_t nodes = sky.children.size() / 2;
+	const int64_t leaves = sky.clusters.size();
+	const int64_t columns = MAX_SKY_TREE_COLUMNS;
+	if (sky.pvs_clusters <= 0 || nodes <= 0 || leaves <= 0 || p_planes.size() < nodes * 4 || nodes > columns * MAX_SKY_VIS_SIDE / 2 || leaves > columns * MAX_SKY_VIS_SIDE) {
+		return;
+	}
+	const int64_t node_rows = (nodes + columns - 1) / columns;
+	PackedFloat32Array tree;
+	tree.resize(columns * node_rows * 2 * 4);
+	tree.fill(0.0f);
+	for (int64_t i = 0; i < nodes; i++) {
+		const int64_t plane_at = ((i / columns) * 2 * columns + i % columns) * 4;
+		const int64_t child_at = plane_at + columns * 4;
+		for (int k = 0; k < 4; k++) {
+			tree.set(plane_at + k, p_planes[i * 4 + k]);
+		}
+		tree.set(child_at, float(sky.children[i * 2]));
+		tree.set(child_at + 1, float(sky.children[i * 2 + 1]));
+	}
+	const int64_t leaf_rows = (leaves + columns - 1) / columns;
+	PackedFloat32Array leaf_clusters;
+	leaf_clusters.resize(columns * leaf_rows);
+	leaf_clusters.fill(-1.0f);
+	for (int64_t i = 0; i < leaves; i++) {
+		leaf_clusters.set(i, float(sky.clusters[i]));
+	}
+	const Ref<ImageTexture> tree_texture = ImageTexture::create_from_image(Image::create_from_data(int(columns), int(node_rows * 2), false, Image::FORMAT_RGBAF, tree.to_byte_array()));
+	const Ref<ImageTexture> leaf_texture = ImageTexture::create_from_image(Image::create_from_data(int(columns), int(leaf_rows), false, Image::FORMAT_RF, leaf_clusters.to_byte_array()));
+	const Ref<ImageTexture> pvs_texture = ImageTexture::create_from_image(Image::create_from_data((sky.pvs_clusters + 7) / 8, sky.pvs_clusters, false, Image::FORMAT_R8, sky.pvs));
+	for (const Ref<ShaderMaterial> &material : { p_view->get_sky_window_material(), p_view->get_sky_2d_material() }) {
+		if (material.is_null()) {
+			continue;
+		}
+		material->set_shader_parameter("vis_tree", tree_texture);
+		material->set_shader_parameter("vis_leaves", leaf_texture);
+		material->set_shader_parameter("sky_pvs", pvs_texture);
+		material->set_shader_parameter("vis_headnode", sky.headnode);
+		material->set_shader_parameter("has_sky_pvs", true);
+	}
+}
+
 void Builder::add_sky() {
 	if (sky.faces.is_empty()) {
 		return;
@@ -2178,6 +2271,7 @@ void Builder::add_sky() {
 		view->set_vis_planes(planes);
 		view->set_vis_children(sky.children);
 		view->set_vis_clusters(sky.clusters);
+		add_sky_pvs(view, planes);
 	}
 	if (skybox == nullptr) {
 		return;
@@ -2571,7 +2665,9 @@ void Builder::add_entity(const Dictionary &p_entity) {
 		Vector3 center = box.get_center();
 		node->set_position(center);
 		if (!surfaces.is_empty()) {
-			node->add_child(make_mesh(surfaces, center));
+			MeshInstance3D *mesh = make_mesh(surfaces, center);
+			apply_render_color(mesh, properties);
+			node->add_child(mesh);
 		}
 		if (Object::cast_to<CollisionObject3D>(node) != nullptr) {
 			add_shapes(node, hulls, center);

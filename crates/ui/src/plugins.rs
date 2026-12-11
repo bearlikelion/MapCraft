@@ -742,11 +742,11 @@ void sky() {
 	vec3 d = vec3(EYEDIR.x, -EYEDIR.z, EYEDIR.y);
 	vec3 a = abs(d);
 	if (a.x >= a.y && a.x >= a.z) {
-		COLOR = d.x > 0.0 ? texture(rt, face_uv(-d.y / a.x, d.z / a.x)).rgb : texture(lf, face_uv(d.y / a.x, d.z / a.x)).rgb;
+		COLOR = d.x > 0.0 ? textureLod(rt, face_uv(-d.y / a.x, d.z / a.x), 0.0).rgb : textureLod(lf, face_uv(d.y / a.x, d.z / a.x), 0.0).rgb;
 	} else if (a.y >= a.z) {
-		COLOR = d.y > 0.0 ? texture(bk, face_uv(d.x / a.y, d.z / a.y)).rgb : texture(ft, face_uv(-d.x / a.y, d.z / a.y)).rgb;
+		COLOR = d.y > 0.0 ? textureLod(bk, face_uv(d.x / a.y, d.z / a.y), 0.0).rgb : textureLod(ft, face_uv(-d.x / a.y, d.z / a.y), 0.0).rgb;
 	} else {
-		COLOR = d.z > 0.0 ? texture(up, face_uv(-d.y / a.z, -d.x / a.z)).rgb : texture(dn, face_uv(-d.y / a.z, d.x / a.z)).rgb;
+		COLOR = d.z > 0.0 ? textureLod(up, face_uv(-d.y / a.z, -d.x / a.z), 0.0).rgb : textureLod(dn, face_uv(-d.y / a.z, d.x / a.z), 0.0).rgb;
 	}
 }
 ";

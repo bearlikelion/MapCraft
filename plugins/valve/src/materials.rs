@@ -17,6 +17,8 @@ const PACKAGES: &[&str] = &["cstrike_pak_dir.vpk", "hl2_textures_dir.vpk", "hl2_
 const MAX_INCLUDES: usize = 8;
 /// Enough of a VTF for its header and resource list.
 const HEADER: usize = 4096;
+/// A sky's six pictures, `skybox/<name><face>`, in the order of a cubemap's faces.
+const SKY_FACES: [&str; 6] = ["rt", "lf", "bk", "ft", "up", "dn"];
 
 /// Where a file was found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -144,12 +146,14 @@ pub struct Library<'a> {
     files: &'a dyn Files,
     /// Decoded textures by path, since VBSP's patched copies of a material share one.
     decoded: RefCell<HashMap<String, Option<Found>>>,
+    /// Decoded cubemaps by path, since a sky's six faces share one.
+    cubes: RefCell<HashMap<String, Option<Cube>>>,
 }
 
 impl<'a> Library<'a> {
     pub fn new(pak: &'a [u8], files: &'a dyn Files) -> Self {
         let vpks = PACKAGES.iter().filter_map(|name| Vpk::open(name, files.read(name)?)).collect();
-        Library { pak, pak_entries: zip_entries(pak), vpks, files, decoded: RefCell::default() }
+        Library { pak, pak_entries: zip_entries(pak), vpks, files, decoded: RefCell::default(), cubes: RefCell::default() }
     }
 
     pub fn has_game_files(&self) -> bool {
@@ -185,6 +189,7 @@ impl<'a> Library<'a> {
     /// Lets go of the pictures [`Self::picture`] decoded, for a library kept between calls.
     pub fn forget_pictures(&self) {
         self.decoded.borrow_mut().clear();
+        self.cubes.borrow_mut().clear();
     }
 
     /// The file's bytes, at least its first `limit` of them, and where it was found.
@@ -260,7 +265,7 @@ impl<'a> Library<'a> {
     /// The material's picture, no wider or taller than `max`, where its texture was found, and
     /// the texture's full size.
     pub fn picture(&self, material: &str, max: usize) -> Option<Found> {
-        let mut found = self.texture_picture(material, max)?;
+        let mut found = self.texture_picture(material, max).or_else(|| self.envmap_face(material, max))?;
         if !self.see_through(material) {
             found.0.2.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
         }
@@ -310,7 +315,7 @@ impl<'a> Library<'a> {
             }
             // Mips run smallest first, so a compressed texture is only unpacked up to the one wanted.
             let picture = self.find(&path, HEADER).and_then(|(head, origin)| {
-                let need = vtf::needed(&head, max)?;
+                let need = vtf::needed(&head, max, 0)?;
                 let data = if need <= head.len() { head } else { self.find(&path, need)?.0 };
                 vtf::decode(&data, max).ok().map(|p| (p, origin, vtf::full_size(&data)))
             });
@@ -319,6 +324,72 @@ impl<'a> Library<'a> {
         })
     }
 }
+
+impl Library<'_> {
+    /// A sky picture whose material draws only its `$envmap`, as a WindowImposter does: the cubemap in that face's direction.
+    fn envmap_face(&self, material: &str, max: usize) -> Option<Found> {
+        let face = SKY_FACES.iter().position(|f| material.strip_prefix("skybox/").is_some_and(|n| n.ends_with(f)))?;
+        let (vmt, _) = self.find(&format!("materials/{material}.vmt"), usize::MAX)?;
+        let text = String::from_utf8_lossy(&vmt);
+        let envmap = value(&tokens(&text), "$envmap")?;
+        let path = format!("materials/{}.vtf", normalize(envmap).trim_start_matches("materials/").trim_end_matches(".vtf"));
+        let cube = self.cubes.borrow().get(&path).cloned();
+        let cube = cube.unwrap_or_else(|| {
+            let decoded = self.find(&path, HEADER).and_then(|(head, origin)| {
+                let need = (0..SKY_FACES.len()).map(|f| vtf::needed(&head, max, f)).collect::<Option<Vec<_>>>()?.into_iter().max()?;
+                let data = if need <= head.len() { head } else { self.find(&path, need)?.0 };
+                let faces = (0..SKY_FACES.len()).map(|f| vtf::decode_face(&data, max, f).ok()).collect::<Option<Vec<_>>>()?;
+                Some((faces, origin, vtf::full_size(&data)))
+            });
+            self.cubes.borrow_mut().insert(path, decoded.clone());
+            decoded
+        })?;
+        Some((sky_face(&cube.0, face), cube.1, cube.2))
+    }
+}
+
+/// Sky picture `face` (in [`SKY_FACES`] order) of a cubemap, laid out as MapCraft's sky shader reads the six pictures.
+fn sky_face(cube: &[vtf::Picture], face: usize) -> vtf::Picture {
+    let side = cube.iter().map(|p| p.0).max().unwrap_or(1).max(1);
+    let mut rgba = Vec::with_capacity(side as usize * side as usize * 4);
+    for y in 0..side {
+        for x in 0..side {
+            let s = 2.0 * (x as f32 + 0.5) / side as f32 - 1.0;
+            let t = 1.0 - 2.0 * (y as f32 + 0.5) / side as f32;
+            let direction = match face {
+                0 => [1.0, -s, t],
+                1 => [-1.0, s, t],
+                2 => [s, 1.0, t],
+                3 => [-s, -1.0, t],
+                4 => [-t, -s, 1.0],
+                _ => [t, -s, -1.0],
+            };
+            rgba.extend_from_slice(&cube_texel(cube, direction));
+        }
+    }
+    (side, side, rgba)
+}
+
+/// Source shaders look a cubemap up by the world direction itself, by Direct3D's face rules.
+fn cube_texel(cube: &[vtf::Picture], [x, y, z]: [f32; 3]) -> [u8; 4] {
+    let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
+    let (face, s, t, major) = if ax >= ay && ax >= az {
+        if x > 0.0 { (0, -z, -y, ax) } else { (1, z, -y, ax) }
+    } else if ay >= az {
+        if y > 0.0 { (2, x, z, ay) } else { (3, x, -z, ay) }
+    } else if z > 0.0 {
+        (4, x, -y, az)
+    } else {
+        (5, -x, -y, az)
+    };
+    let Some((w, h, pixels)) = cube.get(face) else { return [0, 0, 0, 255] };
+    let at = |c: f32, n: u32| (((c / major + 1.0) * 0.5 * n as f32) as u32).min(n.saturating_sub(1)) as usize;
+    let i = (at(t, *h) * *w as usize + at(s, *w)) * 4;
+    pixels.get(i..i + 4).and_then(|p| p.try_into().ok()).unwrap_or([0, 0, 0, 255])
+}
+
+/// A cubemap's six faces, where it was found, and its full face size.
+type Cube = (Vec<vtf::Picture>, Origin, (u32, u32));
 
 /// A material's picture, where its texture was found, and the texture's full size.
 pub type Found = (vtf::Picture, Origin, (u32, u32));
@@ -426,6 +497,41 @@ mod tests {
         assert!(!library.blends("brick/wall") && !library.blends("missing"));
         assert_eq!(library.second_texture("nature/patched").as_deref(), Some("b"));
         assert_eq!(library.second_texture("brick/wall"), None);
+    }
+
+    /// A 2x2 RGBA8888 cubemap whose faces are `faces`, texels left to right, top to bottom.
+    fn cubemap(faces: [[[u8; 4]; 4]; 6]) -> Vec<u8> {
+        let mut v = vec![0u8; 80];
+        v[..4].copy_from_slice(b"VTF\0");
+        v[4..8].copy_from_slice(&7u32.to_le_bytes());
+        v[8..12].copy_from_slice(&2u32.to_le_bytes());
+        v[12..16].copy_from_slice(&80u32.to_le_bytes());
+        v[16..20].copy_from_slice(&[2, 0, 2, 0]);
+        v[20..24].copy_from_slice(&0x4000u32.to_le_bytes());
+        v[24..28].copy_from_slice(&[1, 0, 0xff, 0xff]);
+        v[56] = 1;
+        v[57..61].copy_from_slice(&u32::MAX.to_le_bytes());
+        v.extend(faces.iter().flatten().flatten());
+        v
+    }
+
+    #[test]
+    fn a_window_imposter_sky_pictures_its_cubemap() {
+        let solid = |c: u8| [[c, c, c, 255]; 4];
+        let (a, b, c, d) = ([1, 0, 0, 255], [2, 0, 0, 255], [3, 0, 0, 255], [4, 0, 0, 255]);
+        let back = [[9, 0, 0, 255], [0, 0, 9, 255], [9, 0, 0, 255], [0, 0, 9, 255]];
+        let cube = cubemap([solid(10), solid(20), back, solid(40), [a, b, c, d], solid(60)]);
+        let mut files: HashMap<String, Vec<u8>> =
+            SKY_FACES.iter().map(|f| (format!("materials/skybox/red{f}.vmt"), b"WindowImposter { $envmap cubemaps/red.hdr $nofog 1 }".to_vec())).collect();
+        files.insert("materials/cubemaps/red.hdr.vtf".into(), cube);
+        let files = Loose(files);
+        let library = Library::new(&[], &files);
+        let texels = |face: &str| library.picture(&format!("skybox/red{face}"), 64).map(|((_, _, rgba), ..)| rgba);
+        assert_eq!(texels("rt"), Some([10, 10, 10, 255].repeat(4)), "right is the cube's +X face");
+        assert_eq!(texels("dn"), Some([60, 60, 60, 255].repeat(4)));
+        assert_eq!(texels("bk"), Some([back[0], back[1], back[2], back[3]].concat()), "back reads +Y with Source's x to the right");
+        assert_eq!(texels("up"), Some([a, c, b, d].concat()), "up turns the cube's +Z face as the sky shader looks up");
+        assert_eq!(library.picture("cubemaps/red", 64), None, "only a sky's faces picture an envmap");
     }
 
     #[test]

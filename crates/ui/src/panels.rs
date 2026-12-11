@@ -1741,10 +1741,13 @@ impl MapCraftApp {
             if (dirty || !edits.is_empty()) && e != original {
                 let shown = |e: &Entity| e.properties.iter().filter(|(k, _)| mapcraft_render::world_key_shows(k)).cloned().collect::<Vec<_>>();
                 // A title or credit shows in no view, so typing one rebuilds nothing.
-                let unseen = world && !self.scene_dirty && shown(&e) == shown(&original);
+                let unseen = world && !self.scene_pending() && shown(&e) == shown(&original);
                 let kind = if world { NodeKind::World(e) } else { NodeKind::Entity(e) };
                 self.set_kind(first, kind, "Edit entity");
-                self.scene_dirty &= !unseen;
+                if unseen {
+                    self.scene_dirty = false;
+                    self.touched.clear();
+                }
             }
         } else if !edits.is_empty() {
             let ids: Vec<NodeId> = ents.iter().map(|(id, _)| *id).collect();

@@ -13,7 +13,7 @@ Points, normals and distances are in map space: inches, Z up.
 | Bytes | Type | Field |
 |---|---|---|
 | 4 | `MCSK` | Magic |
-| 4 | u32 | Version, currently 1; readers refuse any other |
+| 4 | u32 | Version, currently 2; readers take 1 and 2 and refuse any other |
 | 4 | u32 | Face count |
 
 ## Faces
@@ -63,4 +63,15 @@ A child below zero is leaf `-(child + 1)`.
 Walking down from the head node, by which side of each plane a point is on, ends at the point's leaf, and so finds the cluster a camera is in.
 A point on a plane counts as in front of it.
 A map compiled without visibility has no nodes and no leaves.
-The file ends with the last leaf.
+A version 1 file ends with the last leaf.
+
+## Cluster visibility (version 2)
+
+| Bytes | Type | Field |
+|---|---|---|
+| 4 | u32 | Cluster count, at most 16384; 0 without vis |
+| count x ceil(count / 8) | bytes | Each cluster's PVS, row by row: bit `c % 8` of byte `c / 8` is set when the row's cluster sees cluster `c` |
+
+The file ends with the last row.
+With these rows a sky face hides exactly what Source leaves undrawn behind it: whatever lies in a cluster the view's cluster does not see.
+The depth, reach and visibility picture still decide for a point in solid, and for a version 1 file.

@@ -458,7 +458,7 @@ fn only_solid_static_props_collide() {
 
 /// The sky a blob ends with: its face count, vis width and rows, and node count.
 fn sky_of(lighting: &[u8]) -> Option<(usize, usize, usize, usize)> {
-    let at = lighting.windows(8).position(|w| w == b"MCSK\x01\0\0\0")?;
+    let at = lighting.windows(8).position(|w| w == b"MCSK\x02\0\0\0")?;
     let sky = &lighting[at..];
     let word = |at: usize| u32::from_le_bytes(sky[at..at + 4].try_into().unwrap()) as usize;
     let faces = word(8);
@@ -471,7 +471,10 @@ fn sky_of(lighting: &[u8]) -> Option<(usize, usize, usize, usize)> {
     let nodes = word(at + 4);
     at += 8 + nodes * 24;
     let leafs = word(at);
-    assert_eq!(at + 4 + leafs * 4, sky.len(), "the sky ends the blob");
+    at += 4 + leafs * 4;
+    let seers = word(at);
+    assert_eq!(seers.div_ceil(8), width, "a PVS row per cluster the vis picture counts");
+    assert_eq!(at + 4 + seers * seers.div_ceil(8), sky.len(), "the clusters' PVS ends the blob");
     Some((faces, width, rows, nodes))
 }
 
@@ -489,6 +492,6 @@ fn a_port_brings_its_sky_faces_and_what_sees_past_them() {
 fn writes_a_maps_sky_when_asked() {
     let (Ok(bsp), Ok(out)) = (std::env::var("SKY_BSP"), std::env::var("SKY_OUT")) else { return };
     let lighting = import(&std::fs::read(bsp).unwrap(), &NO_FILES).unwrap().output.lighting;
-    let at = lighting.windows(8).position(|w| w == b"MCSK\x01\0\0\0").unwrap_or(lighting.len());
+    let at = lighting.windows(8).position(|w| w == b"MCSK\x02\0\0\0").unwrap_or(lighting.len());
     std::fs::write(out, &lighting[at..]).unwrap();
 }

@@ -1,13 +1,14 @@
 //! Baked lighting for the Lit view: an SDK's bake profile compiles the map in the background, and the
 //! plugin that reads the result gives back the compiled faces with their lightmaps.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use mapcraft_map::Map;
+use mapcraft_map::{Map, NodeId};
 use mapcraft_render::{Bake, BakePart, Picture, RenderMode};
 
 use crate::app::MapCraftApp;
@@ -26,6 +27,8 @@ pub(crate) struct BakeState {
     map: Option<PathBuf>,
     /// [`brush_print`] of the brushes on screen, and of those the shown bake was made from.
     brushes: u64,
+    /// Each brush's share of `brushes`, so an edit rereads only the brushes it wrote.
+    prints: BTreeMap<NodeId, u64>,
     shown: Option<u64>,
     native: Option<Native>,
     /// [`mapcraft_light::fingerprint`] of the map the last native bake started from.
@@ -98,25 +101,38 @@ impl BakeState {
         self.changed();
     }
 
-    /// Notes the brushes on screen; true while they differ from those the shown bake was made from.
-    pub(crate) fn stale(&mut self, map: &Map) -> bool {
-        self.brushes = brush_print(map);
+    /// Notes the brushes on screen, rereading only the nodes of `touched` when the rest are as last noted; true while they differ from those the shown bake was made from.
+    pub(crate) fn stale(&mut self, map: &Map, touched: Option<&BTreeSet<NodeId>>) -> bool {
+        let Some(touched) = touched else {
+            self.prints = map.nodes().filter_map(|(id, n)| Some((id, one_print(id, n.kind.brush()?)))).collect();
+            self.brushes = self.prints.values().fold(0, |sum, p| sum.wrapping_add(*p));
+            return self.shown.is_some_and(|b| b != self.brushes);
+        };
+        for id in touched {
+            let new = map.get(*id).and_then(|n| n.kind.brush()).map(|b| one_print(*id, b));
+            let old = match new {
+                Some(p) => self.prints.insert(*id, p),
+                None => self.prints.remove(id),
+            };
+            self.brushes = self.brushes.wrapping_sub(old.unwrap_or(0)).wrapping_add(new.unwrap_or(0));
+        }
         self.shown.is_some_and(|b| b != self.brushes)
     }
 }
 
-/// A fingerprint of every brush face's corners, material and alignment.
+/// A fingerprint of every brush face's corners, material and alignment: the sum of each brush's own.
 fn brush_print(map: &Map) -> u64 {
+    map.nodes().filter_map(|(id, n)| Some(one_print(id, n.kind.brush()?))).fold(0, u64::wrapping_add)
+}
+
+fn one_print(id: NodeId, b: &mapcraft_map::Brush) -> u64 {
     let mut h = DefaultHasher::new();
-    for (id, n) in map.nodes() {
-        let Some(b) = n.kind.brush() else { continue };
-        id.0.hash(&mut h);
-        for f in &b.faces {
-            let numbers =
-                f.points.iter().chain([&f.u.axis, &f.v.axis]).flat_map(|p| p.to_array()).chain([f.u.offset, f.u.scale, f.v.offset, f.v.scale, f.rotation]);
-            numbers.for_each(|x| x.to_bits().hash(&mut h));
-            f.material.hash(&mut h);
-        }
+    id.0.hash(&mut h);
+    for f in &b.faces {
+        let numbers =
+            f.points.iter().chain([&f.u.axis, &f.v.axis]).flat_map(|p| p.to_array()).chain([f.u.offset, f.u.scale, f.v.offset, f.v.scale, f.rotation]);
+        numbers.for_each(|x| x.to_bits().hash(&mut h));
+        f.material.hash(&mut h);
     }
     h.finish()
 }

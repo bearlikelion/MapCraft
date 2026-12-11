@@ -12,7 +12,7 @@ Every integer is little-endian.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic, the bytes `MCPK` |
-| 4 | 4 | Version, `1` to `5` |
+| 4 | 4 | Version, `1` to `6` |
 | 8 | 4 | Entry count |
 | 12 | | Table of contents, one record per entry |
 
@@ -50,7 +50,17 @@ Readers refuse versions other than the ones they know.
 - Version 3 additionally supports `map.mcmap`, the exact bytes of a `.mcmap`, at the top level and at most once.
 - Version 4 additionally supports `lighting.mclight`, the map's baked lighting in the [`.mclight` format](mclight-format.md), at the top level and at most once; it must start with `MCLM`.
 - Version 5 additionally supports `sky.mcsky`, a ported map's sky in the [`.mcsky` format](mcsky-format.md), at the top level and at most once; it must start with `MCSK`.
+- Version 6 additionally lets a model's images name a `textures/` picture in the pack instead of embedding it (see [Shared model pictures](#shared-model-pictures-version-6)).
 - Nothing else may be in a pack: no Godot resources (`.tres`, `.res`, `.scn`, `.tscn`, `.pck`), scripts, shaders, SVG, WebP, glTF text files or native libraries.
+
+## Shared model pictures (version 6)
+
+Models ported from another game often use the same pictures, and a GLB embeds its own copy of each, so a map with many such models can carry the same picture dozens of times.
+The editor moves every picture a packed model embeds into a `textures/models/<n>.png` or `.jpg` entry, one per distinct picture, and the model's image becomes `{"mimeType": ..., "extras": {"mcpck": "textures/models/<n>.png"}}` with no buffer view.
+The name must match a `textures/` entry of the kind its `mimeType` says, ignoring ASCII case but including its extension, and versions 1 to 5 refuse such an image.
+Before Godot sees the model, the addon appends that entry's bytes to the model's BIN chunk as a new buffer view and points the image at it, so Godot loads an ordinary GLB.
+A shared picture counts toward the pixel limit once, however many models use it.
+The writer selects version 6 only when a model shares a picture, so other packs stay readable by older addons.
 
 ## Baked lighting (version 4)
 
@@ -78,7 +88,7 @@ A pack without a map, opened this way, builds nothing and logs that it holds no 
 ## PBR descriptors (version 2)
 
 The writer selects version 2 when a material descriptor or `textures/` entry is present; image/model-only exports remain version 1.
-Both readers accept versions 1 to 5; version 1 refuses version 2 entry kinds.
+Both readers accept versions 1 to 6; version 1 refuses version 2 entry kinds.
 A descriptor replaces the legacy picture for its material name, so those two entries cannot coexist.
 A descriptor is UTF-8 JSON, at most 16 KiB.
 Descriptor version 1 has these required fields and no others:
@@ -160,7 +170,7 @@ Its JSON:
 - Has at most one buffer, with no `uri` and a `byteLength` that fits in the BIN chunk.
 - Has buffer views on buffer 0 that lie inside the buffer, with a `byteStride` of 4 to 252 when they have one.
 - Has accessors that each name a buffer view, have no `sparse`, use one of glTF's six component types and the type `SCALAR`, `VEC2`, `VEC3`, `VEC4` or `MAT4`, hold 1 to 4,194,304 elements, and read only inside their buffer view.
-- Has images with no `uri`, a buffer view, and a `mimeType` of `image/png` or `image/jpeg` that matches their bytes, which follow the picture rules above.
+- Has images with no `uri`, a buffer view or a shared picture (version 6), and a `mimeType` of `image/png` or `image/jpeg` that matches their bytes, which follow the picture rules above.
 - Has mesh primitives with no morph targets, whose attributes and `indices` name accessors; counting an accessor's elements times its components each time a primitive uses it, all primitives add up to at most 16,777,216 values.
 - Has nodes whose children exist, where no node has two parents and none is its own ancestor, nested at most 64 deep.
 - Has skins whose joints are distinct nodes that exist, whose `skeleton` exists, and whose `inverseBindMatrices`, when present, is a `MAT4` accessor with one element per joint; a node's `skin` exists.

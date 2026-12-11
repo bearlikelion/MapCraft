@@ -391,7 +391,7 @@ impl MapCraftApp {
                 edit = ui.button("Edit in Preferences").clicked();
             });
             let needle = self.dialogs.shortcut_filter.to_lowercase();
-            const FIXED: [(&str, &str); 41] = [
+            const FIXED: [(&str, &str); 42] = [
                 ("Copy, or copy the active face in the Face tool", "Ctrl+C"),
                 ("Cut", "Ctrl+X"),
                 ("Paste, or paste a face on the picked faces in the Face tool", "Ctrl+V"),
@@ -429,6 +429,7 @@ impl MapCraftApp {
                 ("Move a clip point", "Drag the point"),
                 ("Move a brush entity's origin", "Drag its handle in a 2D view"),
                 ("Nudge the selection one grid step, or the picked handles in the Vertex tool", "Arrow keys"),
+                ("Nudge the selection along the ground or up and down, whichever the 3D view's arrows do not", "Alt+Up, Alt+Down"),
                 ("Nudge the selection one unit", "Shift+Arrow keys"),
                 ("Nudge a copy of the selection, leaving the original", "Ctrl+Arrow keys"),
                 ("Move a copy of the selection, leaving the original", "Ctrl+Drag"),

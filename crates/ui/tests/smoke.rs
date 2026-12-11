@@ -95,6 +95,44 @@ fn editor() -> (Harness<'static, MapCraftApp>, tempfile::TempDir) {
 }
 
 #[test]
+fn dragging_the_selection_rebuilds_only_its_share_of_the_scene() {
+    use mapcraft_geom::{Aabb, DVec3};
+    let (mut h, _settings) = editor();
+    let s = h.state_mut().session_for_test();
+    let id = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+    let other = s.create_brush(Aabb::new(DVec3::new(128.0, 0.0, 0.0), DVec3::new(192.0, 64.0, 64.0))).unwrap();
+    s.selection = std::collections::BTreeSet::from([id]);
+    h.run_steps(2);
+    let top = 1;
+    let (a, b) = (h.state().screen_for_test(top, DVec3::new(32.0, 32.0, 0.0)), h.state().screen_for_test(top, DVec3::new(32.0, 96.0, 0.0)));
+    h.hover_at(a);
+    h.run_steps(1);
+    h.event(Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run_steps(1);
+    h.hover_at(b);
+    h.run_steps(1);
+    assert_eq!(h.state().scene_pending_for_test(), (false, true), "a drag step leaves the rest of the scene as it was built");
+    h.event(Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run_steps(2);
+    let moved = h.render().unwrap();
+    assert_eq!(bounds(&mut h, id).min, DVec3::new(0.0, 64.0, 0.0));
+    h.run_steps(2);
+    assert!(moved == h.render().unwrap(), "and draws what rebuilding the whole scene draws");
+
+    h.state_mut().run_command_for_test("edit.undo");
+    assert_eq!(h.state().scene_pending_for_test(), (false, true), "undoing the move is the selection's own too");
+    h.run_steps(2);
+    h.state_mut().session_for_test().selection = std::collections::BTreeSet::from([other]);
+    h.run_steps(2);
+    h.state_mut().run_command_for_test("edit.redo");
+    h.run_steps(2);
+    let redone = h.render().unwrap();
+    assert_eq!(bounds(&mut h, id).min, DVec3::new(0.0, 64.0, 0.0));
+    h.run_steps(2);
+    assert!(redone == h.render().unwrap(), "redo brings back a selection the scene was not built with, so it is rebuilt whole");
+}
+
+#[test]
 fn snapping_prefers_corners_then_grid() {
     use mapcraft_geom::{Aabb, DVec3};
     let (mut h, _settings) = editor();

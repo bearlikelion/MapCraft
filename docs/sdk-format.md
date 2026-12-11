@@ -159,6 +159,11 @@ remove = ["landmark", "spawnflags"]           # keys removed
 to = "info_player_start"
 single = true                                 # only the first entity that becomes this class is kept
 
+[classes.trigger_multiple]
+to = "bhop_zone"
+names = ["bhop"]                              # only entities whose targetname contains one of these, ignoring case
+not_names = ["nobhop"]                        # and none of these
+
 [classes.func_wall]
 world = true                                  # its brushes join the world and the entity goes
 

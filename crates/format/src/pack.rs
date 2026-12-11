@@ -3,19 +3,23 @@
 //! Packs come from strangers, so every number is checked before it is used and nothing is decoded here.
 //! [`write`] runs the same checks as [`read`] on what it wrote, so MapCraft never writes a pack the Godot addon refuses.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map as Object, Value};
 
 pub const EXTENSION: &str = "mcpck";
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 /// The map a self-contained pack carries, which needs version 3.
 pub const MAP_ENTRY: &str = "map.mcmap";
 /// The map's baked lighting (`docs/mclight-format.md`), which needs version 4.
 pub const LIGHTING_ENTRY: &str = "lighting.mclight";
 /// A ported map's sky (`docs/mcsky-format.md`), which needs version 5.
 pub const SKY_ENTRY: &str = "sky.mcsky";
+/// Where [`share_pictures`] puts the pictures models share, which needs version 6.
+const SHARED_FOLDER: &str = "textures/models/";
+/// The image `extras` key naming the shared picture an image takes the place of.
+const SHARED_KEY: &str = "mcpck";
 const MAGIC: &[u8; 4] = b"MCPK";
 const HEADER_LEN: u64 = 12;
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
@@ -147,6 +151,116 @@ pub fn without_morphs(data: Vec<u8>) -> Vec<u8> {
     out
 }
 
+fn glb_chunks(data: &[u8]) -> Option<(&[u8], &[u8])> {
+    let le32 = |at: usize| data.get(at..at + 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes);
+    if data.get(..4) != Some(b"glTF".as_slice()) || le32(16) != Some(0x4E4F_534A) {
+        return None;
+    }
+    let json_end = usize::try_from(le32(12)?).ok()?.checked_add(20)?;
+    let json = data.get(20..json_end)?;
+    if json_end == data.len() {
+        return Some((json, &[]));
+    }
+    let bin_end = usize::try_from(le32(json_end)?).ok()?.checked_add(json_end + 8)?;
+    (le32(json_end + 4) == Some(0x004E_4942)).then(|| data.get(json_end + 8..bin_end)).flatten().map(|bin| (json, bin))
+}
+
+fn assemble_glb(doc: &Value, mut bin: Vec<u8>) -> Option<Vec<u8>> {
+    let mut json = serde_json::to_vec(doc).ok()?;
+    json.resize(json.len().next_multiple_of(4), b' ');
+    bin.resize(bin.len().next_multiple_of(4), 0);
+    let total = u32::try_from(20 + json.len() + if bin.is_empty() { 0 } else { 8 + bin.len() }).ok()?;
+    let mut out = Vec::with_capacity(total as usize);
+    for word in [u32::from_le_bytes(*b"glTF"), 2, total, u32::try_from(json.len()).ok()?, 0x4E4F_534A] {
+        out.extend(word.to_le_bytes());
+    }
+    out.extend(json);
+    if !bin.is_empty() {
+        out.extend(u32::try_from(bin.len()).ok()?.to_le_bytes());
+        out.extend(b"BIN\0");
+        out.extend(bin);
+    }
+    Some(out)
+}
+
+/// Moves a GLB's embedded pictures out into `textures/models/` entries, reusing the entry in `shared` that holds the
+/// same bytes, so models that use one picture carry it once; returns the GLB and the entries it added to `shared`.
+/// Anything it cannot read comes back unchanged.
+pub fn share_pictures(data: Vec<u8>, shared: &mut HashMap<Vec<u8>, String>) -> (Vec<u8>, Vec<(String, Vec<u8>)>) {
+    let Some((mut doc, bin)) = glb_chunks(&data).and_then(|(json, bin)| Some((serde_json::from_slice::<Value>(json).ok()?, bin))) else {
+        return (data, Vec::new());
+    };
+    let view_of = |o: &Object<String, Value>| o.get("bufferView").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok());
+    let Some(root) = doc.as_object_mut() else { return (data, Vec::new()) };
+    let views: Vec<(usize, usize)> = items(root.get_mut("bufferViews"))
+        .map(|v| {
+            let at = |k: &str| v.get(k).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
+            (at("byteOffset").unwrap_or(0), at("byteLength").unwrap_or(0))
+        })
+        .collect();
+    let read_by_accessors: HashSet<usize> = items(root.get_mut("accessors")).filter_map(|a| view_of(a)).collect();
+    let mut dropped = HashSet::new();
+    let mut added = Vec::new();
+    for picture in items(root.get_mut("images")) {
+        let Some(view) = view_of(picture).filter(|v| !read_by_accessors.contains(v)) else { continue };
+        let Some(bytes) = views.get(view).and_then(|&(at, len)| bin.get(at..at.checked_add(len)?)) else { continue };
+        let Some(ext) = picture_extension(bytes) else { continue };
+        let name = match shared.get(bytes).or_else(|| added.iter().find(|(_, b)| b == bytes).map(|(n, _)| n)) {
+            Some(name) => name.clone(),
+            None => {
+                let name = format!("{SHARED_FOLDER}{}.{ext}", shared.len() + added.len());
+                added.push((name.clone(), bytes.to_vec()));
+                name
+            }
+        };
+        picture.remove("bufferView");
+        picture.insert("mimeType".into(), if ext == "png" { "image/png" } else { "image/jpeg" }.into());
+        picture.insert("extras".into(), serde_json::json!({ SHARED_KEY: name }));
+        dropped.insert(view);
+    }
+    if dropped.is_empty() {
+        return (data, Vec::new());
+    }
+    let mut renumber = vec![None; views.len()];
+    let mut packed = Vec::new();
+    let mut kept = Vec::new();
+    for (i, view) in items(root.get_mut("bufferViews")).enumerate() {
+        if dropped.contains(&i) {
+            continue;
+        }
+        let Some(bytes) = views.get(i).and_then(|&(at, len)| bin.get(at..at.checked_add(len)?)) else { return (data, Vec::new()) };
+        packed.resize(packed.len().next_multiple_of(4), 0);
+        view.insert("byteOffset".into(), packed.len().into());
+        packed.extend_from_slice(bytes);
+        renumber[i] = Some(kept.len());
+        kept.push(Value::Object(view.clone()));
+    }
+    for key in ["accessors", "images"] {
+        for holder in items(root.get_mut(key)) {
+            if let Some(i) = view_of(holder) {
+                let Some(Some(new)) = renumber.get(i) else { return (data, Vec::new()) };
+                holder.insert("bufferView".into(), (*new).into());
+            }
+        }
+    }
+    if kept.is_empty() {
+        root.remove("bufferViews");
+        root.remove("buffers");
+    } else {
+        root.insert("bufferViews".into(), Value::Array(kept));
+        root.insert("buffers".into(), serde_json::json!([{ "byteLength": packed.len() }]));
+    }
+    let Some(glb) = assemble_glb(&doc, packed) else { return (data, Vec::new()) };
+    shared.extend(added.iter().map(|(name, bytes)| (bytes.clone(), name.clone())));
+    (glb, added)
+}
+
+/// Whether a GLB names pictures shared through the pack, which needs version 6.
+fn shares_pictures(data: &[u8]) -> bool {
+    let Some(doc) = glb_chunks(data).and_then(|(json, _)| serde_json::from_slice::<Value>(json).ok()) else { return false };
+    doc.get("images").and_then(Value::as_array).into_iter().flatten().any(|i| i.pointer(&format!("/extras/{SHARED_KEY}")).is_some())
+}
+
 /// Builds a pack from `(name, bytes)` entries, sorted by name, refusing anything [`read`] would refuse.
 pub fn write(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, PackError> {
     if entries.len() > MAX_ENTRIES as usize {
@@ -171,7 +285,9 @@ pub fn write(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, PackError> {
     let mut out = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
     out.extend_from_slice(MAGIC);
     // Each pack takes the oldest version that holds its entries, so older games still read it.
-    let version: u32 = if sorted.iter().any(|(name, _)| name == SKY_ENTRY) {
+    let version: u32 = if sorted.iter().any(|(name, data)| name.ends_with(".glb") && shares_pictures(data)) {
+        6
+    } else if sorted.iter().any(|(name, _)| name == SKY_ENTRY) {
         5
     } else if sorted.iter().any(|(name, _)| name == LIGHTING_ENTRY) {
         4
@@ -218,10 +334,21 @@ pub fn load(path: &Path) -> Result<Vec<(String, Vec<u8>)>, PackError> {
 }
 
 fn validate(bytes: &[u8]) -> Result<Vec<(String, &[u8])>, PackError> {
-    let entries = entries(bytes)?;
+    let (version, entries) = entries(bytes)?;
     let mut pixels = 0;
     for (name, data) in &entries {
-        check(name, data, &mut pixels).map_err(|r| PackError::Entry(name.clone(), r))?;
+        let mut shared = Vec::new();
+        check(name, data, &mut pixels, &mut shared).map_err(|r| PackError::Entry(name.clone(), r))?;
+        for (picture, kind) in shared {
+            let bad = |why: String| PackError::Entry(name.clone(), why);
+            if version < 6 {
+                return Err(bad("shares a picture, which needs version 6".into()));
+            }
+            let found = entries.iter().find(|(entry, _)| entry.eq_ignore_ascii_case(&picture)).map(|(entry, _)| kind_of(entry));
+            if !picture.starts_with("textures/") || found != Some(Ok(kind)) {
+                return Err(bad(format!("shares {picture}, which is not a picture of its kind under textures/ in the pack")));
+            }
+        }
     }
     for (name, data) in &entries {
         if name.ends_with(".json") {
@@ -254,8 +381,8 @@ impl<'a> Cursor<'a> {
     }
 }
 
-/// The table of contents: everything about a pack except what its entries hold.
-fn entries(bytes: &[u8]) -> Result<Vec<(String, &[u8])>, PackError> {
+/// The table of contents: the version and everything about a pack except what its entries hold.
+fn entries(bytes: &[u8]) -> Result<(u32, Vec<(String, &[u8])>), PackError> {
     let total = bytes.len() as u64;
     if total > MAX_PACK_SIZE {
         return Err(invalid(format!("larger than {} MiB", MAX_PACK_SIZE >> 20)));
@@ -317,7 +444,7 @@ fn entries(bytes: &[u8]) -> Result<Vec<(String, &[u8])>, PackError> {
     if at != total {
         return Err(invalid("data after the last entry"));
     }
-    Ok(out)
+    Ok((version, out))
 }
 
 pub(crate) fn validate_name(name: &str) -> Result<(), String> {
@@ -367,10 +494,11 @@ fn stem_key(name: &str) -> String {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_ascii_lowercase()
 }
 
-fn check(name: &str, data: &[u8], pixels: &mut u64) -> Result<(), String> {
+/// Checks one entry; a model adds the shared pictures it names to `shared` for the caller to find.
+fn check(name: &str, data: &[u8], pixels: &mut u64, shared: &mut Vec<(String, Kind)>) -> Result<(), String> {
     match kind_of(name)? {
         Kind::Material => crate::pack_material::Material::read(data).map(|_| ()),
-        Kind::Glb => glb(data, pixels),
+        Kind::Glb => glb(data, pixels, shared),
         Kind::Map => match serde_json::from_slice::<Value>(data).map_err(|e| format!("is not a MapCraft map: {e}"))?.get("format").and_then(Value::as_str) {
             Some("mapcraft.map") => Ok(()),
             _ => Err("is not a MapCraft map".into()),
@@ -483,7 +611,7 @@ fn jpeg_size(data: &[u8]) -> Result<(u32, u32), String> {
 }
 
 /// Checks a binary glTF before Godot sees it: the container, then everything in its JSON that could reach outside the file or run away with memory.
-fn glb(data: &[u8], pixels: &mut u64) -> Result<(), String> {
+fn glb(data: &[u8], pixels: &mut u64, shared: &mut Vec<(String, Kind)>) -> Result<(), String> {
     let le32 = |at: usize| data.get(at..at + 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes);
     if data.get(..4) != Some(b"glTF".as_slice()) {
         return Err("is not a GLB model".into());
@@ -516,7 +644,7 @@ fn glb(data: &[u8], pixels: &mut u64) -> Result<(), String> {
         data.get(json_end + 8..).ok_or("has a cut-short BIN chunk")?
     };
     let doc: Value = serde_json::from_slice(json).map_err(|e| format!("has broken JSON: {e}"))?;
-    gltf(&doc, bin, pixels)
+    gltf(&doc, bin, pixels, shared)
 }
 
 /// A JSON number that is a whole number from 0 to `max`; Godot reads every JSON number as a float.
@@ -581,7 +709,7 @@ struct View {
     stride: Option<u64>,
 }
 
-fn gltf(doc: &Value, bin: &[u8], pixels: &mut u64) -> Result<(), String> {
+fn gltf(doc: &Value, bin: &[u8], pixels: &mut u64, shared: &mut Vec<(String, Kind)>) -> Result<(), String> {
     let root = object(doc, "JSON")?;
     extensions_allowed(doc, 0)?;
     for key in ["extensionsUsed", "extensionsRequired"] {
@@ -657,12 +785,16 @@ fn gltf(doc: &Value, bin: &[u8], pixels: &mut u64) -> Result<(), String> {
         if picture.contains_key("uri") {
             return Err("has a picture outside the file (uri)".into());
         }
-        let view = index(picture.get("bufferView"), &views).ok_or("has a picture without a buffer view")?;
         let kind = match picture.get("mimeType").and_then(Value::as_str) {
             Some("image/png") => Kind::Png,
             Some("image/jpeg") => Kind::Jpeg,
             _ => return Err("has a picture that is not image/png or image/jpeg".into()),
         };
+        if let Some(name) = picture.get("extras").and_then(|e| e.get(SHARED_KEY)).and_then(Value::as_str).filter(|_| !picture.contains_key("bufferView")) {
+            shared.push((name.to_string(), kind));
+            continue;
+        }
+        let view = index(picture.get("bufferView"), &views).ok_or("has a picture without a buffer view")?;
         let bytes = usize::try_from(view.offset)
             .ok()
             .zip(usize::try_from(view.offset + view.length).ok())
@@ -1011,8 +1143,8 @@ mod tests {
     fn bad_headers_are_refused() {
         assert!(reason(read(b"PK\x03\x04 zip file")).contains("not a MapCraft pack"));
         let mut newer = write(&good()).unwrap();
-        newer[4] = 6;
-        assert!(reason(read(&newer)).contains("version 6"));
+        newer[4] = 7;
+        assert!(reason(read(&newer)).contains("version 7"));
         assert!(reason(read(&raw(&[], u32::MAX, &[]))).contains("at most 1024"));
         assert!(reason(read(&raw(&[], MAX_ENTRIES + 1, &[]))).contains("at most 1024"));
     }
@@ -1186,6 +1318,30 @@ mod tests {
         let (mut json, bin) = model();
         edit(&mut json);
         write_err("models/a.glb", glb(&json, &bin))
+    }
+
+    #[test]
+    fn models_carry_a_shared_picture_once() {
+        let (json, bin) = model();
+        let whole = glb(&json, &bin);
+        let mut shared = HashMap::new();
+        let (a, pictures) = share_pictures(whole.clone(), &mut shared);
+        let (b, again) = share_pictures(whole.clone(), &mut shared);
+        assert_eq!(pictures, vec![entry("textures/models/0.png", png(2, 2))]);
+        assert!(again.is_empty());
+        assert_eq!(a, b);
+        let (_, slim) = glb_chunks(&a).unwrap();
+        assert_eq!(slim[..42], bin[..42], "the mesh data stays where its accessors read it");
+        assert_eq!(slim.len(), 44);
+        let mut entries = vec![entry("models/a.glb", a.clone()), entry("models/b.glb", b)];
+        entries.extend(pictures);
+        let bytes = write(&entries).unwrap();
+        assert_eq!(bytes[4], 6);
+        let mut older = bytes.clone();
+        older[4] = 5;
+        assert!(reason(read(&older)).contains("needs version 6"));
+        assert!(write_err("models/a.glb", a).contains("shares textures/models/0.png"));
+        assert_eq!(write(&[entry("models/a.glb", whole)]).unwrap()[4], 1, "a model with its own pictures stays version 1");
     }
 
     #[test]

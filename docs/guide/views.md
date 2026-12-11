@@ -93,6 +93,10 @@ An orbit turns around the surface you pressed on, or around a point ahead of the
 
 While the right button is down, single keys only fly; shortcuts with `Ctrl` still work.
 
+The arrow keys nudge the selection one grid step the way they point on screen, along the nearest axis.
+While the camera looks about level, up and down raise and lower it; once it looks steeply down, they push it away and pull it back along the ground.
+Hold `Alt` for the other of the two.
+
 The fly speed starts at 512 units per second.
 The status bar shows it while you change it, and **Edit > Preferences** (`Ctrl+Comma`) sets it too.
 

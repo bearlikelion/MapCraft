@@ -28,8 +28,8 @@ pub use model::{
     to_glb,
 };
 pub use scene::{
-    BatchKey, EntityStyle, Light, LineVertex, MeshVertex, NoStyle, SELECTED_EDGE, SceneData, Sky, Slope, WORLD_EDGE, box_lines, build_scene, entity_bounds,
-    is_tool_material, world_key_shows,
+    BatchKey, EntityStyle, Light, LineVertex, MeshVertex, NoStyle, SELECTED_EDGE, SceneData, Sky, Slope, WORLD_EDGE, box_lines, build_scene, build_scene_part,
+    entity_bounds, is_tool_material, world_key_shows,
 };
 pub use sheet::{Shot, frame_camera, headless_renderer, named_views, render_sheet};
 
@@ -148,6 +148,17 @@ struct Batch {
     brush: bool,
 }
 
+/// The uploaded geometry of a scene, or of one share of a scene built in two.
+#[derive(Default)]
+struct Part {
+    batches: Vec<Batch>,
+    edges: Option<(wgpu::Buffer, u32)>,
+    /// The scene's [`scene::Wire`]: its points, its lines and how many indices those hold.
+    wire: Option<(wgpu::Buffer, wgpu::Buffer, u32)>,
+    selected_edges: Option<(wgpu::Buffer, u32)>,
+    translucent: Option<(wgpu::Buffer, u32)>,
+}
+
 /// Triangles of a compiled map in one material, with the light its compiler baked into them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BakePart {
@@ -253,14 +264,10 @@ pub struct Renderer {
     pixelated: bool,
     /// Materials uploaded as skies.
     skies: std::collections::HashSet<String>,
-    batches: Vec<Batch>,
-    edges: Option<(wgpu::Buffer, u32)>,
-    /// The scene's [`scene::Wire`]: its points, its lines and how many indices those hold.
-    wire: Option<(wgpu::Buffer, wgpu::Buffer, u32)>,
-    selected_edges: Option<(wgpu::Buffer, u32)>,
+    /// The unselected nodes' share of a scene built in two, then the selected nodes' share or the whole scene.
+    parts: [Part; 2],
     /// Counts the scenes set, so a 2D view knows when its lines changed.
     scene_serial: u64,
-    translucent: Option<(wgpu::Buffer, u32)>,
     lights: Vec<Light>,
     ambient: [f32; 3],
     minlight: [f32; 3],
@@ -544,12 +551,8 @@ impl Renderer {
             lightmaps: Vec::new(),
             bake_stale: false,
             materials: HashMap::new(),
-            batches: Vec::new(),
-            edges: None,
-            wire: None,
-            selected_edges: None,
+            parts: Default::default(),
             scene_serial: 0,
-            translucent: None,
             lights: Vec::new(),
             ambient: [0.0; 3],
             minlight: [0.0; 3],
@@ -905,31 +908,22 @@ impl Renderer {
     }
 
     pub fn set_scene(&mut self, scene: &SceneData) {
+        self.parts[0] = Part::default();
+        self.set_selected(scene);
+    }
+
+    /// Uploads the unselected nodes' share of a scene built in two; [`Self::set_selected`] gives the other share.
+    pub fn set_rest(&mut self, scene: &SceneData) {
+        self.parts[0] = self.upload(scene);
+    }
+
+    /// Uploads the selected nodes' share of a scene built in two, with the lights, sky and shaders of the whole map.
+    pub fn set_selected(&mut self, scene: &SceneData) {
         for warning in &scene.environment_warnings {
             log::warn!("{warning}");
         }
-        let buffer = |label: &str, data: &[u8]| {
-            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: data, usage: wgpu::BufferUsages::VERTEX })
-        };
-        let all = scene.batches.iter().map(|(k, v)| (k.clone(), v, true)).chain(scene.points.iter().map(|(k, v)| (k.clone(), v, false)));
-        self.batches = all
-            .filter(|(_, v, _)| !v.is_empty())
-            .map(|(key, v, brush)| Batch { key, buffer: buffer("batch", bytemuck::cast_slice(v)), count: v.len() as u32, brush })
-            .collect();
-        let lines = |v: &[LineVertex]| (!v.is_empty()).then(|| (buffer("lines", bytemuck::cast_slice(v)), v.len() as u32));
+        self.parts[1] = self.upload(scene);
         self.scene_serial = self.scene_serial.wrapping_add(1);
-        self.edges = lines(&scene.edges);
-        self.wire = (!scene.wire.lines.is_empty()).then(|| {
-            let lines = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("wire"),
-                contents: bytemuck::cast_slice(&scene.wire.lines),
-                usage: wgpu::BufferUsages::INDEX,
-            });
-            (buffer("wire", bytemuck::cast_slice(&scene.wire.points)), lines, scene.wire.lines.len() as u32)
-        });
-        self.selected_edges = lines(&scene.selected_edges);
-        self.translucent =
-            (!scene.translucent.is_empty()).then(|| (buffer("translucent", bytemuck::cast_slice(&scene.translucent)), scene.translucent.len() as u32));
         self.lights = scene.lights.clone();
         self.ambient = scene.ambient;
         self.minlight = scene.minlight;
@@ -940,6 +934,36 @@ impl Renderer {
         self.playing = (scene.playing.iter()).map(|p| (p.clone(), old.iter().find(|(o, ..)| same(o, p)).and_then(|(_, start, _)| *start), None)).collect();
         self.posed.clear();
         self.pose_models();
+    }
+
+    fn upload(&self, scene: &SceneData) -> Part {
+        let buffer = |label: &str, data: &[u8]| {
+            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: data, usage: wgpu::BufferUsages::VERTEX })
+        };
+        let all = scene.batches.iter().map(|(k, v)| (k.clone(), v, true)).chain(scene.points.iter().map(|(k, v)| (k.clone(), v, false)));
+        let lines = |v: &[LineVertex]| (!v.is_empty()).then(|| (buffer("lines", bytemuck::cast_slice(v)), v.len() as u32));
+        Part {
+            batches: all
+                .filter(|(_, v, _)| !v.is_empty())
+                .map(|(key, v, brush)| Batch { key, buffer: buffer("batch", bytemuck::cast_slice(v)), count: v.len() as u32, brush })
+                .collect(),
+            edges: lines(&scene.edges),
+            wire: (!scene.wire.lines.is_empty()).then(|| {
+                let lines = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("wire"),
+                    contents: bytemuck::cast_slice(&scene.wire.lines),
+                    usage: wgpu::BufferUsages::INDEX,
+                });
+                (buffer("wire", bytemuck::cast_slice(&scene.wire.points)), lines, scene.wire.lines.len() as u32)
+            }),
+            selected_edges: lines(&scene.selected_edges),
+            translucent: (!scene.translucent.is_empty())
+                .then(|| (buffer("translucent", bytemuck::cast_slice(&scene.translucent)), scene.translucent.len() as u32)),
+        }
+    }
+
+    fn batches(&self) -> impl Iterator<Item = &Batch> {
+        self.parts.iter().flat_map(|p| &p.batches)
     }
 
     /// Draws the live brushes in Lit while the bake shows an older map, keeping the bake for later.
@@ -1181,7 +1205,7 @@ impl Renderer {
             let solid = !camera.is_2d() && mode != RenderMode::Wireframe;
             // Shaded faces draw in a second pass, so their screen texture can hold everything drawn before them.
             let shaded: Vec<(&Batch, &GodotShader)> =
-                self.batches.iter().filter(|b| solid && !(baked && b.brush)).filter_map(|b| Some((b, self.godot_for(b.key.shader?).ok()?))).collect();
+                self.batches().filter(|b| solid && !(baked && b.brush)).filter_map(|b| Some((b, self.godot_for(b.key.shader?).ok()?))).collect();
             let mut pass = begin_pass(&mut encoder, target, Some(bg), !shaded.is_empty());
             let godot_sky = self.godot_for(ROOT).ok().filter(|_| solid && self.show_sky);
             if let Some(p) = godot_sky {
@@ -1202,7 +1226,7 @@ impl Renderer {
                 if camera.is_2d() || mode == RenderMode::Wireframe {
                     return;
                 }
-                for batch in self.batches.iter().filter(|b| !(baked && (b.brush || (blends && !b.key.blend.is_empty())))).chain(&self.posed) {
+                for batch in self.batches().filter(|b| !(baked && (b.brush || (blends && !b.key.blend.is_empty())))).chain(&self.posed) {
                     let material = batch.key.material.as_str();
                     if shaded.iter().any(|(b, _)| std::ptr::eq(*b, batch)) {
                         continue;
@@ -1270,7 +1294,7 @@ impl Renderer {
             }
             draw_batches(&mut pass, true, false);
             // Triggers and other tool faces do not show in the game a bake stands for.
-            if let Some((b, n)) = self.translucent.as_ref().filter(|_| !camera.is_2d() && mode != RenderMode::Wireframe && !baked) {
+            for (b, n) in self.parts.iter().filter_map(|p| p.translucent.as_ref()).filter(|_| !camera.is_2d() && mode != RenderMode::Wireframe && !baked) {
                 pass.set_pipeline(&self.translucent_pipeline);
                 pass.set_bind_group(1, &self.white, &[]);
                 pass.set_bind_group(3, &self.white, &[]);
@@ -1279,18 +1303,19 @@ impl Renderer {
             }
             if camera.is_2d() || mode == RenderMode::Wireframe {
                 pass.set_pipeline(if camera.is_2d() { &self.overlay_pipeline } else { &self.line_pipeline });
-                if let Some((b, n)) = &self.edges {
+                for (b, n) in self.parts.iter().filter_map(|p| p.edges.as_ref()) {
                     pass.set_vertex_buffer(0, b.slice(..));
                     pass.draw(0..*n, 0..1);
                 }
-                if let Some((points, lines, n)) = &self.wire {
+                for (points, lines, n) in self.parts.iter().filter_map(|p| p.wire.as_ref()) {
                     pass.set_vertex_buffer(0, points.slice(..));
                     pass.set_index_buffer(lines.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..*n, 0, 0..1);
                 }
             }
             pass.set_pipeline(&self.overlay_pipeline);
-            for (b, n) in self.selected_edges.iter().chain(overlay_buf.as_ref().map(|b| (b.clone(), overlay.len() as u32)).as_ref()) {
+            let selected = self.parts.iter().filter_map(|p| p.selected_edges.as_ref());
+            for (b, n) in selected.chain(overlay_buf.as_ref().map(|b| (b.clone(), overlay.len() as u32)).as_ref()) {
                 pass.set_vertex_buffer(0, b.slice(..));
                 pass.draw(0..*n, 0..1);
             }

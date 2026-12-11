@@ -353,6 +353,7 @@ These cannot be rebound.
 | Move a clip point | `Drag the point` |
 | Move a brush entity's origin | `Drag its handle in a 2D view` |
 | Nudge the selection one grid step, or the picked handles in the Vertex tool | `Arrow keys` |
+| Nudge the selection along the ground or up and down, whichever the 3D view's arrows do not | `Alt+Up, Alt+Down` |
 | Nudge the selection one unit | `Shift+Arrow keys` |
 | Nudge a copy of the selection, leaving the original | `Ctrl+Arrow keys` |
 | Move a copy of the selection, leaving the original | `Ctrl+Drag` |

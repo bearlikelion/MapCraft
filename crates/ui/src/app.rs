@@ -11,7 +11,7 @@ use egui::{Pos2, Rect, Vec2};
 use mapcraft_engine::{Issue, SelectMode, Session};
 use mapcraft_geom::{Aabb, DVec3};
 use mapcraft_map::{Map, NodeId, NodeKind};
-use mapcraft_render::{Camera, RenderMode, Renderer, Target, View, build_scene, frame_camera};
+use mapcraft_render::{Camera, RenderMode, Renderer, Target, View, build_scene_part, frame_camera};
 use mapcraft_sdk::Sdk;
 
 use crate::dialogs::Dialogs;
@@ -133,6 +133,10 @@ pub struct MapCraftApp {
     pub(crate) drag: Drag,
     pub(crate) render_mode: RenderMode,
     pub(crate) scene_dirty: bool,
+    /// Selected nodes edits wrote since the scene was built, whose share of it is all that needs rebuilding.
+    pub(crate) touched: BTreeSet<NodeId>,
+    /// The selection the scene was built whole with; `None` when the map draws through prefabs, mirrors, links or booleans.
+    scene_selection: Option<BTreeSet<NodeId>>,
     /// When a key last went to the editor, in egui's time.
     typed_at: f64,
     pub(crate) status: String,
@@ -235,6 +239,8 @@ pub struct MapCraftApp {
     pub(crate) inspector_focus: Option<egui::Id>,
     /// Corners and entity origins drags snap to, rebuilt after the map changes.
     pub(crate) snap_points: Option<Vec<(NodeId, DVec3)>>,
+    /// Nodes edited since `snap_points` was built, whose points there are out of date.
+    pub(crate) snap_stale: BTreeSet<NodeId>,
     /// [`Self::target_names`] of the map as it is, until it changes.
     pub(crate) targets: std::cell::OnceCell<std::rc::Rc<Vec<(String, String)>>>,
     /// Bounds of every brush and point entity the views show, until the map changes, so a pick passes by what its ray misses.
@@ -349,6 +355,8 @@ impl MapCraftApp {
             drag: Drag::None,
             render_mode: RenderMode::Textured,
             scene_dirty: true,
+            touched: BTreeSet::new(),
+            scene_selection: None,
             typed_at: f64::NEG_INFINITY,
             status: gpu_error.unwrap_or_default(),
             output: Vec::new(),
@@ -416,6 +424,7 @@ impl MapCraftApp {
             inspector_help: false,
             inspector_focus: None,
             snap_points: None,
+            snap_stale: BTreeSet::new(),
             targets: Default::default(),
             boxes: Default::default(),
             snap_mark: None,
@@ -777,9 +786,21 @@ impl MapCraftApp {
     }
 
     pub(crate) fn mark_changed(&mut self) {
-        self.scene_dirty = true;
+        let touched = self.session.take_touched();
+        let (map, selection) = (&self.session.map, &self.session.selection);
+        let selected = |id: &NodeId| selection.contains(id) || map.ancestors(*id).iter().any(|a| selection.contains(a));
+        // An edit that wrote selected nodes alone, as a drag does each step, leaves the rest of the scene as built.
+        match touched.filter(|t| !t.is_empty() && t.iter().all(selected)) {
+            Some(t) => {
+                self.snap_stale.extend(&t);
+                self.touched.extend(t);
+            }
+            None => {
+                self.scene_dirty = true;
+                self.snap_points = None;
+            }
+        }
         self.bake.changed();
-        self.snap_points = None;
         self.targets.take();
         self.boxes.take();
         if let Some(notice) = self.session.notice.take() {
@@ -933,32 +954,56 @@ impl MapCraftApp {
         ctx.text_edit_focused() && now - self.typed_at < TYPING_PAUSE
     }
 
+    /// Whether the views show an older map than the session holds.
+    pub(crate) fn scene_pending(&self) -> bool {
+        self.scene_dirty || !self.touched.is_empty()
+    }
+
     pub(crate) fn rebuild_scene(&mut self) {
         self.targets.take();
         self.boxes.take();
         self.update_display();
         let picked = self.shown_faces();
+        let touched = std::mem::take(&mut self.touched);
         let Some(gpu) = &mut self.gpu else { return };
         let map = self.display.as_ref().map_or(&self.session.map, |(m, _)| m);
-        let faces = map.nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces);
+        let selection = &self.session.selection;
+        // Smoothed normals reach across brushes, so moving a phong brush redraws its neighbors too.
+        let smooth = touched.iter().any(|id| map.get(*id).is_some_and(|n| n.kind.brush().is_some())) && {
+            let phong = mapcraft_map::Phong::of(map);
+            touched.iter().any(|id| phong.covers(*id))
+        };
+        // With the selection and every node outside it as the scene was built with, only the selection's share is rebuilt.
+        let own = !self.scene_dirty && !smooth && self.display.is_none() && self.scene_selection.as_ref() == Some(selection);
+        let nodes: Vec<&mapcraft_map::Node> = if own { touched.iter().filter_map(|id| map.get(*id)).collect() } else { map.nodes().map(|(_, n)| n).collect() };
+        let faces = nodes.iter().filter_map(|n| n.kind.brush()).flat_map(|b| &b.faces);
         let mut names: BTreeSet<String> = faces.flat_map(|f| [Some(f.material.as_str()), f.blend_layer()].into_iter().flatten().map(String::from)).collect();
-        names.extend(map.nodes().flat_map(|(_, n)| n.shader_materials()).map(String::from));
+        names.extend(nodes.iter().flat_map(|n| n.shader_materials()).map(String::from));
         self.project.upload_materials(&mut gpu.renderer, names.iter().map(String::as_str));
-        self.project.prepare_models(map, &mut gpu.renderer, &mut self.output);
+        self.project.prepare_models(&nodes, &mut gpu.renderer, &mut self.output);
         let renderer = &gpu.renderer;
         let view = &self.prefs.get().view;
         let slope = view.slope_colors.then_some(mapcraft_render::Slope { walkable: view.slope_walkable, surfable: view.slope_surfable });
-        let selection = &self.session.selection;
-        let scene = build_scene(map, selection, &picked, &|m| renderer.material_size(m), &self.project, view.colorize, slope);
+        let build = |selected| build_scene_part(map, selection, &picked, &|m| renderer.material_size(m), &self.project, view.colorize, slope, selected);
+        let rest = (!own).then(|| build(false));
+        let scene = build(true);
         if self.environment_warnings != scene.environment_warnings {
             self.output.extend(scene.environment_warnings.iter().map(|warning| format!("Environment: {warning}")));
             self.environment_warnings.clone_from(&scene.environment_warnings);
         }
-        gpu.renderer.set_scene(&scene);
-        gpu.renderer.set_bake_stale(self.bake.stale(map));
+        if let Some(rest) = &rest {
+            gpu.renderer.set_rest(rest);
+            self.scene_selection = self.display.is_none().then(|| selection.clone());
+        }
+        gpu.renderer.set_selected(&scene);
+        gpu.renderer.set_bake_stale(self.bake.stale(map, own.then_some(&touched)));
         let see_through: BTreeSet<String> = gpu.renderer.see_through_materials().map(String::from).collect();
         self.session.see_through = see_through;
         self.scene_dirty = false;
+        if !own {
+            // A whole rebuild shows every edit so far, so none of them counts against the next one.
+            self.session.take_touched();
+        }
     }
 
     /// The picked faces, and the faces of boolean results lying on them, as the views mark them.
@@ -996,6 +1041,11 @@ impl MapCraftApp {
     pub fn session_for_test(&mut self) -> &mut Session {
         self.mark_changed();
         &mut self.session
+    }
+
+    /// Whether the whole scene waits to be rebuilt, and whether the selection's share of it does, for tests.
+    pub fn scene_pending_for_test(&self) -> (bool, bool) {
+        (self.scene_dirty, !self.touched.is_empty())
     }
 
     /// The Rotate tool's turn step, for tests.
@@ -2683,7 +2733,7 @@ impl eframe::App for MapCraftApp {
         self.fit_stretched();
         self.uv_hovered = None;
         let typing = self.typing(&ctx);
-        if self.scene_dirty && !typing {
+        if self.scene_pending() && !typing {
             self.rebuild_scene();
         }
         egui::Panel::top("menu").show(ui, |ui| {
@@ -2735,7 +2785,7 @@ impl eframe::App for MapCraftApp {
             self.frame_pending = false;
             self.frame_all();
         }
-        if self.scene_dirty {
+        if self.scene_pending() {
             ctx.request_repaint();
         }
     }

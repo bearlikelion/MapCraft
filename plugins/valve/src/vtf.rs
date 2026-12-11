@@ -1,4 +1,4 @@
-//! Decodes one picture from a Valve texture (VTF): frame 0, face 0, the largest mip that fits; and encodes a picture as one.
+//! Decodes one picture from a Valve texture (VTF): frame 0, one face, the largest mip that fits; and encodes a picture as one.
 
 const RGBA8888: u32 = 0;
 const ABGR8888: u32 = 1;
@@ -13,6 +13,7 @@ const DXT3: u32 = 14;
 const DXT5: u32 = 15;
 const BGRX8888: u32 = 16;
 const DXT1_ONEBITALPHA: u32 = 20;
+const RGBA16161616F: u32 = 24;
 const ENVMAP: u32 = 0x4000;
 
 /// Width, height and RGBA8 pixels, rows top to bottom.
@@ -132,9 +133,28 @@ fn decode_plain(data: &[u8], format: u32, w: usize, h: usize) -> Option<Vec<u8>>
         BGR888 => (3, |p| [p[2], p[1], p[0], 255]),
         I8 => (1, |p| [p[0], p[0], p[0], 255]),
         IA88 => (2, |p| [p[0], p[0], p[0], p[1]]),
+        RGBA16161616F => return Some(data.as_chunks::<8>().0.iter().take(w * h).flat_map(|p| linear_half(p)).collect()),
         _ => return None,
     };
     Some(data.chunks_exact(bytes).take(w * h).flat_map(order).collect())
+}
+
+fn half(bits: u16) -> f32 {
+    let exponent = i32::from(bits >> 10 & 0x1f);
+    let mantissa = f32::from(bits & 0x3ff);
+    let magnitude = match exponent {
+        0 => mantissa * 2f32.powi(-24),
+        31 => f32::INFINITY,
+        _ => (1.0 + mantissa / 1024.0) * 2f32.powi(exponent - 15),
+    };
+    if bits & 0x8000 != 0 { -magnitude } else { magnitude }
+}
+
+/// A linear half float RGBA texel as sRGB bytes, clamped as SourceGD's sky clamps HDR faces.
+fn linear_half(p: &[u8]) -> [u8; 4] {
+    let at = |i: usize| half(u16::from_le_bytes([p.get(i).copied().unwrap_or(0), p.get(i + 1).copied().unwrap_or(0)])).clamp(0.0, 1.0);
+    let srgb = |c: f32| (if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 } * 255.0).round() as u8;
+    [srgb(at(0)), srgb(at(2)), srgb(at(4)), (at(6) * 255.0).round() as u8]
 }
 
 /// Every `step`th pixel of every `step`th row.
@@ -160,8 +180,8 @@ struct Layout {
     format: u32,
 }
 
-/// Frame 0, face 0 of the largest mip no wider or taller than `max`, else of the smallest mip.
-fn layout(vtf: &[u8], max: usize) -> Result<Layout, String> {
+/// Frame 0, `face` of the largest mip no wider or taller than `max`, else of the smallest mip.
+fn layout(vtf: &[u8], max: usize, face: usize) -> Result<Layout, String> {
     if !vtf.starts_with(b"VTF\0") {
         return Err("not a VTF file".into());
     }
@@ -191,9 +211,12 @@ fn layout(vtf: &[u8], max: usize) -> Result<Layout, String> {
     }
     let size = |m: usize| image_size(format, (width >> m).max(1), (height >> m).max(1));
     let len = size(mip).ok_or_else(|| format!("VTF image format {format} is not supported"))?;
+    if face >= faces {
+        return Err(format!("the VTF has no face {face}"));
+    }
     let copies = frames.checked_mul(faces * depth).ok_or("bad VTF frame count")?;
     let skip = (mip + 1..mips).try_fold(0usize, |sum, m| size(m)?.checked_mul(copies)?.checked_add(sum)).ok_or("bad VTF mip sizes")?;
-    let at = start.checked_add(skip).ok_or("bad VTF offset")?;
+    let at = len.checked_mul(face * depth).and_then(|f| start.checked_add(skip)?.checked_add(f)).ok_or("bad VTF offset")?;
     Ok(Layout { at, len, w, h, format })
 }
 
@@ -202,14 +225,19 @@ pub fn full_size(header: &[u8]) -> (u32, u32) {
     (u16_at(header, 16) as u32, u16_at(header, 18) as u32)
 }
 
-/// How many leading bytes of the file `decode` reads, worked out from its header.
-pub fn needed(header: &[u8], max: usize) -> Option<usize> {
-    layout(header, max).ok().map(|l| l.at.saturating_add(l.len))
+/// How many leading bytes of the file `decode_face` reads for `face`, worked out from its header.
+pub fn needed(header: &[u8], max: usize, face: usize) -> Option<usize> {
+    layout(header, max, face).ok().map(|l| l.at.saturating_add(l.len))
 }
 
 /// Frame 0, face 0 of the largest mip no wider or taller than `max`, shrunk to fit when every mip is larger.
 pub fn decode(vtf: &[u8], max: usize) -> Result<Picture, String> {
-    let Layout { at, len, w, h, format } = layout(vtf, max)?;
+    decode_face(vtf, max, 0)
+}
+
+/// Frame 0, `face` of an environment map (right, left, back, front, up, down), as [`decode`] reads face 0.
+pub fn decode_face(vtf: &[u8], max: usize, face: usize) -> Result<Picture, String> {
+    let Layout { at, len, w, h, format } = layout(vtf, max, face)?;
     let data = vtf.get(at..at.saturating_add(len)).ok_or("the VTF is truncated")?;
     let rgba = match format {
         DXT1 | DXT1_ONEBITALPHA | DXT3 | DXT5 => decode_dxt(data, format, w, h),
@@ -332,9 +360,26 @@ mod tests {
         let (w, h, rgba) = decode(&file, 1024).unwrap();
         assert_eq!((w, h, &rgba[..4]), (4, 2, &[2, 1, 0, 3][..]));
         assert_eq!(decode(&file, 1).unwrap(), (1, 1, vec![3, 2, 1, 4]));
-        assert_eq!((needed(&file[..80], 2), needed(&file[..80], 1024)), (Some(88), Some(120)));
+        assert_eq!((needed(&file[..80], 2, 0), needed(&file[..80], 1024, 0)), (Some(88), Some(120)));
         assert!(decode(&file[..90], 1024).is_err());
         assert!(decode(&vtf(2, 4, 4, 1, 4242, &[]), 1024).is_err());
+    }
+
+    #[test]
+    fn decodes_the_faces_of_a_half_float_cube() {
+        // 1x1 faces: right is linear 1.0 red, back is linear 0.5 green, the rest black.
+        let texel = |r: u16, g: u16| [r.to_le_bytes(), g.to_le_bytes(), 0u16.to_le_bytes(), 0x3c00u16.to_le_bytes()].concat();
+        let mut data = texel(0x3c00, 0);
+        data.extend(texel(0, 0));
+        data.extend(texel(0, 0x3800));
+        data.extend([texel(0, 0), texel(0, 0), texel(0, 0)].concat());
+        let mut file = vtf(2, 1, 1, 1, RGBA16161616F, &data);
+        file[20..24].copy_from_slice(&ENVMAP.to_le_bytes());
+        file[26..28].copy_from_slice(&0xffffu16.to_le_bytes());
+        assert_eq!(decode_face(&file, 64, 0).unwrap(), (1, 1, vec![255, 0, 0, 255]));
+        assert_eq!(decode_face(&file, 64, 2).unwrap(), (1, 1, vec![0, 188, 0, 255]), "linear 0.5 is sRGB 188");
+        assert_eq!(needed(&file[..80], 64, 5), Some(80 + 6 * 8));
+        assert!(decode_face(&file, 64, 6).is_err(), "a cube has six faces");
     }
 
     #[test]

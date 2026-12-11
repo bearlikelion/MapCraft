@@ -323,6 +323,7 @@ void MapCraftSkyView::sync_views() {
 		material->set_shader_parameter("view_forwards", forwards);
 		material->set_shader_parameter("view_clusters", clusters);
 		material->set_shader_parameter("view_count", int(viewers.size()));
+		material->set_shader_parameter("vis_space", get_global_transform().affine_inverse());
 	}
 }
 

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
 use egui::{ColorImage, RichText, TextureHandle};
-use mapcraft_map::{Entity, Map};
+use mapcraft_map::{Entity, Node};
 use mapcraft_render::{MAX_MODEL_BYTES, Model, Renderer, load_gltf};
 use mapcraft_sdk::Vfs;
 
@@ -49,6 +49,8 @@ pub(crate) struct Models {
     previews: HashMap<String, Option<TextureHandle>>,
     /// Models loading only to be pictured, which leave memory once they are.
     previewing: HashSet<String>,
+    /// The model the Models tab asks about deleting.
+    deleting: Option<String>,
 }
 
 impl Default for Models {
@@ -70,6 +72,7 @@ impl Default for Models {
             chosen: None,
             previews: HashMap::new(),
             previewing: HashSet::new(),
+            deleting: None,
         }
     }
 }
@@ -160,6 +163,11 @@ impl Models {
 
     pub fn get(&self, path: &str) -> Option<Arc<Model>> {
         self.loaded.get(path)?.clone()
+    }
+
+    /// The file of a model in one of the player's own folders, the only models the Models tab deletes.
+    fn own_file(&self, path: &str) -> Option<PathBuf> {
+        self.vfs.find(path).filter(|f| self.custom_roots.iter().any(|r| f.starts_with(r)))
     }
 
     pub fn busy(&self) -> bool {
@@ -312,10 +320,10 @@ impl crate::project::Project {
         })
     }
 
-    /// Queues the models `map` uses and uploads the textures of loaded ones the renderer lacks.
+    /// Queues the models `nodes` use and uploads the textures of loaded ones the renderer lacks.
     /// Models plugins read load right away, since a plugin cannot leave the editor's thread.
-    pub fn prepare_models(&mut self, map: &Map, renderer: &mut Renderer, problems: &mut Vec<String>) {
-        let paths: BTreeSet<String> = map.nodes().filter(|(_, n)| n.children.is_empty()).filter_map(|(_, n)| self.model_path(n.kind.entity()?)).collect();
+    pub fn prepare_models(&mut self, nodes: &[&Node], renderer: &mut Renderer, problems: &mut Vec<String>) {
+        let paths: BTreeSet<String> = nodes.iter().filter(|n| n.children.is_empty()).filter_map(|n| self.model_path(n.kind.entity()?)).collect();
         for p in paths {
             if model_file(&p).is_some() {
                 self.models.request(&p);
@@ -442,7 +450,16 @@ impl MapCraftApp {
         }
         ui.separator();
         let mut pick = None;
+        let mut delete = None;
         let mut missing = Vec::new();
+        let menu = |r: &egui::Response, name: &str, delete: &mut Option<String>| {
+            r.context_menu(|ui| {
+                let button = ui.add_enabled(models.custom.contains(name), crate::icons::button(Some("trash_can"), "Delete"));
+                if button.on_disabled_hover_text("Only models in your own folders can be deleted here").clicked() {
+                    *delete = Some(name.to_string());
+                }
+            });
+        };
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
         if self.show_model_thumbs {
             crate::panels::tile_grid(ui, &names, |ui, name| {
@@ -459,7 +476,9 @@ impl MapCraftApp {
                         ui.add_sized(size, egui::Button::new("…").selected(selected))
                     }
                 };
-                if r.on_hover_text(name).clicked() {
+                let r = r.on_hover_text(name);
+                menu(&r, name, &mut delete);
+                if r.clicked() {
                     pick = Some(name.clone());
                 }
                 ui.add(egui::Label::new(RichText::new(name.rsplit('/').next().unwrap_or(name)).small()).truncate());
@@ -467,13 +486,16 @@ impl MapCraftApp {
         } else {
             egui::ScrollArea::vertical().auto_shrink(false).show_rows(ui, 18.0, names.len(), |ui, range| {
                 for name in names.get(range).unwrap_or_default() {
-                    if ui.selectable_label(models.chosen.as_ref() == Some(name), name).clicked() {
+                    let r = ui.selectable_label(models.chosen.as_ref() == Some(name), name);
+                    menu(&r, name, &mut delete);
+                    if r.clicked() {
                         pick = Some(name.clone());
                     }
                 }
             });
         }
         models.make_previews(ui.ctx(), renderer, cache.as_deref(), &missing);
+        models.deleting = delete.or(models.deleting.take());
         if !missing.is_empty() {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
         }
@@ -481,13 +503,54 @@ impl MapCraftApp {
             self.run_action("file.add_model");
             return;
         }
+        self.confirm_model_delete(ui.ctx());
         let Some(name) = pick else { return };
+        let models = &mut self.project.models;
         models.request(&name);
         models.chosen = Some(name.clone());
         if let Some(class) = models.class.clone() {
             self.set_tool(Tool::Entity);
             self.entity_class = class;
             self.status = format!("Click in a view to place {name}");
+        }
+    }
+
+    /// Asks before deleting the model picked for it, since its file does not come back with undo.
+    fn confirm_model_delete(&mut self, ctx: &egui::Context) {
+        let Some(name) = self.project.models.deleting.clone() else { return };
+        let Some(file) = self.project.models.own_file(&name) else {
+            self.project.models.deleting = None;
+            return;
+        };
+        let users = self.session.map.nodes().filter(|(_, n)| n.kind.entity().and_then(|e| self.project.model_path(e)).as_deref() == Some(&name)).count();
+        let mut choice = None;
+        egui::Modal::new(egui::Id::new("model-delete")).show(ctx, |ui| {
+            ui.set_max_width(460.0);
+            ui.heading(format!("Delete {name}?"));
+            ui.label(format!("This deletes {} for good; undo does not bring it back.", file.display()));
+            if users > 0 {
+                let them = if users == 1 { "1 entity in this map uses".to_string() } else { format!("{users} entities in this map use") };
+                ui.label(format!("{them} it and will show as a box."));
+            }
+            ui.horizontal(|ui| {
+                if ui.button("Delete").clicked() {
+                    choice = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    choice = Some(false);
+                }
+            });
+        });
+        if choice.is_some() {
+            self.project.models.deleting = None;
+        }
+        if choice == Some(true) {
+            self.status = match std::fs::remove_file(&file) {
+                Ok(()) => format!("Deleted {}", file.display()),
+                Err(e) => format!("Cannot delete {}: {e}", file.display()),
+            };
+            self.output.push(self.status.clone());
+            self.reload_asset_folder();
         }
     }
 }
@@ -520,6 +583,19 @@ mod tests {
         let keys = p.with_model("prop", vec![("model".into(), String::new()), ("angles".into(), "0 0 0".into())]);
         assert_eq!(keys, [("angles".to_string(), "0 0 0".to_string()), ("model".to_string(), "rock.glb".to_string())]);
         assert!(p.with_model("light", Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn only_models_in_the_players_own_folders_can_be_deleted() {
+        let (sdk, own) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(sdk.path().join("game.glb"), b"glTF").unwrap();
+        std::fs::write(own.path().join("mine.glb"), b"glTF").unwrap();
+        let roots = vec![sdk.path().to_path_buf(), own.path().to_path_buf()];
+        let m = Models { vfs: Vfs::new(roots), custom_roots: vec![own.path().to_path_buf()], ..Models::default() };
+        assert_eq!(m.own_file("mine.glb"), Some(own.path().join("mine.glb")));
+        assert_eq!(m.own_file("game.glb"), None, "the SDK's models stay");
+        assert_eq!(m.own_file("../mine.glb"), None);
+        assert_eq!(m.own_file("missing.glb"), None);
     }
 
     #[test]

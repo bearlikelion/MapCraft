@@ -162,9 +162,10 @@ impl MapCraftApp {
         let own = |p: &Path| sdk.user_textures.iter().any(|u| p.starts_with(u));
         let mut remaining = pack::MAX_PACK_SIZE;
         let mut pixels = 0u64;
+        let full = |p: &Path| format!("the map's custom textures and models pass the {} MiB a pack can carry, at {}", pack::MAX_PACK_SIZE >> 20, p.display());
         let read = |p: &Path, left: &mut u64| -> Result<Vec<u8>, String> {
-            let bytes = read_limited(p, (*left).min(pack::MAX_ENTRY_SIZE))?;
-            *left = left.saturating_sub(bytes.len() as u64);
+            let bytes = read_limited(p, pack::MAX_ENTRY_SIZE)?;
+            *left = left.checked_sub(bytes.len() as u64).ok_or_else(|| full(p))?;
             Ok(bytes)
         };
         let map = self.view_map();
@@ -215,6 +216,7 @@ impl MapCraftApp {
             pixels = pixels.saturating_add(pack::picture_pixels(&bytes).unwrap_or(0));
             entries.push((entry, bytes));
         }
+        let mut shared = std::collections::HashMap::new();
         let models: BTreeSet<String> = map.nodes().filter_map(|(_, n)| self.project.model_path(n.kind.entity()?)).collect();
         for model in models {
             let Some(path) = self.project.models.vfs.find(&model).filter(|p| own(p)) else { continue };
@@ -223,9 +225,15 @@ impl MapCraftApp {
                 continue;
             }
             let vfs = &self.project.models.vfs;
-            let glb = mapcraft_render::to_glb(read(&path, &mut remaining)?, &|uri| crate::models::read_capped(vfs, &crate::models::beside(&model, uri)?))
-                .map_err(|e| format!("{model}: {e}"))?;
-            entries.push((entry, pack::without_morphs(glb)));
+            let glb = mapcraft_render::to_glb(read_limited(&path, pack::MAX_ENTRY_SIZE)?, &|uri| {
+                crate::models::read_capped(vfs, &crate::models::beside(&model, uri)?)
+            })
+            .map_err(|e| format!("{model}: {e}"))?;
+            let (glb, pictures) = pack::share_pictures(pack::without_morphs(glb), &mut shared);
+            let size = pictures.iter().map(|(_, b)| b.len() as u64).sum::<u64>() + glb.len() as u64;
+            remaining = remaining.checked_sub(size).ok_or_else(|| full(&path))?;
+            entries.extend(pictures);
+            entries.push((entry, glb));
         }
         // A port's sky file holds what its compiled map hid behind sky faces.
         if let Some(sky) = folders(&self.session.view).into_iter().map(|f| f.join(pack::SKY_ENTRY)).find(|f| f.is_file()) {

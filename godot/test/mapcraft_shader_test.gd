@@ -2,6 +2,7 @@ class_name MapCraftShaderTest
 extends SceneTree
 
 const PATH: String = "user://mapcraft_shader_test.mcmap"
+const ENTITY_MAP: String = "res://addons/mapcraft/sdks/surfsup.tres"
 const SKY: String = "shader_type sky;\nvoid sky() { COLOR = vec3(0.1, 0.2, 0.9); }\n"
 const SPATIAL: String = "shader_type spatial;\nuniform vec3 tint = vec3(1.0, 0.0, 0.0);\n" \
 		+ "void fragment() { ALBEDO = tint; }\n"
@@ -72,6 +73,17 @@ func _initialize() -> void:
 			and skipped.get_shader_parameter("albedo") == null, "garbage parameters are skipped")
 	map.free()
 
+	map = _build_tinted({"rendermode": "1", "rendercolor": "187 0 0", "renderamt": "210"})
+	var tinted: BaseMaterial3D = _entity_material(map)
+	var red: Color = Color(187.0 / 255.0, 0, 0, 210.0 / 255.0)
+	_expect(tinted != null and tinted.albedo_color.is_equal_approx(red) \
+			and tinted.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA, \
+			"a brush entity's render color and amount tint and blend its faces")
+	map.free()
+	map = _build_tinted({"rendermode": "0", "rendercolor": "255 255 255", "renderamt": "255"})
+	_expect(_entity_material(map) == null, "an untinted opaque brush entity keeps its materials")
+	map.free()
+
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
 	print("mapcraft shader test: %d failures" % _failures)
 	quit(1 if _failures > 0 else 0)
@@ -111,6 +123,56 @@ func _build(world_shader: String, brush_shaders: Array, params: Array = []) -> M
 	map.map_file = PATH
 	_expect(map.build() == OK, "map builds")
 	return map
+
+
+func _build_tinted(properties: Dictionary) -> MapCraftMap:
+	var pairs: Array = []
+	for key: String in properties:
+		pairs.append([key, properties[key]])
+	var corners: Array = [[0, 0, 0], [64, 0, 0], [64, 64, 0], [0, 64, 0]]
+	var faces: Array = []
+	for axis: int in 3:
+		for side: int in 2:
+			var polygon: Array = []
+			for corner: Array in corners:
+				var point: Array = [corner[0], corner[1], corner[2]]
+				point[2] = side * 64
+				polygon.append([point[(axis + 1) % 3], point[(axis + 2) % 3], point[axis]])
+			if side == 1:
+				polygon.reverse()
+			faces.append({
+				"id": 100 + axis * 2 + side, "material": "checker",
+				"u": {"axis": [1, 0, 0], "offset": 0, "scale": 1},
+				"v": {"axis": [0, -1, 0], "offset": 0, "scale": 1},
+				"polygon": polygon,
+			})
+	var entity: Dictionary = {
+		"id": 2, "type": "entity", "classname": "func_illusionary", "properties": pairs,
+		"children": [{"id": 3, "type": "brush", "faces": faces}],
+	}
+	var doc: Dictionary = {"format": "mapcraft.map", "schema_version": 4, "map": {"root": {
+		"id": 1, "type": "world", "classname": "worldspawn", "children": [entity],
+	}}}
+	var map: MapCraftMap = MapCraftMap.new()
+	var file: FileAccess = FileAccess.open(PATH, FileAccess.WRITE)
+	if file == null:
+		_expect(false, "cannot write test map")
+		return map
+	file.store_string(JSON.stringify(doc))
+	file.close()
+	map.map_file = PATH
+	map.entity_map = load(ENTITY_MAP) as MapCraftEntityMap
+	_expect(map.build() == OK, "map builds")
+	return map
+
+
+func _entity_material(map: MapCraftMap) -> BaseMaterial3D:
+	var meshes: Array[Node] = map.find_children("Mesh", "MeshInstance3D", true, false)
+	for node: Node in meshes:
+		var mesh: MeshInstance3D = node as MeshInstance3D
+		if mesh.get_parent() != map and mesh.mesh != null and mesh.mesh.get_surface_count() > 0:
+			return mesh.get_surface_override_material(0) as BaseMaterial3D
+	return null
 
 
 func _sky_material(map: MapCraftMap) -> Material:

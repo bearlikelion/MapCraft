@@ -27,7 +27,8 @@ impl Session {
             let Some(node) = e.node(id).cloned() else { continue };
             match node.kind {
                 NodeKind::Entity(mut ent) => {
-                    let Some(rule) = rules.classes.get(&ent.classname).or_else(|| rules.classes.get(&ent.classname.to_ascii_lowercase())) else {
+                    let rule = rules.classes.get(&ent.classname).or_else(|| rules.classes.get(&ent.classname.to_ascii_lowercase()));
+                    let Some(rule) = rule.filter(|r| r.applies_to(ent.get("targetname").unwrap_or_default())) else {
                         continue;
                     };
                     let class = rule.to.clone().unwrap_or_else(|| ent.classname.clone());
@@ -151,5 +152,16 @@ mod tests {
             s.map.get(wall).is_some() && s.map.get(tp).is_some_and(|n| n.kind.entity().is_some_and(|e| e.classname == "trigger_teleport")),
             "one undo step"
         );
+    }
+
+    #[test]
+    fn name_filters_pick_which_entities_take_a_rule() {
+        let rules =
+            Conversion::parse("[classes.trigger_multiple]\nto = \"bhop_zone\"\nnames = [\"bhop\"]\nnot_names = [\"nobhop\"]\n", Path::new("x.toml")).unwrap();
+        let mut s = Session::default();
+        let ids = ["AutoBhop", "nobhop_zone", "stage2", ""].map(|n| entity(&mut s, "trigger_multiple", &[("targetname", n)]));
+        s.convert(&rules, "Convert", ROOT).unwrap();
+        let classes: Vec<&str> = ids.iter().filter_map(|id| s.map.get(*id)?.kind.entity().map(|e| e.classname.as_str())).collect();
+        assert_eq!(classes, ["bhop_zone", "trigger_multiple", "trigger_multiple", "trigger_multiple"]);
     }
 }

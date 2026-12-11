@@ -135,6 +135,8 @@ pub struct Session {
     pub stretched: BTreeSet<NodeId>,
     /// The mesh of the one selected prop that transforms move instead of the prop, which the editor sets from the prop's model.
     pub mesh: Option<MeshFrame>,
+    /// Nodes written since [`Session::take_touched`]; `None` when tags or cordons changed too, and until it is first taken.
+    touched: Option<BTreeSet<NodeId>>,
     undo: Vec<Transaction>,
     redo: Vec<Transaction>,
     next_serial: u64,
@@ -176,6 +178,7 @@ impl Session {
             notice: None,
             stretched: BTreeSet::new(),
             mesh: None,
+            touched: None,
             undo: Vec::new(),
             redo: Vec::new(),
             next_serial: 1,
@@ -267,15 +270,30 @@ impl Session {
         self.prune_selection();
     }
 
+    /// The nodes edits, undo and redo wrote since the last call, for redrawing only those; `None` when more than nodes changed.
+    pub fn take_touched(&mut self) -> Option<BTreeSet<NodeId>> {
+        self.touched.replace(BTreeSet::new())
+    }
+
+    /// Every change to the map goes through here, so [`Session::take_touched`] misses none.
+    fn write(&mut self, changes: Changes) -> Changes {
+        if changes.tags.is_some() || changes.cordons.is_some() {
+            self.touched = None;
+        } else if let Some(t) = &mut self.touched {
+            t.extend(changes.nodes.keys());
+        }
+        self.map.apply(changes)
+    }
+
     /// Applies `changes` and lets curve groups follow their sources; returns the inverse of both.
     fn apply_following(&mut self, changes: Changes) -> Changes {
         let mut touched: BTreeSet<NodeId> = changes.nodes.keys().copied().collect();
-        let mut inverse = self.map.apply(changes);
+        let mut inverse = self.write(changes);
         // A few rounds let one curve feed another.
         for _ in 0..4 {
             let Some(rebuilt) = crate::curves::follow(&self.map, &touched) else { break };
             touched = rebuilt.nodes.keys().copied().collect();
-            let mut both = self.map.apply(rebuilt);
+            let mut both = self.write(rebuilt);
             both.merge(inverse);
             inverse = both;
         }
@@ -310,7 +328,7 @@ impl Session {
         let mut cancelled = false;
         while self.undo.last().is_some_and(|t| t.coalesce.as_deref() == Some(key)) {
             let Some(t) = self.undo.pop() else { break };
-            self.map.apply(t.inverse);
+            self.write(t.inverse);
             self.selection = t.selection;
             self.heightmap = None;
             cancelled = true;
@@ -324,7 +342,7 @@ impl Session {
         self.stretched.clear();
         self.heightmap = None;
         let Some(t) = self.undo.pop() else { return false };
-        let inverse = self.map.apply(t.inverse);
+        let inverse = self.write(t.inverse);
         let after = std::mem::replace(&mut self.selection, t.selection);
         self.redo.push(Transaction { inverse, selection: after, coalesce: None, ..t });
         self.prune_selection();
@@ -336,7 +354,7 @@ impl Session {
         self.stretched.clear();
         self.heightmap = None;
         let Some(t) = self.redo.pop() else { return false };
-        let inverse = self.map.apply(t.inverse);
+        let inverse = self.write(t.inverse);
         let before = std::mem::replace(&mut self.selection, t.selection);
         self.undo.push(Transaction { inverse, selection: before, coalesce: None, ..t });
         self.prune_selection();
@@ -659,6 +677,27 @@ mod tests {
 
     fn cube() -> NodeKind {
         NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::ZERO, DVec3::splat(64.0)), &TexDefaults::default()))
+    }
+
+    #[test]
+    fn edits_report_the_nodes_they_wrote() {
+        let mut s = Session::default();
+        assert_eq!(s.take_touched(), None, "a new session vouches for nothing");
+        let mut e = s.map.edit();
+        let (a, b) = (e.insert(ROOT, cube()).unwrap(), e.insert(ROOT, cube()).unwrap());
+        s.apply("Create brushes", e.finish());
+        assert_eq!(s.take_touched(), Some(BTreeSet::from([ROOT, a, b])));
+        s.selection = BTreeSet::from([a]);
+        s.translate_selection(DVec3::X, Some("drag-move")).unwrap();
+        s.translate_selection(DVec3::X, Some("drag-move")).unwrap();
+        assert_eq!(s.take_touched(), Some(BTreeSet::from([a])));
+        assert!(s.undo());
+        assert_eq!(s.take_touched(), Some(BTreeSet::from([a])));
+        let mut e = s.map.edit();
+        e.set_tags(Vec::new());
+        s.apply("Tags", e.finish());
+        assert_eq!(s.take_touched(), None);
+        assert_eq!(s.take_touched(), Some(BTreeSet::new()));
     }
 
     #[test]

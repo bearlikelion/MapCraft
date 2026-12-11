@@ -41,10 +41,12 @@ const int64_t MAX_GLTF_SKINS = 256;
 const int64_t MAX_ANIMATION_COMPONENTS = int64_t(1) << 24;
 const char *GLTF_EXTENSIONS[] = { "KHR_materials_emissive_strength", "KHR_materials_unlit", "KHR_mesh_quantization", "KHR_texture_transform" };
 
-const uint32_t VERSION = 5;
+const uint32_t VERSION = 6;
 const char *MAP_ENTRY = "map.mcmap";
 const char *LIGHTING_ENTRY = "lighting.mclight";
 const char *SKY_ENTRY = "sky.mcsky";
+// The image extras key naming the textures/ entry a model shares a picture through.
+const char *SHARED_KEY = "mcpck";
 const int64_t HEADER_LEN = 12;
 const uint8_t PNG_SIGNATURE[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
 const uint8_t PNG_IHDR[8] = { 0, 0, 0, 13, 'I', 'H', 'D', 'R' };
@@ -599,14 +601,19 @@ String check_gltf(const Variant &p_doc, const uint8_t *p_bin, int64_t p_bin_len,
 		if (picture.has("uri")) {
 			return "has a picture outside the file (uri)";
 		}
-		int64_t view_index = 0;
-		if (!picture.has("bufferView") || !whole(picture["bufferView"], views.size() - 1, view_index)) {
-			return "has a picture without a buffer view";
-		}
 		const Variant mime = picture.get("mimeType", Variant());
 		const String mime_type = mime.get_type() == Variant::STRING ? String(mime) : String();
 		if (mime_type != "image/png" && mime_type != "image/jpeg") {
 			return "has a picture that is not image/png or image/jpeg";
+		}
+		const Variant extras = picture.get("extras", Variant());
+		if (!picture.has("bufferView") && extras.get_type() == Variant::DICTIONARY &&
+				Dictionary(extras).get(SHARED_KEY, Variant()).get_type() == Variant::STRING) {
+			continue;
+		}
+		int64_t view_index = 0;
+		if (!picture.has("bufferView") || !whole(picture["bufferView"], views.size() - 1, view_index)) {
+			return "has a picture without a buffer view";
 		}
 		const View &view = views[view_index];
 		error = check_image(p_bin + view.offset, view.length, mime_type == "image/png" ? Kind::PNG : Kind::JPEG, r_pixels);
@@ -891,6 +898,7 @@ Error MapCraftPack::open(const String &p_path, String &r_error) {
 Error MapCraftPack::parse(const PackedByteArray &p_data, String &r_error) {
 	data = PackedByteArray();
 	entries.clear();
+	charged.clear();
 	pixels = 0;
 	const uint8_t *p = p_data.ptr();
 	const int64_t total = p_data.size();
@@ -907,7 +915,7 @@ Error MapCraftPack::parse(const PackedByteArray &p_data, String &r_error) {
 		return ERR_FILE_CORRUPT;
 	}
 	if (le32(p + 4) < 1 || le32(p + 4) > VERSION) {
-		r_error = "is version " + itos(le32(p + 4)) + ", this addon reads versions 1 to 5";
+		r_error = "is version " + itos(le32(p + 4)) + ", this addon reads versions 1 to 6";
 		return ERR_FILE_UNRECOGNIZED;
 	}
 	const uint32_t count = le32(p + 8);
@@ -985,6 +993,7 @@ Error MapCraftPack::parse(const PackedByteArray &p_data, String &r_error) {
 	}
 	data = p_data;
 	entries = found;
+	version = le32(p + 4);
 	return OK;
 }
 
@@ -1039,6 +1048,9 @@ bool MapCraftPack::find(const String &p_stem, PackedByteArray &r_bytes, String &
     }
   } else if (entry->name.ends_with(".glb")) {
 		r_error = check_glb(r_bytes, pixels);
+		if (r_error.is_empty()) {
+			r_error = share_back(r_bytes);
+		}
 	} else {
 		r_error = check_image(r_bytes.ptr(), r_bytes.size(), entry->name.ends_with(".png") ? Kind::PNG : Kind::JPEG, pixels);
 	}
@@ -1046,6 +1058,81 @@ bool MapCraftPack::find(const String &p_stem, PackedByteArray &r_bytes, String &
 		r_bytes = PackedByteArray();
 	}
 	return true;
+}
+
+String MapCraftPack::share_back(PackedByteArray &r_glb) {
+	const uint8_t *p = r_glb.ptr();
+	const int64_t json_len = le32(p + 12);
+	Ref<JSON> json;
+	json.instantiate();
+	if (json->parse(String::utf8(reinterpret_cast<const char *>(p + 20), json_len)) != OK) {
+		return "has broken JSON: " + json->get_error_message();
+	}
+	Dictionary root = json->get_data();
+	const Array images = root.get("images", Array());
+	Array views = root.get("bufferViews", Array());
+	PackedByteArray bin = 20 + json_len < r_glb.size() ? r_glb.slice(28 + json_len) : PackedByteArray();
+	bool changed = false;
+	for (int64_t i = 0; i < images.size(); i++) {
+		Dictionary picture = images[i];
+		if (picture.has("bufferView")) {
+			continue;
+		}
+		const String name = Dictionary(picture["extras"])[SHARED_KEY];
+		if (version < 6) {
+			return "shares a picture, which needs version 6";
+		}
+		const Kind kind = String(picture["mimeType"]) == "image/png" ? Kind::PNG : Kind::JPEG;
+		const Entry *entry = entries.getptr(name.get_basename().to_lower());
+		if (!name.begins_with("textures/") || entry == nullptr || entry->name.to_lower() != name.to_lower() ||
+				!entry->name.ends_with(kind == Kind::PNG ? ".png" : ".jpg")) {
+			return "shares " + name + ", which is not a picture of its kind under textures/ in the pack";
+		}
+		// Models that share a picture charge its pixels to the pack once.
+		int64_t again = 0;
+		const String error = check_image(data.ptr() + entry->offset, entry->length, kind, charged.has(entry->name) ? again : pixels);
+		if (!error.is_empty()) {
+			return "shares a picture that " + error;
+		}
+		charged.insert(entry->name);
+		bin.resize(bin.size() + (4 - bin.size() % 4) % 4);
+		Dictionary view;
+		view["buffer"] = 0;
+		view["byteOffset"] = bin.size();
+		view["byteLength"] = entry->length;
+		bin.append_array(data.slice(entry->offset, entry->offset + entry->length));
+		picture["bufferView"] = views.size();
+		picture.erase("extras");
+		views.push_back(view);
+		changed = true;
+	}
+	if (!changed) {
+		return String();
+	}
+	bin.resize(bin.size() + (4 - bin.size() % 4) % 4);
+	Dictionary buffer;
+	buffer["byteLength"] = bin.size();
+	Array buffers;
+	buffers.push_back(buffer);
+	root["buffers"] = buffers;
+	root["bufferViews"] = views;
+	PackedByteArray text = JSON::stringify(root, "", false, true).to_utf8_buffer();
+	while (text.size() % 4 != 0) {
+		text.push_back(' ');
+	}
+	PackedByteArray out;
+	out.resize(28 + text.size() + bin.size());
+	out.encode_u32(0, le32(reinterpret_cast<const uint8_t *>("glTF")));
+	out.encode_u32(4, 2);
+	out.encode_u32(8, out.size());
+	out.encode_u32(12, text.size());
+	out.encode_u32(16, GLB_JSON);
+	memcpy(out.ptrw() + 20, text.ptr(), text.size());
+	out.encode_u32(20 + text.size(), bin.size());
+	out.encode_u32(24 + text.size(), GLB_BIN);
+	memcpy(out.ptrw() + 28 + text.size(), bin.ptr(), bin.size());
+	r_glb = out;
+	return String();
 }
 
 } // namespace godot

@@ -806,8 +806,10 @@ impl MapCraftApp {
     }
 
     /// Brush corners and point entity origins that drags snap to, with the node each belongs to.
-    fn snap_candidates(&mut self) -> &[(NodeId, DVec3)] {
-        if self.snap_points.is_none() {
+    /// Those of nodes edited since the last call may be out of date when the caller reads none outside `skipped`.
+    fn snap_candidates(&mut self, skipped: &BTreeSet<NodeId>) -> &[(NodeId, DVec3)] {
+        if self.snap_points.is_none() || !self.snap_stale.is_subset(skipped) {
+            self.snap_stale.clear();
             let map = self.view_map();
             let visible = map.visible_nodes();
             let mut pts = Vec::new();
@@ -846,7 +848,7 @@ impl MapCraftApp {
             // A corner wins only over a farther grid point, so aiming at a grid line lands on it.
             let reach = grid_point.and_then(|q| cam.project(q, size)).map_or(SNAP_REACH, |q| (q - at).length().min(SNAP_REACH));
             let best = self
-                .snap_candidates()
+                .snap_candidates(moving)
                 .iter()
                 .filter(|(id, v)| !moving.contains(id) && !skip.iter().any(|s| s.distance_squared(*v) < 1e-6))
                 .filter_map(|(_, v)| Some(((cam.project(*v, size)? - at).length(), *v)))
@@ -1650,7 +1652,7 @@ impl MapCraftApp {
                         let moving = self.moving_nodes();
                         let press = dvec(pos - rect.min);
                         let nearest = self
-                            .snap_candidates()
+                            .snap_candidates(&BTreeSet::new())
                             .iter()
                             .filter(|(id, _)| moving.contains(id))
                             .filter_map(|(_, v)| Some(((cam.project(*v, size)? - press).length(), *v)))
@@ -1948,7 +1950,7 @@ impl MapCraftApp {
         self.mark_changed();
     }
 
-    /// Arrow keys move the selection a grid step; Shift moves it one unit, Ctrl moves a copy and Alt in 3D makes up and down raise and lower it.
+    /// Arrow keys move the selection a grid step the way they point in the view; Shift moves it one unit and Ctrl moves a copy.
     fn nudge(&mut self, ui: &egui::Ui, index: usize) {
         let Some(cam) = self.panes.get(index).map(|p| p.camera) else { return };
         let mods = ui.input(|i| i.modifiers);
@@ -1956,8 +1958,7 @@ impl MapCraftApp {
             let (r, u, _) = cam.view.axes();
             (r, u)
         } else {
-            let (right, forward) = (nearest_axis(cam.right()), nearest_axis(cam.forward()));
-            (right, if mods.alt { DVec3::Z } else { forward })
+            nudge_axes_3d(&cam, mods.alt)
         };
         let g = if mods.shift { 1.0 } else { self.session.grid };
         let mut d = DVec3::ZERO;
@@ -2117,6 +2118,18 @@ fn nearest_axis(v: DVec3) -> DVec3 {
     if flat.x.abs() >= flat.y.abs() { DVec3::X * flat.x.signum() } else { DVec3::Y * flat.y.signum() }
 }
 
+/// The axes nearest the 3D view's right and up: up raises under a level camera and runs along the ground under a steep one, swapped by `other`.
+fn nudge_axes_3d(cam: &mapcraft_render::Camera, other: bool) -> (DVec3, DVec3) {
+    let (right, forward) = (cam.right(), cam.forward());
+    let level = cam.pitch.abs() < 45.0;
+    let up = match (level, other) {
+        (true, false) | (false, true) => DVec3::Z,
+        (true, true) => nearest_axis(forward),
+        (false, false) => nearest_axis(right.cross(forward)),
+    };
+    (nearest_axis(right), up)
+}
+
 fn fly_speed_scrolled(speed: f64, scroll: f32) -> f64 {
     (speed * (f64::from(scroll) / 250.0).exp()).clamp(16.0, 8192.0)
 }
@@ -2153,6 +2166,16 @@ fn wgpu_filter() -> eframe::wgpu::FilterMode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrows_in_the_3d_view_follow_the_screen() {
+        let cam = |yaw: f64, pitch: f64| mapcraft_render::Camera { yaw, pitch, ..mapcraft_render::Camera::new(mapcraft_render::View::Perspective) };
+        assert_eq!(nudge_axes_3d(&cam(0.0, -20.0), false), (-DVec3::Y, DVec3::Z), "looking along +X from the front, up raises");
+        assert_eq!(nudge_axes_3d(&cam(0.0, -20.0), true), (-DVec3::Y, DVec3::X), "and Alt pushes away along the ground");
+        assert_eq!(nudge_axes_3d(&cam(100.0, -70.0), false), (DVec3::X, DVec3::Y), "looking down, up runs away along the ground");
+        assert_eq!(nudge_axes_3d(&cam(100.0, -70.0), true), (DVec3::X, DVec3::Z), "and Alt raises");
+        assert_eq!(nudge_axes_3d(&cam(100.0, 70.0), false), (DVec3::X, -DVec3::Y), "from below, up on screen comes back toward the camera");
+    }
 
     #[test]
     fn scrolling_while_flying_scales_the_speed_within_range() {

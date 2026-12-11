@@ -117,6 +117,10 @@ MapCraft copies it to `models/` in the SDK's custom folder, as **File > Add Mode
 An untitled map is saved first, and dropping the same file again reuses the copy.
 A `.gltf` file, or any glTF file in an SDK without a prop class, comes in as brushes instead (see [Blender and glTF](gltf.md#import)).
 
+To remove a model you added, right-click it in the Models tab and choose **Delete**.
+MapCraft asks first: the file is deleted from disk, undo does not bring it back, and props that used it show as boxes.
+Models that belong to the SDK or the game cannot be deleted here.
+
 In the SurfsUp SDK the prop class is `prop_static`: its **Angles** are under **Transform**, and **Model** and **Scale** under **Properties**.
 An SDK without a prop class can preview models but not place them.
 

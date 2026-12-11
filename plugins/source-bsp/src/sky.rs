@@ -280,7 +280,7 @@ pub(crate) fn sky(bsp: &Bsp, tree: &Tree, map: &Map, skybox: &[bool], props: &[P
     let mut rows: Vec<Row> = Vec::new();
     let mut lookup: BTreeMap<(i32, Option<usize>), usize> = BTreeMap::new();
     let mut out = b"MCSK".to_vec();
-    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&2u32.to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
     let mut written = 0u32;
     for (fi, face) in world {
@@ -375,5 +375,13 @@ pub(crate) fn sky(bsp: &Bsp, tree: &Tree, map: &Map, skybox: &[bool], props: &[P
     }
     out.extend_from_slice(&(leafs.len() as u32).to_le_bytes());
     leafs.iter().for_each(|l| out.extend_from_slice(&i32::from(l.cluster).to_le_bytes()));
+    // Every cluster's PVS, so a sky face hides exactly what Source would not draw behind it.
+    let seers = if width > 0 && clusters <= MAX_ROWS { clusters } else { 0 };
+    out.extend_from_slice(&(seers as u32).to_le_bytes());
+    for view in 0..seers {
+        let mut seen = pvs(&vis, view as i32);
+        seen.resize(clusters.div_ceil(8), 0);
+        out.extend_from_slice(&seen);
+    }
     Ok(Some(out))
 }

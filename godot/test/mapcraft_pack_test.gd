@@ -206,7 +206,7 @@ func _check_containers() -> void:
 	_expect_refused("a pack with trailing data", longer, "data after its last entry")
 	_expect_refused("a zip file", "PK\u0003\u0004 not a pack".to_utf8_buffer(), \
 			"not a MapCraft pack")
-	_expect_refused("a newer pack", _patched32(good, 4, 6), "version 6")
+	_expect_refused("a newer pack", _patched32(good, 4, 7), "version 7")
 	_expect_refused("a huge entry count", _patched32(good, 8, 0xFFFFFFFF), "4294967295 entries")
 	_expect_refused("overlapping entries", _patched64(good, second_offset, \
 			good.decode_u64(first_offset)), "does not start where")
@@ -335,6 +335,8 @@ func _check_models() -> void:
 	_expect(not shapes.is_empty() and (shapes[0] as CollisionShape3D).shape is ConcavePolygonShape3D, \
 			"collision trimesh gives a packed model its exact triangles")
 	map.free()
+
+	_check_shared_pictures()
 
 	var animated: Array = _animated_box()
 	map = _build(_pack([[GOOD_MATERIAL, _picture], [BAD_MODEL, _glb(animated[0], animated[1])]]))
@@ -509,6 +511,38 @@ func _pack(entries: Array) -> PackedByteArray:
 
 func _name_bytes(name: Variant) -> PackedByteArray:
 	return name if name is PackedByteArray else (name as String).to_utf8_buffer()
+
+
+func _check_shared_pictures() -> void:
+	var box: Array = _box(_png(4, 4))
+	var json: Dictionary = box[0]
+	json["images"] = [{"mimeType": "image/png", "extras": {"mcpck": "textures/models/0.png"}}]
+	var entries: Array = [
+		[GOOD_MATERIAL, _picture],
+		[BAD_MODEL, _glb(json, box[1])],
+		["textures/models/0.png", _png(4, 4)],
+	]
+	var bytes: PackedByteArray = _pack(entries)
+	bytes.encode_u32(4, 6)
+	var map: MapCraftMap = _build(bytes)
+	var mesh: MeshInstance3D = _crate_mesh(map)
+	var material: StandardMaterial3D = null
+	if mesh != null:
+		material = mesh.mesh.surface_get_material(0) as StandardMaterial3D
+	_expect(material != null and material.albedo_texture != null, \
+			"a packed model takes the picture it shares through the pack")
+	_expect(not _messages.has("mcpck"), "a pack of shared pictures logs nothing")
+	map.free()
+	bytes.encode_u32(4, 5)
+	map = _build(bytes)
+	_expect(_messages.has("needs version 6"), "a version 5 pack cannot share pictures")
+	map.free()
+	entries.pop_back()
+	bytes = _pack(entries)
+	bytes.encode_u32(4, 6)
+	map = _build(bytes)
+	_expect(_messages.has("shares textures/models/0.png"), "a missing shared picture is diagnosed")
+	map.free()
 
 
 # Box with a picture in its BIN chunk, as [json, bin].

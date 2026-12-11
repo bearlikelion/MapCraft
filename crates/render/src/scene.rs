@@ -258,6 +258,34 @@ pub fn build_scene(
     colorize: bool,
     slope: Option<Slope>,
 ) -> SceneData {
+    build(map, selection, faces, texture_size, style, colorize, slope, None)
+}
+
+/// Like [`build_scene`], with the geometry of only the selected nodes or only the rest, so an edit
+/// to the selection rebuilds its share alone. Either share carries the whole map's lights, sky and shaders.
+pub fn build_scene_part(
+    map: &Map,
+    selection: &BTreeSet<NodeId>,
+    faces: &BTreeSet<(NodeId, FaceId)>,
+    texture_size: &dyn Fn(&str) -> Option<[u32; 2]>,
+    style: &dyn EntityStyle,
+    colorize: bool,
+    slope: Option<Slope>,
+    selected: bool,
+) -> SceneData {
+    build(map, selection, faces, texture_size, style, colorize, slope, Some(selected))
+}
+
+fn build(
+    map: &Map,
+    selection: &BTreeSet<NodeId>,
+    faces: &BTreeSet<(NodeId, FaceId)>,
+    texture_size: &dyn Fn(&str) -> Option<[u32; 2]>,
+    style: &dyn EntityStyle,
+    colorize: bool,
+    slope: Option<Slope>,
+    part: Option<bool>,
+) -> SceneData {
     let shaders = map
         .nodes()
         .filter(|(_, n)| matches!(n.kind, NodeKind::World(_) | NodeKind::Brush(_)))
@@ -265,14 +293,16 @@ pub fn build_scene(
         .collect();
     let mut scene = SceneData { shaders, ..SceneData::default() };
     let visible = map.visible_nodes();
-    let phong = mapcraft_map::Phong::of(map);
+    // Smoothing reads every phong brush, so a share without one skips it.
+    let phong = std::cell::LazyCell::new(|| mapcraft_map::Phong::of(map));
     let mut stack = vec![(mapcraft_map::ROOT, false, None::<[f32; 4]>)];
     while let Some((id, parent_selected, entity_color)) = stack.pop() {
         let Some(node) = map.get(id).filter(|_| visible.contains(&id)) else { continue };
         let selected = parent_selected || selection.contains(&id);
+        let drawn = part.is_none_or(|p| p == selected);
         let mut child_color = entity_color;
         match &node.kind {
-            NodeKind::Brush(b) => {
+            NodeKind::Brush(b) if drawn => {
                 let Ok(solid) = b.solid() else { continue };
                 // A boolean group's own brushes are outlines only; its result shows their faces.
                 if let Some(op) = mapcraft_map::boolean::source_op(map, id) {
@@ -393,31 +423,33 @@ pub fn build_scene(
             }
             NodeKind::Entity(e) if node.children.is_empty() => {
                 let origin = e.origin().unwrap_or_default();
-                let color = linear(style.color(&e.classname).unwrap_or(POINT_ENTITY));
-                let (min, max) = entity_bounds(style, e);
-                let edge = if selected { SELECTED_EDGE } else { color };
-                if let Some(model) = style.model(e) {
-                    let at = entity_transform(e);
-                    let clip = selected.then(|| playing_clip(&model, e)).flatten();
-                    let mut posed = BTreeMap::new();
-                    let points = if clip.is_some() { &mut posed } else { &mut scene.points };
-                    push_model(points, &mut scene.wire, &model, &at, None, selected, edge);
-                    if let Some(clip) = clip {
-                        scene.playing.push(Playing { id, model: model.clone(), at, clip, repeat: Repeat::of(e) });
+                if drawn {
+                    let color = linear(style.color(&e.classname).unwrap_or(POINT_ENTITY));
+                    let (min, max) = entity_bounds(style, e);
+                    let edge = if selected { SELECTED_EDGE } else { color };
+                    if let Some(model) = style.model(e) {
+                        let at = entity_transform(e);
+                        let clip = selected.then(|| playing_clip(&model, e)).flatten();
+                        let mut posed = BTreeMap::new();
+                        let points = if clip.is_some() { &mut posed } else { &mut scene.points };
+                        push_model(points, &mut scene.wire, &model, &at, None, selected, edge);
+                        if let Some(clip) = clip {
+                            scene.playing.push(Playing { id, model: model.clone(), at, clip, repeat: Repeat::of(e) });
+                        }
+                        if selected {
+                            box_lines(&mut scene.selected_edges, min, max, SELECTED_EDGE);
+                        }
+                    } else {
+                        push_box(scene.points.entry(BatchKey::default()).or_default(), min, max, if selected { SELECTED_TINT } else { color });
+                        let out = if selected { &mut scene.selected_edges } else { &mut scene.edges };
+                        box_lines(out, min, max, edge);
+                        if ["angles", "angle"].iter().any(|k| !numbers(e.get(k).unwrap_or_default()).is_empty()) {
+                            facing_arrow(out, &entity_transform(e), min, max, edge);
+                        }
                     }
-                    if selected {
-                        box_lines(&mut scene.selected_edges, min, max, SELECTED_EDGE);
+                    if selected && let Some(l) = mapcraft_light::lights::entity(e, &mut Vec::new()) {
+                        light_gizmo(&mut scene.selected_edges, &l, color);
                     }
-                } else {
-                    push_box(scene.points.entry(BatchKey::default()).or_default(), min, max, if selected { SELECTED_TINT } else { color });
-                    let out = if selected { &mut scene.selected_edges } else { &mut scene.edges };
-                    box_lines(out, min, max, edge);
-                    if ["angles", "angle"].iter().any(|k| !numbers(e.get(k).unwrap_or_default()).is_empty()) {
-                        facing_arrow(out, &entity_transform(e), min, max, edge);
-                    }
-                }
-                if selected && let Some(l) = mapcraft_light::lights::entity(e, &mut Vec::new()) {
-                    light_gizmo(&mut scene.selected_edges, &l, color);
                 }
                 if let Some((sun, sky, warnings)) = read_environment(e) {
                     scene.lights.push(sun);
@@ -433,7 +465,7 @@ pub fn build_scene(
             NodeKind::Entity(e) => {
                 let color = linear(style.color(&e.classname).unwrap_or(SOLID_ENTITY));
                 child_color = Some(color);
-                if let Some(o) = e.origin() {
+                if let Some(o) = e.origin().filter(|_| drawn) {
                     let (out, edge) = if selected { (&mut scene.selected_edges, SELECTED_EDGE) } else { (&mut scene.edges, color) };
                     for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
                         out.push(LineVertex::new(o - axis * ORIGIN_MARK, edge));
@@ -737,6 +769,39 @@ mod tests {
         let key = BatchKey { shader: Some(pond), ..BatchKey::from("tools/trigger") };
         assert_eq!(scene.batches[&key].len(), 36, "a shaded tool brush draws solid with its shader");
         assert_eq!(scene.batches.len(), 1);
+    }
+
+    #[test]
+    fn the_selected_share_and_the_rest_add_up_to_the_scene() {
+        let mut map = Map::new();
+        let mut e = map.edit();
+        let tex = TexDefaults { material: "a".into(), scale: 1.0 };
+        let cube = |x: f64| NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::splat(x), DVec3::splat(x + 64.0)), &tex));
+        let moved = e.insert(ROOT, cube(0.0)).unwrap();
+        e.insert(ROOT, cube(128.0)).unwrap();
+        let mut door = Entity::new("func_door");
+        door.set("origin", "8 8 8");
+        let door = e.insert(ROOT, NodeKind::Entity(door)).unwrap();
+        e.insert(door, cube(256.0)).unwrap();
+        for (class, origin) in [("info_player_start", "0 0 100"), ("light", "0 0 200")] {
+            let mut ent = Entity::new(class);
+            ent.set("origin", origin);
+            e.insert(ROOT, NodeKind::Entity(ent)).unwrap();
+        }
+        map.apply(e.finish());
+        let spawn = map.nodes().find(|(_, n)| n.kind.entity().is_some_and(|e| e.classname == "info_player_start")).unwrap().0;
+
+        let selection = BTreeSet::from([moved, door, spawn]);
+        let whole = build_scene(&map, &selection, &BTreeSet::new(), &|_| None, &NoStyle, false, None);
+        let [rest, own] = [false, true].map(|part| build_scene_part(&map, &selection, &BTreeSet::new(), &|_| None, &NoStyle, false, None, part));
+        let count = |s: &SceneData| {
+            let tris = |m: &BTreeMap<BatchKey, Vec<MeshVertex>>| m.values().map(Vec::len).sum::<usize>();
+            [tris(&s.batches), tris(&s.points), s.edges.len(), s.selected_edges.len(), s.translucent.len()]
+        };
+        assert_eq!(count(&rest), [36, 36, 48 + 24, 0, 0], "the unselected brush and the light's box");
+        assert_eq!(count(&own), [72, 36, 0, 96 + 6 + 24, 0], "two brushes, the door's origin mark and the spawn's box");
+        assert_eq!(std::array::from_fn(|i| count(&rest)[i] + count(&own)[i]), count(&whole));
+        assert_eq!((rest.lights.len(), &own.lights), (1, &whole.lights), "either share lights the map as the whole scene does");
     }
 
     #[test]
