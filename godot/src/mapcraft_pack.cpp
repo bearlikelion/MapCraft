@@ -15,7 +15,7 @@ namespace godot {
 namespace {
 
 // The limits; crates/format/src/pack.rs repeats them and docs/mcpck-format.md lists them.
-const int64_t MAX_PACK_SIZE = int64_t(256) << 20;
+const int64_t MAX_PACK_SIZE = int64_t(1) << 30;
 const uint32_t MAX_ENTRIES = 1024;
 const int64_t MAX_NAME_LEN = 255;
 const uint64_t MAX_ENTRY_SIZE = uint64_t(64) << 20;
@@ -889,7 +889,7 @@ Error MapCraftPack::open(const String &p_path, String &r_error) {
 		return ERR_FILE_CANT_OPEN;
 	}
 	if (int64_t(file->get_length()) > MAX_PACK_SIZE) {
-		r_error = "is larger than 256 MiB";
+		r_error = "is larger than 1 GiB";
 		return ERR_FILE_CORRUPT;
 	}
 	return parse(file->get_buffer(file->get_length()), r_error);
@@ -903,7 +903,7 @@ Error MapCraftPack::parse(const PackedByteArray &p_data, String &r_error) {
 	const uint8_t *p = p_data.ptr();
 	const int64_t total = p_data.size();
 	if (total > MAX_PACK_SIZE) {
-		r_error = "is larger than 256 MiB";
+		r_error = "is larger than 1 GiB";
 		return ERR_FILE_CORRUPT;
 	}
 	if (total < 4 || memcmp(p, "MCPK", 4) != 0) {

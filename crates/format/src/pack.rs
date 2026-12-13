@@ -25,7 +25,7 @@ const HEADER_LEN: u64 = 12;
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
 // The limits; godot/src/mapcraft_pack.cpp repeats them and docs/mcpck-format.md lists them.
-pub const MAX_PACK_SIZE: u64 = 256 << 20;
+pub const MAX_PACK_SIZE: u64 = 1 << 30;
 pub const MAX_ENTRIES: u32 = 1024;
 pub const MAX_NAME_LEN: usize = 255;
 pub const MAX_ENTRY_SIZE: u64 = 64 << 20;

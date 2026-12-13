@@ -187,7 +187,7 @@ Its JSON:
 
 | Limit | Value |
 |---|---|
-| Pack size | 256 MiB |
+| Pack size | 1 GiB |
 | Entries | 1024 |
 | Name length | 255 bytes |
 | Entry size | 64 MiB |
