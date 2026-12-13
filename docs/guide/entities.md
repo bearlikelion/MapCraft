@@ -284,6 +284,7 @@ It goes where new objects go and ends up selected.
 | `zone_start` | Starts the run timer when the player leaves it |
 | `zone_finish` | Stops the run timer |
 | `zone_split` | Records a split time |
+| `zone_distance` | Long Jump: measures the jump from where the player enters it to where they first land |
 | `zone_checkpoint` | A jump area: players can bunny hop inside without the floor resetting their run |
 | `kill_box` | Sends the player back to their respawn point |
 | `teleport_zone` | Teleports the player to a `teleport_destination` |

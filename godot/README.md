@@ -147,7 +147,7 @@ It does what SurfsUp's SourceGD importer does with a map's sky:
 The SurfsUp entity map gives SurfsUp v2 and v3 what their custom maps expect:
 
 - The player start becomes a root `SpawnPoint` marker, wherever it sits in the map's layers and groups.
-- Zones become plain `Area3D` nodes tagged with `sdk_zone`: `StartZone`, `FinishZone`, kill boxes, splits, checkpoints, teleports, boosters, respawns and point teleports.
+- Zones become plain `Area3D` nodes tagged with `sdk_zone`: `StartZone`, `FinishZone`, kill boxes, splits, distance zones, checkpoints, teleports, boosters, respawns and point teleports.
 - Zone keys arrive as metadata named and typed for the zone's script, which SurfsUp copies onto the script's properties.
 - Zones watch only collision layer 2, where SurfsUp keeps the player, so world brushes they touch never set them off.
 - Teleport destinations are named by their targetname.

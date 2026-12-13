@@ -160,6 +160,13 @@ classes = {
 "sdk_zone": "checkpoint"
 }
 },
+"zone_distance": {
+"collision_layer": 0,
+"collision_mask": 2,
+"meta": {
+"sdk_zone": "distance"
+}
+},
 "zone_finish": {
 "collision_layer": 0,
 "collision_mask": 2,
