@@ -240,12 +240,12 @@ impl Scene<'_> {
         let origin = p + n * bias;
         for l in near {
             match &l.kind {
-                Kind::Sun { toward, spread } => {
+                Kind::Sun { toward, spread, shadows } => {
                     let samples = self.settings.sun_samples.max(1);
                     for s in 0..samples {
                         let dir = cone(*toward, *spread, hammersley(s, samples, seed));
                         let ndl = n.dot(dir);
-                        if ndl <= 1e-4 || self.bvh.occluded(origin, dir, 1e9) {
+                        if ndl <= 1e-4 || *shadows && self.bvh.occluded(origin, dir, 1e9) {
                             continue;
                         }
                         let light = l.color * (ndl / f64::from(samples));

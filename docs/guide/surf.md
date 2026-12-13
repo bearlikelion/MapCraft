@@ -155,9 +155,9 @@ To vary them:
 
 ## Game mode
 
-Select the World and pick its **Game mode**: Surf, Bhop, Climb or Long Jump.
+Select the World and pick its **Game mode**: Surf, Bhop, Climb, Long Jump or Strafe.
 SurfsUp plays the map by that mode's rules, and File > Publish to Steam Workshop tags it with the same mode.
-A map that never set it is judged by its name, where `bhop_`, `kz_`, `climb_` and `jump_` maps are not surf maps.
+A map that never set it is judged by its name, where `bhop_`, `kz_`, `climb_`, `jump_` and `strafe_` maps are not surf maps.
 
 ## Zones
 

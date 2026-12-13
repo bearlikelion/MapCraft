@@ -48,7 +48,7 @@ Choose **File > Import > Source BSP** and pick a `.bsp` file.
 - **Materials:** faces keep their Source material names (lower case, without `materials/`), and patched cubemap copies go back to their base material.
   A texture's alpha shows through only when its material sets `$translucent`, `$alphatest` or an `$alpha` below 1; otherwise Source uses it as a shine mask, so it comes in opaque.
 - **Sky:** worldspawn's `skyname` is kept, and its six `skybox/<name>` faces come in as materials.
-- **Game mode:** a map named `surf_`, `bhop_`, `kz_`, `climb_` or `jump_` gets the world's `game_mode` set to match, unless the open map's world already has one.
+- **Game mode:** a map named `surf_`, `bhop_`, `kz_`, `climb_`, `jump_` or `strafe_` gets the world's `game_mode` set to match, unless the open map's world already has one.
 
 Pictures come from the map's own packed files first, then from the game's packages, shrunk to fit in memory.
 They are saved as PNG files in the `materials` folder of MapCraft's data folder (`~/.local/share/mapcraft/materials` on Linux), so they show in the Materials tab in later sessions too.

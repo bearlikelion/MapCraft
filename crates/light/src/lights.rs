@@ -24,6 +24,7 @@ pub enum Kind {
     Sun {
         toward: DVec3,
         spread: f64,
+        shadows: bool,
     },
 }
 
@@ -193,7 +194,7 @@ fn environment(e: &Entity, warnings: &mut Vec<String>) -> (Option<Light>, Sky) {
     // Source writes its sun and sky light as "r g b brightness", 255 being full.
     let source = |key: &str| e.get(key).map(numbers).and_then(|v| Some(srgb(&v)? * v.get(3)?.max(0.0) / 255.0));
     let sun = Light {
-        kind: Kind::Sun { toward: -aim(yaw, -pitch), spread },
+        kind: Kind::Sun { toward: -aim(yaw, -pitch), spread, shadows: number(e, "shadows").is_none_or(|s| s != 0.0) },
         pos: DVec3::ZERO,
         color: source("_light").unwrap_or(color("sun_color", [1.0, 0.96, 0.9]) * energy),
         falloff: Falloff::Quadratic { c: 1.0, l: 0.0, q: 0.0 },
@@ -385,5 +386,18 @@ mod tests {
         let (sun, _) = environment(&e, &mut Vec::new());
         let Kind::Sun { toward, .. } = sun.unwrap().kind else { panic!() };
         assert!(toward.z > 0.99, "{toward}");
+    }
+
+    #[test]
+    fn sun_shadows_turn_off_only_at_zero() {
+        let shadows = |value: Option<&str>| {
+            let mut e = Entity::new("light_environment");
+            if let Some(v) = value {
+                e.set("shadows", v);
+            }
+            let (sun, _) = environment(&e, &mut Vec::new());
+            matches!(sun.unwrap().kind, Kind::Sun { shadows: true, .. })
+        };
+        assert_eq!((shadows(None), shadows(Some("1")), shadows(Some("0"))), (true, true, false));
     }
 }

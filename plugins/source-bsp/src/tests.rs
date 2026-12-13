@@ -298,8 +298,8 @@ fn a_port_keeps_its_credits_sky_and_source() {
         ("texture_blend", "linear"),
     ];
     assert_eq!(e.properties, keys.map(|(k, v)| (k.to_string(), v.to_string())).to_vec());
-    let modes = ["BHOP_Nature", "summit_bhop", "kz_cellblock", "climb_tower", "jump_beef", "de_dust2"].map(crate::import::game_mode);
-    assert_eq!(modes, [Some("bhop"), Some("bhop"), Some("climb"), Some("climb"), Some("jump"), None], "a name with no mode leaves the key off");
+    let modes = ["BHOP_Nature", "summit_bhop", "kz_cellblock", "climb_tower", "jump_beef", "strafe_course", "de_dust2"].map(crate::import::game_mode);
+    assert_eq!(modes, [Some("bhop"), Some("bhop"), Some("climb"), Some("climb"), Some("jump"), Some("strafe"), None], "a name with no mode leaves the key off");
 }
 
 #[test]

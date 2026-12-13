@@ -85,6 +85,8 @@ pub(crate) fn game_mode(stem: &str) -> Option<&'static str> {
         Some("climb")
     } else if starts(&["jump_"]) {
         Some("jump")
+    } else if starts(&["strafe_"]) {
+        Some("strafe")
     } else {
         starts(&["surf_"]).then_some("surf")
     }
