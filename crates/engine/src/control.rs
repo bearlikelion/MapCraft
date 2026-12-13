@@ -137,7 +137,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_brush",
-        description: "Creates a brush filling the box from `min` to `max` and selects it; `material` also becomes the default for later brushes. \
+        description: "Creates a brush filling the box from `min` to `max` and selects it; `material` paints it, otherwise it takes the SDK's new-brush material or the current one. \
 An arch spans `arc` degrees starting `start` degrees off +X with walls `thickness` deep, and its brushes come in one selected group.",
         schema: || {
             let shapes = json!({"type": "string", "enum": ["block", "wedge", "cylinder", "spike", "sphere", "arch"]});
@@ -159,10 +159,18 @@ An arch spans `arc` degrees starting `start` degrees off +X with walls `thicknes
                 "arch" => Shape::Arch { sides, arc: num_or(a, "arc", 180.0)?, start: num_or(a, "start", 0.0)?, thickness: num_or(a, "thickness", 16.0)? },
                 _ => return Err(bad("shape", "block, wedge, cylinder, spike, sphere or arch")),
             };
-            if let Some(m) = a.get("material").and_then(Value::as_str) {
-                s.tex.material = m.into();
+            let sdk_default = match a.get("material").and_then(Value::as_str) {
+                Some(m) => {
+                    s.tex.material = m.into();
+                    s.new_brush_material.take()
+                }
+                None => None,
+            };
+            let made = s.create_shape(shape, bounds);
+            if sdk_default.is_some() {
+                s.new_brush_material = sdk_default;
             }
-            s.create_shape(shape, bounds)?;
+            made?;
             Ok(info(s))
         },
     },
@@ -1130,6 +1138,13 @@ mod tests {
     #[test]
     fn building_tools() {
         let mut s = Session::default();
+        s.new_brush_material = Some("tools/skip".into());
+        let wall =
+            call(&mut s, "create_brush", &json!({"min": [0, 0, 512], "max": [64, 64, 576], "material": "brick"})).unwrap()["selection"][0].as_u64().unwrap();
+        let skip = call(&mut s, "create_brush", &json!({"min": [0, 0, 640], "max": [64, 64, 704]})).unwrap()["selection"][0].as_u64().unwrap();
+        let material = |id: u64| s.map.get(NodeId(id)).unwrap().kind.brush().unwrap().faces[0].material.clone();
+        assert_eq!((material(wall).as_str(), material(skip).as_str()), ("brick", "tools/skip"), "a given material beats the SDK's new-brush one");
+        s.new_brush_material = None;
         let made = call(&mut s, "create_brush", &json!({"min": [0, 0, 0], "max": [64, 64, 64]})).unwrap();
         let b = made["selection"][0].as_u64().unwrap();
 
