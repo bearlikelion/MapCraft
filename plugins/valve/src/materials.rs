@@ -28,7 +28,12 @@ pub enum Origin {
 }
 
 fn normalize(path: &str) -> String {
-    path.trim().to_ascii_lowercase().replace('\\', "/").trim_start_matches('/').to_string()
+    pack_safe(path.trim().to_ascii_lowercase().replace('\\', "/").trim_start_matches('/'))
+}
+
+/// The name with every character a SurfsUp pack refuses, such as a mangled `ü`, turned into `_`.
+pub fn pack_safe(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ' ') { c } else { '_' }).collect()
 }
 
 /// The stored or LZMA-compressed files of a zip archive, by lowercase path.
@@ -86,7 +91,7 @@ fn c_str(b: &[u8], at: &mut usize) -> Option<String> {
     let rest = b.get(*at..)?;
     let len = rest.iter().position(|&c| c == 0)?;
     *at += len + 1;
-    Some(String::from_utf8_lossy(rest.get(..len)?).to_ascii_lowercase())
+    Some(pack_safe(&String::from_utf8_lossy(rest.get(..len)?).to_ascii_lowercase()))
 }
 
 impl Vpk {

@@ -79,7 +79,7 @@ impl<'a> Bsp<'a> {
 pub(crate) fn raw_material_name(raw: &str) -> String {
     let name = raw.to_ascii_lowercase().replace('\\', "/");
     let name = name.trim_start_matches('/');
-    name.strip_prefix("materials/").unwrap_or(name).to_string()
+    valve::pack_safe(name.strip_prefix("materials/").unwrap_or(name))
 }
 
 #[cfg(test)]

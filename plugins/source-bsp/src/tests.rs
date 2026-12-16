@@ -164,6 +164,7 @@ fn unpatches_material_names() {
     assert_eq!(material_name("maps/surf_x/nature/blendrockdirt001a_wvt_patch"), "nature/blendrockdirt001a");
     assert_eq!(material_name("maps/surf_x/custom/ramp_1_2"), "maps/surf_x/custom/ramp_1_2");
     assert_eq!(material_name("TOOLS/TOOLSPLAYERCLIP"), "tools/toolsplayerclip");
+    assert_eq!(material_name("customs/fr\u{FFFD}chte/jackfrucht+1"), "customs/fr_chte/jackfrucht_1");
 }
 
 #[test]
