@@ -2297,6 +2297,9 @@ void Builder::add_sky() {
 			material->set_shader_parameter(SKY_FACES[i], pictures[i]);
 		}
 		world_sky->set_material(material);
+		// The material reads POSITION and gets view uniforms every frame, so realtime radiance would redraw each frame.
+		world_sky->set_process_mode(Sky::PROCESS_MODE_INCREMENTAL);
+		world_sky->set_radiance_size(Sky::RADIANCE_SIZE_128);
 	}
 }
 

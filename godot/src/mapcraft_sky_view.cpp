@@ -315,7 +315,7 @@ void MapCraftSkyView::sync_views() {
 		camera->set_near(viewer->get_near());
 		camera->set_far(viewer->get_far());
 	}
-	for (const Ref<ShaderMaterial> &material : { sky_window_material, sky_2d_material, view_sky }) {
+	for (const Ref<ShaderMaterial> &material : { sky_window_material, sky_2d_material }) {
 		if (material.is_null()) {
 			continue;
 		}
@@ -324,6 +324,11 @@ void MapCraftSkyView::sync_views() {
 		material->set_shader_parameter("view_clusters", clusters);
 		material->set_shader_parameter("view_count", int(viewers.size()));
 		material->set_shader_parameter("vis_space", get_global_transform().affine_inverse());
+	}
+	// Any parameter set on a sky material marks its radiance dirty, so it only gets the two it reads.
+	if (view_sky.is_valid()) {
+		view_sky->set_shader_parameter("view_origins", origins);
+		view_sky->set_shader_parameter("view_count", int(viewers.size()));
 	}
 }
 
