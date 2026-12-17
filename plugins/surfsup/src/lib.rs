@@ -183,6 +183,7 @@ fn bhop_command() -> CommandSpec {
             toggle("face_path", "Face the path", "Turn each platform to point at the next", false),
             number("jitter", "Jitter", "Each platform moves sideways by up to this much", 0.0, 8192.0, d.jitter),
             material("material", "Material", "Empty uses the material picked in the browser"),
+            toggle("zones", "Bhop zones", "Puts a bhop_zone over each platform, so landing on it does not reset the run", false),
         ],
     }
 }
@@ -307,7 +308,7 @@ fn bhop(p: &Params) -> Output {
         _ => 4,
     };
     let platforms = bhop::platforms(&b);
-    let brushes = platforms
+    let (brushes, zones): (Vec<Brush>, Vec<Option<Entity>>) = platforms
         .iter()
         .enumerate()
         .map(|(i, (c, s))| {
@@ -323,11 +324,20 @@ fn bhop(p: &Params) -> Output {
                 (0..sides).map(|k| (k as f64 / sides as f64) * std::f64::consts::TAU).map(|a| (a.cos() * h.x, a.sin() * h.y)).collect()
             };
             let (sin, cos) = yaw.sin_cos();
-            let points = outline.iter().flat_map(|(x, y)| [-h.z, h.z].map(|z| v(*c + DVec3::new(x * cos - y * sin, x * sin + y * cos, z)))).collect();
-            Brush::Hull(Hull { points, material: material.clone(), surfaces: Vec::new() })
+            let hull = |low: f64, high: f64, material: &str| {
+                let points = outline.iter().flat_map(|(x, y)| [low, high].map(|z| v(*c + DVec3::new(x * cos - y * sin, x * sin + y * cos, z)))).collect();
+                Brush::Hull(Hull { points, material: material.into(), surfaces: Vec::new() })
+            };
+            let zone = p.flag("zones").then(|| Entity {
+                classname: "bhop_zone".into(),
+                properties: Vec::new(),
+                connections: Vec::new(),
+                brushes: vec![hull(h.z, h.z + bhop::ZONE_HEIGHT, import::TRIGGER)],
+            });
+            (hull(-h.z, h.z, &material), zone)
         })
-        .collect();
-    Output { brushes, entities: Vec::new(), groups: Vec::new(), materials: Vec::new(), lighting: Vec::new() }
+        .unzip();
+    Output { brushes, entities: zones.into_iter().flatten().collect(), groups: Vec::new(), materials: Vec::new(), lighting: Vec::new() }
 }
 
 impl Guest for SurfsUp {
@@ -435,3 +445,43 @@ impl exports::mapcraft::plugin::resize::Guest for SurfsUp {
 }
 
 export!(SurfsUp);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(values: &[(&str, Value)]) -> Output {
+        bhop(&Params(values.iter().map(|(id, value)| Param { id: (*id).into(), value: value.clone() }).collect()))
+    }
+
+    #[test]
+    fn bhop_zones_stand_on_every_platform() {
+        assert!(run(&[]).entities.is_empty(), "zones are off unless asked for");
+        const { assert!(bhop::ZONE_HEIGHT >= 2.0 * 39.37, "SurfsUp raises a thinner jump area itself") };
+        for pattern in ["Linear", "Grid", "Spiral"] {
+            for shape in ["Box", "Triangle", "Cylinder"] {
+                let out = run(&[
+                    ("pattern", Value::Text(pattern.into())),
+                    ("shape", Value::Text(shape.into())),
+                    ("count", Value::Integer(9)),
+                    ("variation", Value::Number(0.3)),
+                    ("jitter", Value::Number(40.0)),
+                    ("face_path", Value::Toggle(true)),
+                    ("zones", Value::Toggle(true)),
+                ]);
+                assert_eq!((out.brushes.len(), out.entities.len()), (9, 9), "{pattern} {shape}");
+                for (platform, entity) in out.brushes.iter().zip(&out.entities) {
+                    let (Brush::Hull(platform), [Brush::Hull(zone)]) = (platform, entity.brushes.as_slice()) else { panic!("{pattern} {shape}: not hulls") };
+                    assert_eq!((entity.classname.as_str(), zone.material.as_str()), ("bhop_zone", "tools/trigger"));
+                    assert_eq!(zone.points.len(), platform.points.len());
+                    for (top, column) in platform.points.iter().skip(1).step_by(2).zip(zone.points.chunks(2)) {
+                        let [low, high] = column else { panic!("{pattern} {shape}: an odd corner") };
+                        assert_eq!((low.x, low.y, low.z), (top.x, top.y, top.z), "{pattern} {shape}: the zone stands on the platform's top");
+                        assert_eq!((high.x, high.y), (top.x, top.y));
+                        assert!((high.z - top.z - bhop::ZONE_HEIGHT).abs() < 1e-9);
+                    }
+                }
+            }
+        }
+    }
+}

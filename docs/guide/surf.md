@@ -151,6 +151,11 @@ To vary them:
 - **Size variation** and **Jitter** make them uneven.
 - **Face the path** turns each one toward the next.
 
+On a Surf map, landing on a platform resets the run unless a jump area covers it.
+Turn on **Bhop zones** to give every platform its own `bhop_zone`, fitted to its top and 80 units tall, which is the height SurfsUp needs to catch a landing.
+The zones are part of the group, so they follow every setting you change.
+A map whose **Game mode** is not Surf never resets on its floors, so it can leave them off.
+
 ![Thirty orange platforms climbing in a spiral, with the Spiral pattern outlined in the inspector](img/surf-bhop.webp)
 
 ## Game mode

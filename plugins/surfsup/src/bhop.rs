@@ -2,6 +2,9 @@
 
 use glam::DVec3;
 
+/// Height of a platform's bhop zone: SurfsUp counts a jump area under 2 m (78.74 units) as too thin to enter before the landing tick.
+pub const ZONE_HEIGHT: f64 = 80.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pattern {
     Linear,
