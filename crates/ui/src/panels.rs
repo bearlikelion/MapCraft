@@ -358,7 +358,7 @@ impl MapCraftApp {
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, mesh.name.clone()));
         let painter = ui.painter_at(row);
         if selected {
-            painter.rect_filled(row, 3.0, crate::chrome::ACCENT_DIM);
+            painter.rect_filled(row.shrink2(egui::vec2(0.0, 0.5)), 3.0, crate::chrome::TOGGLED);
         } else if resp.hovered() {
             painter.rect_filled(row, 3.0, crate::chrome::WIDGET);
         }
@@ -550,7 +550,7 @@ impl MapCraftApp {
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label.clone()));
                 let painter = ui.painter_at(row);
                 if selected {
-                    painter.rect_filled(row, 3.0, crate::chrome::ACCENT_DIM);
+                    painter.rect_filled(row.shrink2(egui::vec2(0.0, 0.5)), 3.0, crate::chrome::TOGGLED);
                 } else if resp.hovered() {
                     painter.rect_filled(row, 3.0, crate::chrome::WIDGET);
                 }
