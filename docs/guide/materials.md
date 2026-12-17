@@ -8,7 +8,7 @@ Keys here are from the MapCraft preset; [Keyboard shortcuts](shortcuts.md) lists
 
 The current material is the one new brushes get, and the one the apply commands put on faces.
 You can see it on the top bar in the material chip, which shows a swatch and the material's name.
-Click the chip to open the Materials panel.
+Click the chip to show the current material in the Materials panel, or drag a material onto the chip to make it current.
 
 When the SDK (the package that tells MapCraft about your game) names a default material and texture scale, they become current as the SDK loads.
 
@@ -30,6 +30,7 @@ It lists every material of the map's SDK, including the [texture folders](sdks-a
 5. Right click a material for **Select Faces Using It**, which picks every face using it in the Face tool, or **Select Brushes Using It**, which selects every brush with a face using it.
    Hidden and locked brushes are left out.
    **Edit > Select by Material** does the same for the current material.
+6. Drag a material onto a [material slot](#material-slots) in the inspector to put it there.
 
 ![The Materials panel with numbered markers on the search box, the Previews toggle, a material picture and Apply to selection outlined](img/materials-panel.webp)
 
@@ -79,6 +80,7 @@ There are several ways to put the current material on faces, so use whichever is
 | `Shift+T` (**Tools > Material > Apply Current Material**) | The picked faces, or else every face of the selected brushes |
 | The bucket (**Apply current material**) in the inspector | The same |
 | Click a material in the Materials panel | The same, unless you turned that off |
+| Drag a material from the Materials panel onto a [material slot](#material-slots) | The faces that slot shows |
 | Alt+right click a face in the 3D view | Only that face |
 
 Alt+right click works in any tool, so it is the fastest way to paint a few faces without switching tools.
@@ -89,6 +91,29 @@ You can also find it in the right click menu, and as **Clear material** (the era
 
 > [!NOTE]
 > Untextured faces export as `tools/toolsnodraw` in a VMF, except on triggers, which export as `tools/toolstrigger`.
+
+## Material slots
+
+A material slot is a place that holds a material.
+**Material** in the face panel and in the Brushes section is one, and so are **Blend material** on terrain, an entity property that takes a material or a decal, a shader's texture parameter and the chip on the top bar.
+Those in the inspector show the material's name, its picture and a bucket.
+
+- Click the picture to show that material in the Materials panel: it becomes the current material, the **Materials** tab opens and the list scrolls to it.
+  On a slot that shows the name as a button, a click on the name does the same.
+- Drag a material from the Materials panel onto a slot to put it there.
+  While you drag, every slot that can take it is outlined, and the one under the pointer lights up.
+  Let go anywhere else, or press `Escape`, and nothing changes.
+- Click the bucket to put the current material in the slot.
+
+A drag leaves the current material alone, except onto the chip.
+Each drop is one undo step.
+
+When the faces use more than one material, the **Material** row says how many, such as **12 materials**.
+Click it to unfold the list of them, each with its name, its picture and how many faces use it.
+Every line is a slot of its own: drop a material on it, or click its bucket, to replace only that material on the selected brushes or the picked faces.
+Click the row again to fold the list away; MapCraft remembers it.
+
+![Dragging a brick material over the unfolded Material row: every slot is outlined, and the one under the pointer is lit](img/materials-slots.webp)
 
 ## Tool materials
 
@@ -192,7 +217,7 @@ Typing a number gives them all that number.
 
 | Control | Does |
 |---|---|
-| **Material** | Shows the faces' material; click it to open the Materials panel, where clicking a material applies it to the picked faces |
+| **Material** | Shows the faces' material, or how many they use; it is a [material slot](#material-slots), so click it to show the material in the Materials panel, or to list several, and drag a material onto it to apply it |
 | The bucket (**Apply current material**) | Gives the picked faces the current material |
 | **Paste face** | Gives them the material and alignment of the face you last copied (`Ctrl+C` or Alt+click), wrapped across shared edges |
 | **Offset** U and V | Slides the texture, in texels (the texture's pixels) |
@@ -307,8 +332,9 @@ A closed shape such as a box still has one seam where the faces meet again.
 You do not need the Face tool to texture whole brushes.
 With brushes selected in the Select tool, the inspector's **Brushes** section has:
 
-- **Material**, which names the material, or how many the faces use.
-  Click it to open the Materials panel, or click the bucket (**Apply current material**) to put the current material on every face.
+- **Material**, a [material slot](#material-slots) that names the material, or how many the faces use.
+  Click it to show the material in the Materials panel, or to list several.
+  Drag a material onto it, or click the bucket (**Apply current material**), to put that material on every face.
 - **Texture scale**, which gives every face that scale as you drag or type.
   Flipped textures stay flipped, and it reads **mixed** when the faces differ.
 - **Shift**, four arrows that slide every face's texture 16 texels.
@@ -354,18 +380,33 @@ Mirror groups have their own texture lock; see [Mirror groups](mirror-groups.md)
 ## Replace Materials
 
 **Tools > Material > Replace Materials** swaps one material for another on many faces at once.
+Its window holds two material browsers side by side, as TrenchBroom's does: **Find** on the left and **Replace with** on the right.
 
-1. **Find** starts as a material of the selected brushes; type another to change it.
-2. **Replace with** starts as the current material.
+1. Under **Find**, click the material to look for.
+   It lists only the materials in use, and starts on a material of the selected brushes.
+2. Under **Replace with**, click the material to put in its place.
+   It lists every material of the SDK, and starts on the current material.
 3. Choose **Selection** or **Whole map**.
 4. Click **Replace**.
 
-Only faces whose whole material name matches **Find** change, ignoring case.
-To swap a piece of text in every name instead, tick **Replace text inside names** (this matches case).
-For example, replace `dev/` with `concrete/` to move a set of materials to another folder.
-The status bar says how many faces changed, and one `Ctrl+Z` undoes it all.
+The window stays open, so you can replace one material after another.
+The status bar says how many faces changed, and one `Ctrl+Z` undoes each replacement.
 
-![The Replace Materials window with numbered Find, Replace with, Selection and Replace](img/materials-replace.webp)
+Under each browser:
+
+- **Search** filters it by name, folder names included.
+- **Used** lists only the materials in use: those of the selected brushes under **Find** while **Selection** is chosen, those of the whole map otherwise.
+  A material in use that the SDK does not list shows a question mark as its picture.
+- The box at the left sorts by **Name**, or by **Usage**, which puts the material on the most faces first.
+
+Hover a material to read its full name and how many faces use it.
+The field above each browser is a [material slot](#material-slots) that names the picked material: you can type a name in it, drag a material onto it, or click its bucket for the current material.
+
+Only faces whose whole material name matches **Find** change, ignoring case.
+To swap a piece of text in every name instead, tick **Replace text inside names** (this matches case) and type the text in the two fields.
+For example, replace `dev/` with `concrete/` to move a set of materials to another folder.
+
+![The Replace Materials window with numbered markers on the material picked under Find, the one picked under Replace with, the Selection and Whole map choice and the Replace button](img/materials-replace.webp#wide)
 
 > [!TIP]
 > Replace Materials has no key by default; bind one in **Edit > Preferences**.

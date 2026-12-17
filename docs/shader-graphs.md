@@ -31,7 +31,7 @@ Selecting the World, a brush with a shader, or several brushes that share one sh
 With several brushes selected an edit sets the parameter on all of them, and a parameter they disagree on shows as mixed.
 It lists the shader's uniforms in source order under foldable `group_uniforms` and `subgroup_uniforms` headers, as Godot's inspector does.
 `hint_range` uniforms are sliders that keep the hint's step, `int` ones whole; other numbers are drag fields, `bool` a checkbox, vectors one drag field per component, and `source_color` a color picker, with alpha for `vec4`.
-A `sampler2D` is a material slot: its button opens the Materials panel, and the bucket button puts the current material in the slot; an empty slot shows the Godot default its hint gives.
+A `sampler2D` is a material slot: its button shows the slot's material in the Materials panel, the bucket button puts the current material in the slot, and a material dragged from the Materials panel drops into it; an empty slot shows the Godot default its hint gives.
 `hint_screen_texture` is filled by the renderer and shows read only.
 A value that differs from the shader's default shows a revert button that returns it to the default.
 Each change is an undo step, and dragging one value undoes as one step.

@@ -147,6 +147,8 @@ pub struct MapCraftApp {
     pub(crate) bottom_tab: BottomTab,
     pub(crate) show_bottom: bool,
     pub(crate) material_filter: String,
+    /// The Materials panel scrolls to the current material when next drawn.
+    pub(crate) material_reveal: bool,
     pub(crate) entity_filter: String,
     pub(crate) entity_class: String,
     /// The brush entity class the Block tool draws, picked in the Entities tab; none draws world brushes.
@@ -246,6 +248,8 @@ pub struct MapCraftApp {
     pub(crate) targets: std::cell::OnceCell<std::rc::Rc<Vec<(String, String)>>>,
     /// Bounds of every brush and point entity the views show, until the map changes, so a pick passes by what its ray misses.
     pub(crate) boxes: std::cell::OnceCell<BTreeMap<NodeId, mapcraft_geom::Aabb>>,
+    /// How many faces of the map show each material, kept until the map changes.
+    pub(crate) used_materials: std::cell::OnceCell<std::rc::Rc<BTreeMap<String, usize>>>,
     /// The view and point a drag or a placing tool would snap to, and whether a corner caught it.
     pub(crate) snap_mark: Option<(usize, DVec3, bool)>,
     /// The viewport under the pointer, which Space maximizes.
@@ -366,6 +370,7 @@ impl MapCraftApp {
             bottom_tab: BottomTab::Output,
             show_bottom: false,
             material_filter: String::new(),
+            material_reveal: false,
             entity_filter: String::new(),
             entity_class: "info_player_start".into(),
             block_class: None,
@@ -428,6 +433,7 @@ impl MapCraftApp {
             snap_stale: BTreeSet::new(),
             targets: Default::default(),
             boxes: Default::default(),
+            used_materials: Default::default(),
             snap_mark: None,
             hovered_pane: None,
             extrude_hover: None,
@@ -805,6 +811,7 @@ impl MapCraftApp {
         self.bake.changed();
         self.targets.take();
         self.boxes.take();
+        self.used_materials.take();
         if let Some(notice) = self.session.notice.take() {
             self.status = notice;
         }
@@ -964,6 +971,7 @@ impl MapCraftApp {
     pub(crate) fn rebuild_scene(&mut self) {
         self.targets.take();
         self.boxes.take();
+        self.used_materials.take();
         self.update_display();
         let picked = self.shown_faces();
         let touched = std::mem::take(&mut self.touched);
@@ -2667,6 +2675,7 @@ impl eframe::App for MapCraftApp {
         self.plugin_window(&ctx);
         self.bevel_window(&ctx);
         self.handle_drops(&ctx);
+        self.material_gestures(&ctx);
         self.thumbs.poll(&ctx);
         self.uv_images.poll(&ctx);
         if self.frame_pending && self.panes.iter().all(|p| p.rect.is_positive()) {

@@ -2437,3 +2437,169 @@ fn a_status_message_said_twice_shows_again() {
     assert_eq!(h.state().status_for_test(), said);
     assert!(h.state().status_since_for_test() > first, "the same message again restarts its time on screen");
 }
+
+/// The editor on the SurfsUp sample map, with the materials its SDK lists that the sample leaves unused, in the Materials panel's order.
+fn textured_editor() -> (Harness<'static, MapCraftApp>, tempfile::TempDir, Vec<String>) {
+    let settings = tempfile::tempdir().unwrap();
+    let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdks/surfsup/samples/surf_mapcraft.mcmap");
+    let options = Options { settings_dir: Some(settings.path().to_path_buf()), open: Some(sample.into()), ..Options::default() };
+    let mut h = Harness::builder().with_size(egui::Vec2::new(1600.0, 1000.0)).wgpu().build_eframe(|cc| MapCraftApp::new(cc, options));
+    assert!(wait_for(&mut h, |h| !h.state().materials_for_test().1), "plugins never finished listing materials");
+    let listed = h.state().materials_for_test().0;
+    let map = &h.state_mut().session_for_test().map;
+    let used: std::collections::BTreeSet<&str> = map.nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces).map(|f| f.material.as_str()).collect();
+    let free: Vec<String> = listed.iter().filter(|n| !used.contains(n.as_str())).cloned().collect();
+    assert!(free.len() > 8, "the sample's SDK lists materials: {listed:?}");
+    (h, settings, free)
+}
+
+/// The middle of material `name`'s picture tile in a browser in the window's left or right half.
+fn tile(h: &Harness<MapCraftApp>, name: &str, right: bool) -> Option<Pos2> {
+    h.query_all_by_label(name).map(|n| n.rect()).find(|r| r.width() > 48.0 && r.height() > 48.0 && (r.center().x > 800.0) == right).map(|r| r.center())
+}
+
+/// The inspector's material slot that reads `label`.
+fn slot(h: &Harness<MapCraftApp>, label: &str) -> Option<egui::Rect> {
+    h.query_all_by_role_and_label(egui::accesskit::Role::Button, label).map(|n| n.rect()).find(|r| r.left() > 1300.0)
+}
+
+/// A 64 unit cube at `min` with `material` on every face, whatever the SDK gives new brushes.
+fn cube(h: &mut Harness<MapCraftApp>, min: f64, material: &str) -> mapcraft_map::NodeId {
+    use mapcraft_geom::{Aabb, DVec3};
+    let s = h.state_mut().session_for_test();
+    let id = s.create_brush(Aabb::new(DVec3::splat(min), DVec3::splat(min + 64.0))).unwrap();
+    let mut brush = s.map.get(id).unwrap().kind.brush().unwrap().clone();
+    brush.faces.iter_mut().for_each(|f| f.material = material.to_string());
+    s.set_kind(id, mapcraft_map::NodeKind::Brush(brush), "Paint", None).unwrap();
+    id
+}
+
+fn materials_of(h: &mut Harness<MapCraftApp>, id: mapcraft_map::NodeId) -> Vec<String> {
+    h.state_mut().session_for_test().map.get(id).unwrap().kind.brush().unwrap().faces.iter().map(|f| f.material.clone()).collect()
+}
+
+#[test]
+fn the_replace_materials_window_picks_both_materials_from_its_browsers() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::NodeT;
+    let (mut h, _settings, names) = textured_editor();
+    let (old, new) = (names[0].clone(), names[1].clone());
+    let trim = format!("{old}_trim");
+    let (near, far, trimmed) = (cube(&mut h, 0.0, &old), cube(&mut h, 128.0, &old), cube(&mut h, 256.0, &trim));
+    let s = h.state_mut().session_for_test();
+    s.selection.clear();
+    s.tex.material.clear();
+    h.run_steps(2);
+    h.state_mut().run_command_for_test("tools.replace_materials");
+    h.run_steps(3);
+    let waiting = |h: &Harness<MapCraftApp>| h.get_by_role_and_label(Role::Button, "Replace").accesskit_node().is_disabled();
+    let replace = |h: &mut Harness<MapCraftApp>| {
+        h.get_by_role_and_label(Role::Button, "Replace").click();
+        h.run_steps(2);
+    };
+    let all = |h: &mut Harness<MapCraftApp>, id, name: &str| materials_of(h, id).iter().all(|m| m == name);
+    assert!(waiting(&h), "nothing is picked yet");
+    assert!(tile(&h, &new, false).is_none(), "Find lists only what the map uses");
+
+    let at = tile(&h, &old, false).expect("Find shows the material the brushes use");
+    click(&mut h, at);
+    assert!(waiting(&h), "Replace waits for the material to put in its place");
+    let at = tile(&h, &new, true).expect("Replace with shows every material");
+    click(&mut h, at);
+    replace(&mut h);
+    assert!(h.state().status_for_test().starts_with("Replaced the material on "), "{}", h.state().status_for_test());
+    assert!(all(&mut h, near, &new) && all(&mut h, far, &new), "the whole map takes the new material");
+    assert!(all(&mut h, trimmed, &trim), "a longer name that holds the old one keeps it");
+    h.state_mut().run_command_for_test("edit.undo");
+    h.run_steps(2);
+    assert!(all(&mut h, far, &old), "one undo takes the replacement back");
+
+    h.state_mut().session_for_test().selection = std::collections::BTreeSet::from([near]);
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::RadioButton, "Selection").click();
+    h.run_steps(2);
+    replace(&mut h);
+    assert!(all(&mut h, near, &new), "the selection takes it");
+    assert!(all(&mut h, far, &old), "and the rest of the map keeps its own");
+    h.state_mut().run_command_for_test("edit.undo");
+
+    h.get_by_role_and_label(Role::RadioButton, "Whole map").click();
+    h.get_by_label("Replace text inside names").click();
+    h.run_steps(2);
+    replace(&mut h);
+    assert!(all(&mut h, near, &new) && all(&mut h, trimmed, &format!("{new}_trim")), "text inside names is replaced too: {:?}", materials_of(&mut h, trimmed));
+}
+
+#[test]
+fn a_dragged_material_drops_on_slots() {
+    let (mut h, _settings, names) = textured_editor();
+    let (old, new) = (names[0].clone(), names[1].clone());
+    let id = cube(&mut h, 0.0, &old);
+    let s = h.state_mut().session_for_test();
+    s.tex.material = old.clone();
+    s.selection = std::collections::BTreeSet::from([id]);
+    h.state_mut().run_command_for_test("panel.materials");
+    h.run_steps(3);
+    let from = tile(&h, &new, false).expect("the Materials panel shows the material");
+    let to = slot(&h, "Material").expect("the Brushes section has a material slot").center();
+    drag(&mut h, from, to);
+    assert!(materials_of(&mut h, id).iter().all(|m| *m == new), "the Brushes slot takes the material dropped on it");
+    assert_eq!(h.state_mut().session_for_test().tex.material, old, "dragging a material does not pick it");
+    h.state_mut().run_command_for_test("edit.undo");
+    h.run_steps(2);
+    assert!(materials_of(&mut h, id).iter().all(|m| *m == old), "and one undo takes it back");
+
+    drag(&mut h, from, egui::pos2(to.x, 900.0));
+    assert!(materials_of(&mut h, id).iter().all(|m| *m == old), "a material let go off every slot changes nothing");
+
+    let chip = h.query_all_by_label(&old).map(|n| n.rect()).find(|r| r.top() < 60.0).expect("the top bar names the current material").center();
+    drag(&mut h, from, chip);
+    assert_eq!(h.state_mut().session_for_test().tex.material, new, "the top bar's slot takes it as the current material");
+
+    h.state_mut().run_command_for_test("tool.face");
+    let s = h.state_mut().session_for_test();
+    let face = s.map.get(id).unwrap().kind.brush().unwrap().faces[0].id;
+    s.face_selection = std::collections::BTreeSet::from([(id, face)]);
+    h.run_steps(3);
+    let to = slot(&h, "Material").expect("the Face tool has a material slot").center();
+    drag(&mut h, from, to);
+    let now = materials_of(&mut h, id);
+    assert_eq!(now.iter().filter(|m| **m == new).count(), 1, "the Face tool's slot gives it to the picked face alone: {now:?}");
+}
+
+#[test]
+fn a_slot_holding_several_materials_unfolds_into_a_slot_for_each() {
+    use mapcraft_map::NodeKind;
+    let (mut h, _settings, names) = textured_editor();
+    let (first, second, new, last) = (names[0].clone(), names[1].clone(), names[2].clone(), names[names.len() - 1].clone());
+    let id = cube(&mut h, 0.0, &first);
+    let s = h.state_mut().session_for_test();
+    let mut brush = s.map.get(id).unwrap().kind.brush().unwrap().clone();
+    brush.faces[0].material = second.clone();
+    brush.faces[1].material = last.clone();
+    s.set_kind(id, NodeKind::Brush(brush), "Paint", None).unwrap();
+    s.selection = std::collections::BTreeSet::from([id]);
+    h.state_mut().run_command_for_test("panel.materials");
+    h.run_steps(3);
+    assert!(slot(&h, &second).is_none(), "the materials stay folded away at first");
+    let row = slot(&h, "Material").expect("the Brushes section has a material slot").center();
+    click(&mut h, row);
+    assert!(h.query_by_label("4 faces").is_some() && h.query_all_by_label("1 face").count() == 2, "each material shows how many faces it is on");
+    assert!([&first, &second, &last].into_iter().all(|m| slot(&h, m).is_some()), "and has a slot of its own");
+
+    let from = tile(&h, &new, false).expect("the Materials panel shows the material");
+    let to = slot(&h, &second).unwrap().center();
+    drag(&mut h, from, to);
+    let now = materials_of(&mut h, id);
+    assert_eq!(now[0], new, "a material dropped on one of them replaces that one");
+    assert!(now[1] == last && now[2..].iter().all(|m| *m == first), "and leaves the others: {now:?}");
+
+    let to = slot(&h, &last).unwrap().center();
+    click(&mut h, to);
+    h.run_steps(2);
+    assert_eq!(h.state_mut().session_for_test().tex.material, last, "a click on a slot makes its material the current one");
+    assert!(tile(&h, &last, false).is_some_and(|at| at.y < 1000.0), "and the Materials panel scrolls to it");
+
+    click(&mut h, row);
+    assert!(slot(&h, &last).is_none(), "another click on the row folds them away");
+}

@@ -85,7 +85,7 @@ fn uniform_row(ui: &mut Ui, app: &mut MapCraftApp, u: &Uniform, stored: Option<&
         }),
         (Some(fallback), _) => {
             let current = stored.and_then(Value::as_str).unwrap_or_default().to_string();
-            let mut shown = if current.is_empty() {
+            let shown = if current.is_empty() {
                 format!(
                     "Default ({})",
                     match fallback {
@@ -100,16 +100,18 @@ fn uniform_row(ui: &mut Ui, app: &mut MapCraftApp, u: &Uniform, stored: Option<&
             };
             let ctx = ui.ctx().clone();
             let thumb = (!current.is_empty()).then(|| inspect::material_thumb(&app.project, &mut app.thumbs, &ctx, &current)).flatten();
-            let (mut browse, mut bucket) = (false, false);
+            let (mut browse, mut bucket, mut dropped) = (false, false, None);
             let out = inspect::row(ui, &prop, |ui| {
-                let (r, b) = inspect::material(ui, thumb, &mut shown, &label, "", false, true);
-                (browse, bucket) = (r.clicked(), b);
-                r
+                let slot = inspect::material(ui, thumb, &shown, &label, current.is_empty(), None);
+                (browse, bucket, dropped) = (slot.response.clicked(), slot.bucket, slot.dropped);
+                slot.response
             });
             if browse {
                 app.run_action("panel.materials");
             }
-            if bucket && !app.session.tex.material.is_empty() {
+            if let Some(m) = dropped {
+                edit = Some(Some(json!(m)));
+            } else if bucket && !app.session.tex.material.is_empty() {
                 edit = Some(Some(json!(app.session.tex.material)));
             }
             out

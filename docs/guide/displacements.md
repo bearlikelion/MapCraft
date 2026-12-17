@@ -188,6 +188,7 @@ Filling sets the blend over whole faces at once, from a rule instead of brush st
 1. Make the second material current, as in [Painting a blend](#painting-a-blend), before you pick anything.
 2. In the Face tool, pick the displaced faces.
 3. In the inspector's **Displacement** section, click the bucket on the **Blend material** row, or use **Tools > Displacement > Blend Current Material**.
+   Dragging a material from the Materials panel onto the row sets it too, whatever the current material is.
 4. Choose how **Blend fill** sets each point's share, then click **Fill blend**:
    - **Amount** gives every point the same share, 100 % by default.
    - **Slope** starts to show the second material where the ground is steeper than **From** degrees and shows only it from **To**; set **From** above **To** to put it on flat ground instead.

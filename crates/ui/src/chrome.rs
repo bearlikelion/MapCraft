@@ -385,7 +385,7 @@ impl MapCraftApp {
     fn material_chip(&mut self, ui: &mut egui::Ui) {
         let name = if self.session.tex.material.is_empty() { "No material".to_string() } else { self.session.tex.material.clone() };
         let thumb = crate::inspect::material_thumb(&self.project, &mut self.thumbs, ui.ctx(), &self.session.tex.material);
-        let r = ui
+        let (picture, r) = ui
             .horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), egui::Sense::hover());
                 match thumb {
@@ -397,7 +397,7 @@ impl MapCraftApp {
                     }
                 }
                 ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-                ui.add(egui::Label::new(RichText::new(name).color(TEXT)).truncate().sense(egui::Sense::click()))
+                (rect, ui.add(egui::Label::new(RichText::new(name).color(TEXT)).truncate().sense(egui::Sense::click())))
             })
             .inner;
         let tip = if self.tool == Tool::Sculpt && self.sculpt.0 == mapcraft_engine::SculptMode::Paint {
@@ -405,8 +405,12 @@ impl MapCraftApp {
         } else {
             format!("The material new faces get; click to browse  ({})", self.chord("panel.materials"))
         };
+        if let Some(m) = crate::inspect::material_drop(ui, picture.union(r.rect).expand(2.0)) {
+            self.session.tex.material = m;
+        }
         if r.on_hover_text(tip).clicked() {
-            self.run_action("panel.materials");
+            let current = self.session.tex.material.clone();
+            self.browse_material(&current);
         }
     }
 

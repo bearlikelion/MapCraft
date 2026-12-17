@@ -462,7 +462,7 @@ impl MapCraftApp {
         };
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
         if self.show_model_thumbs {
-            crate::panels::tile_grid(ui, &names, |ui, name| {
+            crate::panels::tile_grid(ui, &names, None, |ui, name| {
                 let size = egui::Vec2::splat(crate::thumbs::SIZE as f32);
                 let selected = models.chosen.as_ref() == Some(name);
                 let r = match models.previews.get(name) {

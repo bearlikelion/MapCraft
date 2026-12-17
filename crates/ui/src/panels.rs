@@ -1023,6 +1023,56 @@ impl MapCraftApp {
         }
     }
 
+    /// Makes `name` the current material and scrolls the Materials panel to it, past a search or a hidden folder that keeps it out; an empty name only opens the panel.
+    pub(crate) fn browse_material(&mut self, name: &str) {
+        self.run_action("panel.materials");
+        if name.is_empty() {
+            return;
+        }
+        self.session.tex.material = name.to_string();
+        self.material_reveal = true;
+        let Some(m) = self.project.material(name) else {
+            self.status = format!("{name} is not among the SDK's materials");
+            return;
+        };
+        let hidden = self.project.id().and_then(|id| self.prefs.get().hidden_textures.get(id).cloned()).unwrap_or_default();
+        if !material_listed(m, &self.material_filter.to_lowercase(), &hidden) {
+            self.material_filter = if material_listed(m, "", &hidden) { String::new() } else { name.to_string() };
+        }
+    }
+
+    /// Shows the material a slot asked for, and draws the one being dragged beside the pointer.
+    pub(crate) fn material_gestures(&mut self, ctx: &egui::Context) {
+        if let Some(name) = inspect::take_shown_material(ctx) {
+            self.browse_material(&name);
+        }
+        let (Some(drag), Some(at)) = (egui::DragAndDrop::payload::<inspect::MaterialDrag>(ctx), ctx.pointer_interact_pos()) else { return };
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("material-drag")));
+        let short = drag.0.rsplit('/').next().unwrap_or(&drag.0).to_string();
+        let text = painter.layout_no_wrap(short, egui::TextStyle::Small.resolve(&ctx.global_style()), crate::chrome::TEXT);
+        let size = egui::vec2(text.size().x.max(32.0), 32.0 + 6.0 + text.size().y);
+        // Kept on screen, so a drag to a slot at the window's edge still reads.
+        let corner = (at + egui::vec2(14.0, 14.0)).min(ctx.content_rect().max - size - egui::Vec2::splat(4.0));
+        let picture = Rect::from_min_size(corner, egui::Vec2::splat(32.0));
+        match inspect::material_thumb(&self.project, &mut self.thumbs, ctx, &drag.0) {
+            Some(t) => {
+                painter.image(t, picture, Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            None => {
+                painter.rect_filled(picture, 3.0, crate::chrome::WIDGET);
+            }
+        }
+        painter.rect_stroke(picture, 3.0, egui::Stroke::new(1.0, crate::chrome::ACCENT), egui::StrokeKind::Outside);
+        let label = Rect::from_min_size(picture.left_bottom() + egui::vec2(0.0, 6.0), text.size());
+        painter.rect_filled(label.expand(3.0), 3.0, crate::chrome::BG);
+        painter.galley(label.min, text, crate::chrome::TEXT);
+    }
+
+    /// How many faces of the map show each material, as a face's own or as its displacement's second layer.
+    pub(crate) fn used_materials(&self) -> std::rc::Rc<BTreeMap<String, usize>> {
+        self.used_materials.get_or_init(|| std::rc::Rc::new(count_materials(self.session.map.nodes().filter_map(|(_, n)| n.kind.brush())))).clone()
+    }
+
     fn material_browser(&mut self, ui: &mut egui::Ui) {
         self.shader_material_button(ui);
         if self.project.sdk.is_none() {
@@ -1056,19 +1106,8 @@ impl MapCraftApp {
             self.lit_maps_editor(ui);
         });
         let filter = self.material_filter.to_lowercase();
-        // A search looks in hidden folders too.
-        let names: Vec<crate::project::Material> = self
-            .project
-            .materials
-            .iter()
-            .filter(|m| !filter.is_empty() || !m.browse_folder().is_some_and(|f| in_hidden_folder(&f, &hidden)))
-            .filter(|m| {
-                filter.is_empty()
-                    || m.name.to_lowercase().contains(&filter)
-                    || m.browse_folder().is_some_and(|f| format!("{}/", f.to_lowercase()).contains(&filter))
-            })
-            .cloned()
-            .collect();
+        let names: Vec<crate::project::Material> = self.project.materials.iter().filter(|m| material_listed(m, &filter, &hidden)).cloned().collect();
+        let reveal = std::mem::take(&mut self.material_reveal).then(|| names.iter().position(|m| m.name == self.session.tex.material)).flatten();
         if count_and_previews(ui, &format!("{} materials", names.len()), &mut self.show_thumbs, "Add Material") {
             self.run_action("file.add_material");
         }
@@ -1089,15 +1128,9 @@ impl MapCraftApp {
         };
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
         if self.show_thumbs {
-            tile_grid(ui, &names, |ui, m| {
+            tile_grid(ui, &names, reveal, |ui, m| {
                 let name = &m.name;
-                let size = egui::Vec2::splat(crate::thumbs::SIZE as f32);
-                let selected = self.session.tex.material == *name;
-                let r = match self.thumbs.get(ui.ctx(), m) {
-                    Some(t) => ui.add(egui::Button::image(egui::Image::new((t.id(), size))).selected(selected)),
-                    None => ui.add_sized(size, egui::Button::new("…").selected(selected)),
-                };
-                let r = r.on_hover_text(name);
+                let r = material_tile(ui, &mut self.thumbs, m, self.session.tex.material == *name).on_hover_text(name);
                 menu(&r, name, &mut select);
                 if r.clicked() {
                     chosen = Some((name.clone(), false));
@@ -1105,13 +1138,15 @@ impl MapCraftApp {
                 if r.double_clicked() {
                     chosen = Some((name.clone(), true));
                 }
-                ui.add(egui::Label::new(RichText::new(name.rsplit('/').next().unwrap_or(name)).small()).truncate());
             });
         } else {
-            egui::ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, names.len(), |ui, range| {
+            scrolled_to(ui, reveal, ROW).show_rows(ui, ROW, names.len(), |ui, range| {
                 for m in names.get(range).unwrap_or_default() {
                     let name = &m.name;
-                    let r = ui.selectable_label(self.session.tex.material == *name, name);
+                    let r = ui.selectable_label(self.session.tex.material == *name, name).interact(egui::Sense::drag());
+                    if r.drag_started() {
+                        egui::DragAndDrop::set_payload(ui.ctx(), inspect::MaterialDrag(name.clone()));
+                    }
                     menu(&r, name, &mut select);
                     if r.clicked() {
                         chosen = Some((name.clone(), false));
@@ -1805,13 +1840,15 @@ impl MapCraftApp {
             let current = self.session.tex.material.clone();
             let mut v = first.clone();
             inspect::row(ui, &prop, |ui| {
-                let (r, bucket) = inspect::material(ui, thumb, &mut v, label, "material", mixed, false);
-                if bucket {
+                let slot = inspect::material_field(ui, thumb, &mut v, "material", mixed);
+                if let Some(dropped) = slot.dropped {
+                    change = Change::Set(dropped);
+                } else if slot.bucket {
                     change = Change::Set(current);
-                } else if r.changed() {
+                } else if slot.response.changed() {
                     change = Change::Set(v.clone());
                 }
-                r
+                slot.response
             })
         } else {
             inspect::row(ui, &prop, |ui| {
@@ -2008,16 +2045,10 @@ impl MapCraftApp {
             options.push((Some(Some(*c)), c.strip_prefix("func_").unwrap_or(c), tip.as_str()));
         }
         let faces: Vec<&Face> = ids.iter().filter_map(|id| map.get(*id)?.kind.brush()).flat_map(|b| &b.faces).collect();
-        let materials: BTreeSet<&str> = faces.iter().map(|f| f.material.as_str()).collect();
+        let materials = face_materials(faces.iter().copied());
         let mixed_material = materials.len() != 1;
-        let mut name = match materials.iter().next() {
-            Some(m) if !mixed_material => m.to_string(),
-            _ => format!("{} materials", materials.len()),
-        };
         let first_scale = faces.first().map_or(1.0, |f| f.u.scale.abs());
         let mixed_scale = faces.iter().any(|f| f.u.scale.abs() != first_scale || f.v.scale.abs() != first_scale);
-        let ctx = ui.ctx().clone();
-        let thumb = if mixed_material { None } else { inspect::material_thumb(&self.project, &mut self.thumbs, &ctx, &name) };
 
         let mut pick = current;
         let mut retyped = false;
@@ -2046,13 +2077,7 @@ impl MapCraftApp {
                 r
             });
         }
-        let (mut browse, mut bucket) = (false, false);
-        let material_prop = Prop { label: "Material", key: "material", val: if mixed_material { Val::Mixed } else { Val::Set }, ..Default::default() };
-        inspect::row(ui, &material_prop, |ui| {
-            let (r, b) = inspect::material(ui, thumb, &mut name, "Material", "", mixed_material, true);
-            (browse, bucket) = (r.clicked(), b);
-            r
-        });
+        let picked = material_row(ui, &self.project, &mut self.thumbs, &mut self.prefs, &self.session.tex.material, &materials);
         let mut scale = first_scale;
         let scale_prop = Prop { label: "Texture scale", key: "scale", val: if mixed_scale { Val::Mixed } else { Val::Set }, ..Default::default() };
         let rescaled = inspect::row(ui, &scale_prop, |ui| inspect::num(ui, &mut scale, 0.01..=64.0, 0.01, "", mixed_scale.then_some("mixed"))).changed;
@@ -2068,7 +2093,7 @@ impl MapCraftApp {
             ui.scope(|ui| align = inspect::icons(ui, &[("globe", "Align to world", "Align to world"), ("face", "Align to face", "Align to face")])).response
         });
         let anti_tile = anti_tile_row(ui, "brushes-anti-tile", faces.iter().copied(), faces.iter().any(|f| self.project.pixel_face(f)));
-        let one = (!mixed_material).then(|| materials.iter().next().map(|m| m.to_string())).flatten();
+        let one = (!mixed_material).then(|| materials.keys().next().map(|m| m.to_string())).flatten();
         self.inspect_material_button(ui, one.as_deref());
         self.shader_actions(ui, &ids);
 
@@ -2078,11 +2103,14 @@ impl MapCraftApp {
         if let (true, Some(op)) = (switched, op) {
             self.run_command(if op.is_add() { "tools.boolean_add" } else { "tools.boolean_subtract" });
         }
-        if browse {
-            self.run_action("panel.materials");
-        }
-        if bucket {
+        if picked.bucket {
             self.run_command("tools.apply_material");
+        }
+        if let Some(m) = picked.dropped {
+            self.edit_brushes("Apply material", None, move |b| b.faces.iter_mut().for_each(|f| f.material = m.clone()));
+        }
+        if let Some((old, new)) = picked.swap {
+            self.edit_brushes("Replace material", None, move |b| b.faces.iter_mut().filter(|f| f.material == old).for_each(|f| f.material = new.clone()));
         }
         if rescaled {
             self.edit_brushes("Texture scale", Some("brush-scale"), move |b| {
@@ -2523,25 +2551,20 @@ impl MapCraftApp {
 
         self.uv_section(ui);
         if self.section(ui, &Section { key: "face.material", title: "Surface", ..Default::default() }) {
-            let materials: BTreeSet<&str> = faces.iter().map(|(_, f)| f.material.as_str()).collect();
+            let materials = face_materials(faces.iter().map(|(_, f)| f));
             let mixed = materials.len() != 1;
-            let mut name = if mixed { format!("{} materials", materials.len()) } else { first.material.clone() };
-            let ctx = ui.ctx().clone();
-            let thumb = if mixed { None } else { inspect::material_thumb(&self.project, &mut self.thumbs, &ctx, &name) };
-            let (mut browse, mut bucket) = (false, false);
-            inspect::row(ui, &Prop { label: "Material", key: "material", val: if mixed { Val::Mixed } else { Val::Set }, ..Default::default() }, |ui| {
-                let (r, b) = inspect::material(ui, thumb, &mut name, "Material", "", mixed, true);
-                (browse, bucket) = (r.clicked(), b);
-                r
-            });
+            let picked = material_row(ui, &self.project, &mut self.thumbs, &mut self.prefs, &self.session.tex.material, &materials);
             self.shader_material_button(ui);
             self.inspect_material_button(ui, (!mixed).then_some(first.material.as_str()));
-            if browse {
-                self.run_action("panel.materials");
-            }
-            if bucket {
-                let m = self.session.tex.material.clone();
+            if let Some(m) = picked.dropped.or_else(|| picked.bucket.then(|| self.session.tex.material.clone())) {
                 self.face_edit("Apply material", None, move |f| f.material = m.clone());
+            }
+            if let Some((old, new)) = picked.swap {
+                self.face_edit("Replace material", None, move |f| {
+                    if f.material == old {
+                        f.material = new.clone();
+                    }
+                });
             }
             let tip = "Material, alignment and attributes of the face last copied (Ctrl+C) or Alt+clicked, wrapped across shared edges (Ctrl+V)";
             if inspect::actions(ui, &[Action { icon: "clipboard", label: "Paste face", tip, enabled: self.picked_face.is_some() }]).is_some()
@@ -2758,7 +2781,7 @@ impl MapCraftApp {
         let displaced: Vec<(NodeId, Face)> = self.picked_faces().into_iter().filter(|(_, f)| f.disp.is_some()).collect();
         let layers: BTreeSet<Option<&str>> = displaced.iter().map(|(_, f)| f.blend_layer()).collect();
         let (mixed, has) = (layers.len() > 1, layers.iter().any(Option::is_some));
-        let mut name = match layers.first() {
+        let name = match layers.first() {
             _ if mixed => "mixed".to_string(),
             Some(Some(m)) => m.to_string(),
             _ => "none".to_string(),
@@ -2781,11 +2804,11 @@ impl MapCraftApp {
             readonly,
             ..Default::default()
         };
-        let (mut browse, mut bucket) = (false, false);
+        let (mut browse, mut bucket, mut dropped) = (false, false, None);
         let out = inspect::row(ui, &prop, |ui| {
-            let (r, b) = inspect::material(ui, thumb, &mut name, "Blend material", "", mixed || !has, true);
-            (browse, bucket) = (r.clicked(), b);
-            r
+            let slot = inspect::material(ui, thumb, &name, "Blend material", mixed || !has, None);
+            (browse, bucket, dropped) = (slot.response.clicked(), slot.bucket, slot.dropped);
+            slot.response
         });
         let kinds = [("value", "Amount"), ("slope", "Slope"), ("height", "Height"), ("noise", "Noise")];
         inspect::row(
@@ -2851,6 +2874,10 @@ impl MapCraftApp {
         }
         if bucket {
             self.run_command("disp.blend_use_current");
+        }
+        if let Some(m) = dropped {
+            let r = self.session.set_blend_material(Some(&m)).map(|_| ());
+            self.after_edit(r);
         }
         if out.slot {
             self.run_command("disp.blend_remove");
@@ -3044,6 +3071,74 @@ fn mixed_val(mixed: bool) -> Val {
     if mixed { Val::Mixed } else { Val::Set }
 }
 
+/// How many of `faces` show each material.
+fn face_materials<'a>(faces: impl Iterator<Item = &'a Face>) -> BTreeMap<&'a str, usize> {
+    let mut out = BTreeMap::new();
+    for f in faces {
+        *out.entry(f.material.as_str()).or_default() += 1;
+    }
+    out
+}
+
+/// How many faces of `brushes` show each material, as a face's own or as its displacement's second layer.
+pub(crate) fn count_materials<'a>(brushes: impl Iterator<Item = &'a Brush>) -> BTreeMap<String, usize> {
+    let mut out: BTreeMap<&str, usize> = BTreeMap::new();
+    for f in brushes.flat_map(|b| &b.faces) {
+        for name in [Some(f.material.as_str()), f.blend_layer()].into_iter().flatten().filter(|n| !n.is_empty()) {
+            *out.entry(name).or_default() += 1;
+        }
+    }
+    out.into_iter().map(|(name, n)| (name.to_string(), n)).collect()
+}
+
+/// The inspector fold that lists a Material row's materials under it.
+const MATERIALS_FOLD: &str = "materials";
+
+/// What a Material row over several faces asks for.
+#[derive(Default)]
+struct MaterialRow {
+    /// The bucket was clicked: every face takes the current material.
+    bucket: bool,
+    /// A material dropped on the row, for every face.
+    dropped: Option<String>,
+    /// A material listed under the row, and the one to put in its place.
+    swap: Option<(String, String)>,
+}
+
+/// The Material row of faces showing `materials`; when they show several, a click on it lists each in a slot of its own.
+fn material_row(
+    ui: &mut egui::Ui,
+    project: &crate::project::Project,
+    thumbs: &mut crate::thumbs::Thumbs,
+    prefs: &mut craft_settings::SettingsStore<crate::prefs::Prefs>,
+    current: &str,
+    materials: &BTreeMap<&str, usize>,
+) -> MaterialRow {
+    let mixed = materials.len() != 1;
+    let name = match materials.keys().next() {
+        Some(m) if !mixed => m.to_string(),
+        _ => format!("{} materials", materials.len()),
+    };
+    let thumb = if mixed { None } else { inspect::material_thumb(project, thumbs, ui.ctx(), &name) };
+    let open = prefs.get().inspector_folds.get(MATERIALS_FOLD).copied().unwrap_or(false);
+    let mut out = MaterialRow::default();
+    let mut fold = false;
+    inspect::row(ui, &Prop { label: "Material", key: "material", val: mixed_val(mixed), ..Default::default() }, |ui| {
+        let slot = inspect::material(ui, thumb, &name, "Material", mixed, mixed.then_some(open));
+        (fold, out.bucket, out.dropped) = (mixed && slot.response.clicked(), slot.bucket, slot.dropped);
+        slot.response
+    });
+    if fold {
+        prefs.update(|p| {
+            p.inspector_folds.insert(MATERIALS_FOLD.into(), !open);
+        });
+    }
+    if mixed && open {
+        out.swap = inspect::material_list(ui, project, thumbs, current, materials);
+    }
+    out
+}
+
 fn children_text(n: usize) -> String {
     if n == 1 { "1 child".to_string() } else { format!("{n} children") }
 }
@@ -3136,12 +3231,45 @@ pub(crate) fn count_and_previews(ui: &mut egui::Ui, count: &str, previews: &mut 
     added
 }
 
-/// Picture tiles in rows as wide as the panel; only the rows on screen are drawn.
-pub(crate) fn tile_grid<T>(ui: &mut egui::Ui, items: &[T], mut tile: impl FnMut(&mut egui::Ui, &T)) {
+/// A scroll area that fills its panel, scrolled so row `reveal` of rows `height` tall sits in its middle.
+fn scrolled_to(ui: &egui::Ui, reveal: Option<usize>, height: f32) -> egui::ScrollArea {
+    let area = egui::ScrollArea::vertical().auto_shrink(false);
+    let Some(row) = reveal else { return area };
+    let top = row as f32 * (height + ui.spacing().item_spacing.y);
+    area.vertical_scroll_offset((top - (ui.available_height() - height) / 2.0).max(0.0))
+}
+
+/// Whether a material browser lists `m` under the lowercase search `filter`; a search looks in hidden folders too.
+pub(crate) fn material_listed(m: &crate::project::Material, filter: &str, hidden: &BTreeSet<String>) -> bool {
+    if filter.is_empty() {
+        return !m.browse_folder().is_some_and(|f| in_hidden_folder(&f, hidden));
+    }
+    m.name.to_lowercase().contains(filter) || m.browse_folder().is_some_and(|f| format!("{}/", f.to_lowercase()).contains(filter))
+}
+
+/// A material's picture as a button, lit when `selected`, over its short name; dragging it carries the material to a slot.
+pub(crate) fn material_tile(ui: &mut egui::Ui, thumbs: &mut crate::thumbs::Thumbs, m: &crate::project::Material, selected: bool) -> egui::Response {
+    let size = egui::Vec2::splat(crate::thumbs::SIZE as f32);
+    let sense = egui::Sense::click_and_drag();
+    let r = match thumbs.get(ui.ctx(), m) {
+        Some(t) => ui.add(egui::Button::image(egui::Image::new((t.id(), size))).selected(selected).sense(sense)),
+        // A name the SDK does not list has no picture to wait for.
+        None => ui.add_sized(size, egui::Button::new(if m.image.is_none() && m.pixels.is_none() { "?" } else { "…" }).selected(selected).sense(sense)),
+    };
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &m.name));
+    if r.drag_started() {
+        egui::DragAndDrop::set_payload(ui.ctx(), inspect::MaterialDrag(m.name.clone()));
+    }
+    ui.add(egui::Label::new(RichText::new(m.name.rsplit('/').next().unwrap_or(&m.name)).small()).truncate());
+    r
+}
+
+/// Picture tiles in rows as wide as the panel, scrolled to item `reveal`; only the rows on screen are drawn.
+pub(crate) fn tile_grid<T>(ui: &mut egui::Ui, items: &[T], reveal: Option<usize>, mut tile: impl FnMut(&mut egui::Ui, &T)) {
     let cell = crate::thumbs::SIZE as f32 + 8.0;
     let per_row = ((ui.available_width() / cell).floor() as usize).max(1);
     let rows = items.len().div_ceil(per_row);
-    egui::ScrollArea::vertical().auto_shrink(false).show_rows(ui, cell + ROW, rows, |ui, range| {
+    scrolled_to(ui, reveal.map(|i| i / per_row), cell + ROW).show_rows(ui, cell + ROW, rows, |ui, range| {
         for row in range {
             ui.horizontal(|ui| {
                 for item in items.iter().skip(row * per_row).take(per_row) {

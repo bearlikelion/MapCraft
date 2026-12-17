@@ -1,13 +1,15 @@
-use std::collections::BTreeSet;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use egui::RichText;
+use egui::{Align, Layout, RichText};
 use mapcraft_geom::{DMat4, DQuat, DVec3};
 use mapcraft_map::NodeId;
 
 use crate::app::MapCraftApp;
 use crate::chrome::TEXT_WEAK;
 use crate::icons;
+use crate::project::Material;
 use crate::shortcuts::Preset;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -40,13 +42,38 @@ impl Default for ArrayDialog {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum MaterialSort {
+    #[default]
+    Name,
+    Usage,
+}
+
+/// One of the Replace Materials window's two browsers.
 #[derive(Default)]
+struct ReplaceSide {
+    name: String,
+    search: String,
+    /// Lists only the materials in use.
+    used: bool,
+    sort: MaterialSort,
+    /// The grid scrolls to `name` when next drawn.
+    reveal: bool,
+}
+
 pub(crate) struct ReplaceDialog {
     pub open: bool,
-    find: String,
-    replace: String,
+    find: ReplaceSide,
+    replace: ReplaceSide,
     partial: bool,
     selected_only: bool,
+}
+
+impl Default for ReplaceDialog {
+    fn default() -> Self {
+        let find = ReplaceSide { used: true, ..Default::default() };
+        Self { open: false, find, replace: ReplaceSide::default(), partial: false, selected_only: false }
+    }
 }
 
 /// The F3 popup that runs any action by name.
@@ -186,12 +213,13 @@ impl MapCraftApp {
         let d = &mut self.dialogs.replace;
         d.open = true;
         d.selected_only = !self.session.selection.is_empty();
-        d.replace = self.session.tex.material.clone();
+        d.replace.name = self.session.tex.material.clone();
         if let Some(m) =
             self.session.selected_brushes().first().and_then(|id| self.session.map.get(*id)?.kind.brush()?.faces.first().map(|f| f.material.clone()))
         {
-            d.find = m;
+            d.find.name = m;
         }
+        (d.find.reveal, d.replace.reveal) = (true, true);
     }
 
     pub(crate) fn extra_dialogs(&mut self, ctx: &egui::Context) {
@@ -598,33 +626,128 @@ impl MapCraftApp {
     }
 
     fn replace_dialog(&mut self, ctx: &egui::Context) {
-        let mut open = self.dialogs.replace.open;
-        let mut run = false;
-        egui::Window::new("Replace Materials").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
-            let d = &mut self.dialogs.replace;
-            egui::Grid::new("replace-grid").num_columns(2).show(ui, |ui| {
-                ui.label("Find");
-                ui.text_edit_singleline(&mut d.find);
-                ui.end_row();
-                ui.label("Replace with");
-                ui.text_edit_singleline(&mut d.replace);
-                ui.end_row();
+        if !self.dialogs.replace.open {
+            return;
+        }
+        let mut d = std::mem::take(&mut self.dialogs.replace);
+        let whole = self.used_materials();
+        let scope = if d.selected_only {
+            let map = &self.session.map;
+            let brushes = self.session.selected_brushes();
+            std::rc::Rc::new(crate::panels::count_materials(brushes.iter().filter_map(|id| map.get(*id)?.kind.brush())))
+        } else {
+            whole.clone()
+        };
+        let (mut open, mut run, mut close) = (true, false, false);
+        let size = egui::vec2(780.0, 560.0);
+        let window = egui::Window::new("Replace Materials").open(&mut open).collapsible(false).default_size(size).min_size([520.0, 320.0]);
+        window.default_pos(ctx.content_rect().center() - size / 2.0).show(ctx, |ui| {
+            ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut d.selected_only, true, "Selection");
+                    ui.radio_value(&mut d.selected_only, false, "Whole map");
+                    ui.separator();
+                    ui.checkbox(&mut d.partial, "Replace text inside names")
+                        .on_hover_text("Replaces the Find text wherever a material's name holds it, such as a folder, instead of whole names");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        close = ui.button("Close").clicked();
+                        let ready = !d.find.name.is_empty() && (d.partial || !d.replace.name.is_empty());
+                        run = ui.add_enabled(ready, egui::Button::new("Replace")).clicked();
+                    });
+                });
+                ui.separator();
+                ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+                    ui.columns(2, |sides| {
+                        let parts = [("Find", &mut d.find, &scope), ("Replace with", &mut d.replace, &whole)];
+                        for (ui, (title, side, used)) in sides.iter_mut().zip(parts) {
+                            ui.push_id(title, |ui| self.replace_side(ui, title, side, used));
+                        }
+                    });
+                });
             });
-            ui.checkbox(&mut d.partial, "Replace text inside names");
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut d.selected_only, true, "Selection");
-                ui.radio_value(&mut d.selected_only, false, "Whole map");
-            });
-            run = ui.add_enabled(!d.find.is_empty(), egui::Button::new("Replace")).clicked();
         });
-        self.dialogs.replace.open = open;
+        d.open = open && !close;
         if run {
-            let d = &self.dialogs.replace;
-            self.status = match self.session.replace_materials(&d.find, &d.replace, d.partial, d.selected_only) {
+            self.status = match self.session.replace_materials(&d.find.name, &d.replace.name, d.partial, d.selected_only) {
                 Ok(n) => format!("Replaced the material on {n} faces"),
                 Err(e) => e.to_string(),
             };
             self.mark_changed();
+        }
+        self.dialogs.replace = d;
+    }
+
+    /// One browser of the Replace Materials window: the name it holds, over the materials to pick it from, over how they are listed.
+    fn replace_side(&mut self, ui: &mut egui::Ui, title: &str, side: &mut ReplaceSide, used: &BTreeMap<String, usize>) {
+        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+            ui.horizontal(|ui| {
+                let sorts = [(MaterialSort::Name, "Name"), (MaterialSort::Usage, "Usage")];
+                let shown = sorts.iter().find(|(s, _)| *s == side.sort).map_or("", |(_, label)| label);
+                egui::ComboBox::from_id_salt("sort").width(64.0).selected_text(shown).show_ui(ui, |ui| {
+                    for (sort, label) in sorts {
+                        ui.selectable_value(&mut side.sort, sort, label);
+                    }
+                });
+                ui.checkbox(&mut side.used, "Used").on_hover_text("Lists only the materials in use");
+                ui.spacing_mut().text_edit_width = ui.available_width();
+                crate::panels::search_field(ui, &mut side.search, "Search");
+            });
+            ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+                let thumb = crate::inspect::material_thumb(&self.project, &mut self.thumbs, ui.ctx(), &side.name);
+                ui.horizontal(|ui| {
+                    let label = ui.label(RichText::new(title).strong());
+                    let slot = crate::inspect::material_field(ui, thumb, &mut side.name, "pick one below, or type a name", false);
+                    slot.response.labelled_by(label.id);
+                    if let Some(m) = slot.dropped.or_else(|| slot.bucket.then(|| self.session.tex.material.clone())) {
+                        (side.name, side.reveal) = (m, true);
+                    }
+                });
+                self.replace_grid(ui, side, used);
+            });
+        });
+    }
+
+    /// The materials one side of the Replace Materials window offers; a click on one picks it.
+    fn replace_grid(&mut self, ui: &mut egui::Ui, side: &mut ReplaceSide, used: &BTreeMap<String, usize>) {
+        let filter = side.search.to_lowercase();
+        let hidden = self.project.id().and_then(|id| self.prefs.get().hidden_textures.get(id).cloned()).unwrap_or_default();
+        let shown = |m: &Material| if side.used && filter.is_empty() { true } else { crate::panels::material_listed(m, &filter, &hidden) };
+        let mut items: Vec<Cow<Material>> =
+            self.project.materials.iter().filter(|m| !side.used || used.contains_key(&m.name)).filter(|m| shown(m)).map(Cow::Borrowed).collect();
+        if side.used {
+            // A name the SDK does not list gets no picture: looking each up in the asset folders every frame would stall the grid.
+            let unlisted = used.keys().filter(|n| self.project.material(n).is_none()).map(|n| Material { name: n.clone(), ..Material::default() });
+            items.extend(unlisted.filter(|m| shown(m)).map(Cow::Owned));
+            items.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        if side.sort == MaterialSort::Usage {
+            items.sort_by_cached_key(|m| std::cmp::Reverse(used.get(&m.name).copied().unwrap_or(0)));
+        }
+        if items.is_empty() {
+            let none = match (filter.is_empty(), side.used) {
+                (false, _) => "No material matches the search",
+                (true, true) => "No material is in use here",
+                (true, false) => "The SDK lists no materials",
+            };
+            ui.label(RichText::new(none).color(TEXT_WEAK));
+            return;
+        }
+        let reveal = std::mem::take(&mut side.reveal).then(|| items.iter().position(|m| m.name.eq_ignore_ascii_case(&side.name))).flatten();
+        let mut pick = None;
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+        crate::panels::tile_grid(ui, &items, reveal, |ui, m| {
+            let r = crate::panels::material_tile(ui, &mut self.thumbs, m, m.name.eq_ignore_ascii_case(&side.name));
+            let faces = match used.get(&m.name) {
+                None => "not in use".to_string(),
+                Some(1) => "on 1 face".to_string(),
+                Some(n) => format!("on {n} faces"),
+            };
+            if r.on_hover_text(format!("{}\n{faces}", m.name)).clicked() {
+                pick = Some(m.name.clone());
+            }
+        });
+        if let Some(name) = pick {
+            side.name = name;
         }
     }
 

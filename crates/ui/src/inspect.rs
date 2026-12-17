@@ -11,7 +11,7 @@ use mapcraft_plugin_host::{ParamKind, ParamSpec};
 use serde_json::{Value, json};
 
 use crate::app::MapCraftApp;
-use crate::chrome::{AXIS, BG, ERROR, HEADER, HOVER, LINE, TEXT, TEXT_WEAK, WARN, icon_button};
+use crate::chrome::{ACCENT, AXIS, BG, ERROR, HEADER, HOVER, LINE, TEXT, TEXT_WEAK, WARN, icon_button};
 use crate::icons;
 
 const ROW_H: f32 = 22.0;
@@ -871,36 +871,126 @@ pub(crate) fn suggest(ui: &mut Ui, id: Id, value: &mut String, hint: &str, items
     r
 }
 
-/// A material field: a browse button or text field, a thumbnail and a bucket; returns the field's response and the bucket's click.
-pub(crate) fn material(ui: &mut Ui, thumb: Option<TextureId>, name: &mut String, label: &str, hint: &str, mixed: bool, browse: bool) -> (Response, bool) {
-    let bucket = if browse { "Apply current material" } else { "Use current material" };
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+/// A material dragged out of a browser, on its way to a slot.
+pub(crate) struct MaterialDrag(pub String);
+
+pub(crate) struct MaterialSlot {
+    pub response: Response,
+    /// The bucket was clicked.
+    pub bucket: bool,
+    /// A material dragged from a browser was let go on the slot.
+    pub dropped: Option<String>,
+}
+
+fn shown_material_id() -> Id {
+    Id::new("show-material")
+}
+
+/// Asks the app to make `name` the current material and show it in the Materials panel.
+pub(crate) fn show_material(ctx: &egui::Context, name: &str) {
+    ctx.data_mut(|d| d.insert_temp(shown_material_id(), name.to_string()));
+}
+
+/// The material a slot asked to show since the last call.
+pub(crate) fn take_shown_material(ctx: &egui::Context) -> Option<String> {
+    ctx.data_mut(|d| d.remove_temp(shown_material_id()))
+}
+
+/// Outlines `rect` while a material is dragged, brighter under the pointer; the material once it is let go there.
+pub(crate) fn material_drop(ui: &Ui, rect: Rect) -> Option<String> {
+    let drag = egui::DragAndDrop::payload::<MaterialDrag>(ui.ctx()).filter(|_| ui.is_enabled())?;
+    let over = ui.rect_contains_pointer(rect);
+    if over {
+        ui.painter().rect_filled(rect, 3.0, ACCENT.gamma_multiply(0.2));
+    }
+    let stroke = if over { egui::Stroke::new(2.0, ACCENT) } else { egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.5)) };
+    ui.painter().rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Inside);
+    (over && ui.input(|i| i.pointer.any_released())).then(|| drag.0.clone())
+}
+
+/// A material slot: `middle` beside its picture and the bucket. A click on the picture shows `shows` in the Materials panel, and a dragged material can be let go anywhere on the slot.
+fn material_slot(ui: &mut Ui, thumb: Option<TextureId>, shows: Option<&str>, bucket: &str, middle: impl FnOnce(&mut Ui) -> Response) -> MaterialSlot {
+    let slot = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         let clicked = icon_button(ui, "bucket_fill", bucket, 22.0, false).on_hover_text(bucket).clicked();
-        let (r, _) = ui.allocate_exact_size(Vec2::splat(THUMB), Sense::hover());
+        let (r, picture) = ui.allocate_exact_size(Vec2::splat(THUMB), if shows.is_some() { Sense::click() } else { Sense::hover() });
         match thumb {
             Some(t) => {
                 ui.painter().image(t, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
             None => icons::paint(ui, "checkerboard", r, 14.0, TEXT_WEAK),
         }
-        let middle = ui
-            .with_layout(Layout::left_to_right(Align::Center), |ui| {
-                if browse {
-                    let short = name.rsplit('/').next().unwrap_or(name.as_str());
-                    let rich = if mixed { RichText::new(short).color(TEXT_WEAK) } else { RichText::new(short) };
-                    let w = ui.available_width().max(0.0);
-                    let r = ui.add(egui::Button::new((rich, egui::Atom::grow())).truncate().min_size(vec2(w, ROW_H)));
-                    let enabled = ui.is_enabled();
-                    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
-                    r.on_hover_text(name.as_str())
-                } else {
-                    text(ui, name, hint, mixed)
-                }
-            })
-            .inner;
-        (middle, clicked)
+        if let Some(name) = shows
+            && picture.on_hover_text("Show in the Materials panel").clicked()
+        {
+            show_material(ui.ctx(), name);
+        }
+        (ui.with_layout(Layout::left_to_right(Align::Center), middle).inner, clicked)
+    });
+    let (response, bucket) = slot.inner;
+    MaterialSlot { response, bucket, dropped: material_drop(ui, slot.response.rect) }
+}
+
+/// A material slot reading `name`; a click shows that material in the Materials panel. A `mixed` slot holds no one material and leaves the click to the caller; `open` draws the arrow of one whose materials are listed under it.
+pub(crate) fn material(ui: &mut Ui, thumb: Option<TextureId>, name: &str, label: &str, mixed: bool, open: Option<bool>) -> MaterialSlot {
+    material_slot(ui, thumb, (!mixed).then_some(name), "Apply current material", |ui| {
+        let short = name.rsplit('/').next().unwrap_or(name);
+        let rich = if mixed { RichText::new(short).color(TEXT_WEAK) } else { RichText::new(short) };
+        let mut atoms = egui::Atoms::new((rich, egui::Atom::grow()));
+        if open.is_some() {
+            atoms.push_left(egui::Atom { size: Some(Vec2::splat(10.0)), ..Default::default() });
+        }
+        let w = ui.available_width().max(0.0);
+        let r = ui.add(egui::Button::new(atoms).truncate().min_size(vec2(w, ROW_H)));
+        if let Some(open) = open {
+            let arrow = Rect::from_min_size(r.rect.min + vec2(ui.spacing().button_padding.x, 0.0), vec2(10.0, r.rect.height()));
+            crate::chrome::chevron(ui.painter(), arrow, TEXT_WEAK, open);
+        }
+        let enabled = ui.is_enabled();
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+        if !mixed && r.clicked() {
+            show_material(ui.ctx(), name);
+        }
+        r.on_hover_text(name)
     })
-    .inner
+}
+
+/// A material slot whose name is typed.
+pub(crate) fn material_field(ui: &mut Ui, thumb: Option<TextureId>, name: &mut String, hint: &str, mixed: bool) -> MaterialSlot {
+    let shows = (!mixed && !name.is_empty()).then(|| name.clone());
+    material_slot(ui, thumb, shows.as_deref(), "Use current material", |ui| text(ui, name, hint, mixed))
+}
+
+/// The slots of a row that holds several materials: one for each, labelled with how many faces show it. Returns the material to replace and the one to put in its place, the current one from a bucket or one dropped on the slot.
+pub(crate) fn material_list(
+    ui: &mut Ui,
+    project: &crate::project::Project,
+    thumbs: &mut crate::thumbs::Thumbs,
+    current: &str,
+    counts: &std::collections::BTreeMap<&str, usize>,
+) -> Option<(String, String)> {
+    if !matches(&filter_text(ui), "Material", "material") {
+        return None;
+    }
+    let names: Vec<(&str, usize)> = counts.iter().map(|(name, n)| (*name, *n)).collect();
+    let mut swap = None;
+    let height = 10.0 * (ROW_H + ui.spacing().item_spacing.y);
+    egui::ScrollArea::vertical().id_salt("material-list").max_height(height).show_rows(ui, ROW_H, names.len(), |ui, range| {
+        for (name, n) in names.get(range).unwrap_or_default() {
+            let thumb = material_thumb(project, thumbs, ui.ctx(), name);
+            let faces = if *n == 1 { "1 face".to_string() } else { format!("{n} faces") };
+            ui.push_id(name, |ui| {
+                row(ui, &Prop { label: &faces, key: "material", val: Val::Default, ..Default::default() }, |ui| {
+                    let slot =
+                        if name.is_empty() { material(ui, thumb, "none", "No material", true, None) } else { material(ui, thumb, name, name, false, None) };
+                    if let Some(new) = slot.dropped.or_else(|| slot.bucket.then(|| current.to_string())) {
+                        swap = Some((name.to_string(), new));
+                    }
+                    slot.response
+                });
+            });
+        }
+    });
+    swap
 }
 
 fn int_of(s: &str) -> Option<i64> {
@@ -1179,13 +1269,15 @@ fn param_row(ui: &mut Ui, base: Id, p: &ParamSpec, values: &mut Value, current_m
                 ParamKind::Material => {
                     let mut s = v.as_str().unwrap_or_default().to_string();
                     let t = thumb(if s.is_empty() { current_material } else { &s });
-                    let (r, bucket) = material(ui, t, &mut s, &p.label, "current material", false, false);
-                    if bucket {
+                    let slot = material_field(ui, t, &mut s, "current material", false);
+                    if let Some(dropped) = slot.dropped {
+                        new = Some(json!(dropped));
+                    } else if slot.bucket {
                         new = Some(json!(current_material));
-                    } else if r.changed() {
+                    } else if slot.response.changed() {
                         new = Some(json!(s));
                     }
-                    r
+                    slot.response
                 }
             })
         })
