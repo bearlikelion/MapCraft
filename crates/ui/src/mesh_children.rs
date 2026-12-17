@@ -35,6 +35,35 @@ impl MapCraftApp {
         (!model.nodes.is_empty() && model.rig.is_none()).then(|| (e.clone(), model))
     }
 
+    /// Turns the collision pieces of the props in the selection into clip brushes, for the brush tools to reshape.
+    pub(crate) fn collision_to_brushes(&mut self) {
+        if self.project.models.busy() {
+            self.status = "Models are still loading; try again in a moment".into();
+            return;
+        }
+        let map = &self.session.map;
+        let ids: std::collections::BTreeSet<NodeId> = self.session.selection.iter().flat_map(|id| map.subtree(*id)).collect();
+        let props: Vec<(NodeId, String, Vec<Vec<DVec3>>)> = ids
+            .into_iter()
+            .filter_map(|id| {
+                let e = map.get(id).filter(|n| n.children.is_empty())?.kind.entity()?;
+                let path = self.project.model_path(e)?;
+                let pieces = placed_pieces(e, &*self.project.models.get(&path)?)?;
+                let name = std::path::Path::new(&path).file_stem().map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+                Some((id, name, pieces))
+            })
+            .collect();
+        let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+        self.status = match self.session.collision_to_brushes(&props) {
+            Ok((made, left)) => {
+                let kept = if left == 0 { String::new() } else { format!("; {} no brushes could match kept their own", count(left, "prop", "props")) };
+                format!("Made {} from the collision of {}{kept}", count(made, "clip brush", "clip brushes"), count(props.len() - left, "prop", "props"))
+            }
+            Err(e) => e.to_string(),
+        };
+        self.mark_changed();
+    }
+
     pub(crate) fn editable_children(&self, id: NodeId) -> bool {
         self.session.view.get(EDITABLE).and_then(Value::as_array).is_some_and(|a| a.iter().any(|v| v.as_u64() == Some(id.0)))
     }
@@ -147,10 +176,30 @@ impl MapCraftApp {
     }
 }
 
+/// A prop's collision pieces where the prop stands; none for a prop that does not collide or a model that lists no pieces.
+fn placed_pieces(e: &Entity, model: &Model) -> Option<Vec<Vec<DVec3>>> {
+    let at = entity_transform(e);
+    let hulls = model.hulls.as_ref().filter(|_| e.get("collision") != Some("none"))?;
+    Some(hulls.iter().map(|h| h.iter().map(|p| at.transform_point3(*p)).collect()).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use mapcraft_render::ModelNode;
+
+    #[test]
+    fn collision_pieces_stand_where_the_prop_does() {
+        let mut e = Entity::new("prop_static");
+        e.set("origin", "100 0 0");
+        e.set("angles", "0 90 0");
+        let model = Model { hulls: Some(vec![vec![DVec3::new(10.0, 0.0, 4.0)]]), ..Model::default() };
+        let pieces = placed_pieces(&e, &model).unwrap();
+        assert!(pieces[0][0].distance(DVec3::new(100.0, 10.0, 4.0)) < 1e-9, "{pieces:?}");
+        assert!(placed_pieces(&e, &Model::default()).is_none(), "a model that collides with its triangles has no pieces");
+        e.set("collision", "none");
+        assert!(placed_pieces(&e, &model).is_none(), "a prop players pass through gains no collision");
+    }
 
     #[test]
     fn a_subtree_holds_the_node_and_everything_under_it() {

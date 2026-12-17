@@ -462,7 +462,17 @@ pub fn load_gltf(name: &str, bytes: &[u8], read: &dyn Fn(&str) -> Option<Vec<u8>
     (model.min, model.max) = (min, max);
     model.animations = doc.root.animations.iter().filter_map(|a| a.name.clone()).collect();
     model.rig = rig.filter(|r| !r.clips.is_empty()).map(Arc::new);
+    model.hulls = hulls(&doc.root, units_per_meter);
     Ok(model)
+}
+
+/// The collision pieces [`crate::model_glb`] writes into a model's extras, back in map space.
+fn hulls(root: &json::Root, units_per_meter: f64) -> Option<Vec<Vec<DVec3>>> {
+    let extras: serde_json::Value = serde_json::from_str(root.extras.as_ref()?.get()).ok()?;
+    let to_map = to_map(units_per_meter);
+    let corner = |[x, y, z]: &[serde_json::Value; 3]| Some(to_map.transform_point3(DVec3::new(x.as_f64()?, y.as_f64()?, z.as_f64()?)));
+    let piece = |h: &serde_json::Value| h.as_array().map_or_else(Vec::new, |h| h.as_chunks::<3>().0.iter().filter_map(corner).collect());
+    Some(extras.get("mapcraft_hulls")?.as_array()?.iter().map(piece).collect())
 }
 
 /// A `.gltf` and the files its URIs name as one `.glb`; a `.glb` comes back unchanged.

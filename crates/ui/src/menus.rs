@@ -74,6 +74,7 @@ const TOOLS: &[Row] = &[
             Item("tools.merge"),
             Item("face.merge"),
             Item("tools.fix_z_fighting"),
+            Item("tools.collision_to_brushes"),
             Separator,
             Item("tools.toggle_extrude_top_level"),
         ],

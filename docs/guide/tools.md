@@ -462,6 +462,7 @@ They are in the **Tools** menu, under its **Brush**, **Boolean** and **Transform
 | **Brush > Merge Brushes** | `Ctrl+J` | Joins two or more selected brushes into one when together they make one convex shape |
 | **Brush > Merge Faces** | none | With two faces picked, makes a new brush spanning them, the convex shape around their corners |
 | **Brush > Fix Z-Fighting** | none | Sets every face that other brushes' faces on the same plane wholly cover to the SDK's no-draw material, so they stop flickering |
+| **Brush > Collision to Brushes** | none | Turns the collision pieces of each selected prop into clip brushes, one for each piece, in a group beside the prop named after its model, and sets the prop's `collision` to `none` |
 | **Transform > Flip X**, **Flip Y**, **Flip Z** | `Ctrl+L`, `Ctrl+I`, `Ctrl+Alt+L` | Mirrors the selection through its center |
 | **Transform > Rotate 90° Clockwise** | `Ctrl+R` | Turns the selection a quarter turn about Z through its center |
 | **Transform > Rotate 90° Counter-Clockwise** | `Ctrl+Shift+R` | The same, the other way |
@@ -477,6 +478,10 @@ A few of these have limits worth knowing:
 - **Carve** leaves hidden, tagged off, locked and out of cordon brushes alone, and the selected brushes stay.
 - **Merge Brushes** refuses anything that is not one convex shape (no dents or hollows), such as a curve.
 - **Fix Z-Fighting** cannot hide faces that only partly overlap, since either one would leave a hole: it picks them and the status bar says how many, so their brushes can be resized or carved.
+- **Collision to Brushes** is for props players collide with, such as the ramp models of a ported surf map: once the pieces are brushes, the Vertex tool and **Merge by Distance** can close the seams between them.
+  The prop keeps drawing as it did and the brushes are invisible in the game: the drawn ramp does not follow the brushes, so reshape them only as far as it still looks right.
+  Each brush follows its piece to within 1/32 of a unit, Source's own collision tolerance, which lets a side whose corners are a hair off one plane be a single face.
+  It works on props whose model lists its collision pieces, as the models of a [ported BSP](importing-bsp.md) do; a prop with a piece no brush can match keeps its own collision, and the status bar says how many did.
 - **Drop to Floor** passes through triggers, clips and other `tools/` brushes.
   An object sunk into its floor rises onto it.
   Objects with nothing below stay put, and the status bar says so.

@@ -22,7 +22,8 @@ use serde::{Deserialize, Serialize};
 
 pub use boolean::Operation;
 pub use brush::{
-    ANTI_TILE, AntiTile, Bevel, Brush, BrushError, CONTENT_FLAGS, Face, Justify, TexAxis, TexDefaults, blend_layer, is_tool_material, share_edge, wrap_runs,
+    ANTI_TILE, AntiTile, Bevel, Brush, BrushError, CLIP_MATERIAL, CONTENT_FLAGS, Face, Justify, TexAxis, TexDefaults, blend_layer, is_tool_material,
+    share_edge, wrap_runs,
 };
 pub use cover::{ZFighting, covered_faces, z_fighting};
 pub use curve::{CurveOp, Path, PathPoint};

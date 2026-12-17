@@ -44,6 +44,7 @@ Choose **File > Import > Source BSP** and pick a `.bsp` file.
   A prop collides only when its `solid` is 2 or 6, as in Source; any other gets `collision` set to `none`.
   A `prop_dynamic` follows the same rule and also lets players through when its collision is disabled; a `prop_physics` collides unless it is debris, a `prop_physics_multiplayer` never does, and a `prop_door_rotating` always does.
   A solid prop collides with the convex pieces of its `.phy` file, not with its drawn triangles.
+  **Tools > Brush > Collision to Brushes** turns those pieces into clip brushes, so a prop ramp's collision can be reshaped like any brush.
   A prop VRAD lit per vertex gets a `vertex_light` key naming that light in the map's lighting (see [Lighting](#lighting)).
 - **Overlays and decals:** each overlay comes in as a [decal](materials.md#decals) in the port's `Decals` group, with its material, size, picture part and render order.
   Each `infodecal` that Source stamps when the map loads comes in the same way, at its texture's size times its material's `$decalscale`, on the world faces within 4 units of it.

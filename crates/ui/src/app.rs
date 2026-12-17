@@ -1486,6 +1486,7 @@ impl MapCraftApp {
             "run.point_prev" => self.step_pointfile(false),
             "tools.sweep" | "tools.spin" => self.run_curve(id),
             "tools.replace_materials" => self.open_replace_materials(),
+            "tools.collision_to_brushes" => self.collision_to_brushes(),
             "view.snap_grid" => {
                 self.prefs.update(|p| p.view.snap_grid = !p.view.snap_grid);
             }

@@ -608,6 +608,10 @@ mod tests {
             json.contains("\"mapcraft_hulls\":[[0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,-1.0,0.0,1.0,0.0]]"),
             "hulls ride in the extras, in glTF's axes and meters"
         );
+        let read = crate::load_gltf("props/crate.glb", &model_glb(&hulled, UPM).unwrap(), &|_| None, UPM).unwrap();
+        let near = |a: &DVec3, b: &DVec3| a.distance(*b) < 1e-3;
+        let (read, wrote) = (read.hulls.unwrap(), hulled.hulls.unwrap());
+        assert!(read.len() == 1 && read[0].len() == 4 && read[0].iter().zip(&wrote[0]).all(|(a, b)| near(a, b)), "and load back in map space: {read:?}");
         let back = crate::load_gltf("props/crate.glb", &glb, &|_| None, UPM).unwrap();
         assert_eq!(back.textures.as_slice(), &[red]);
         let leaf = Picture { width: 1, height: 1, rgba: vec![0, 255, 0, 0] };

@@ -140,6 +140,7 @@ The tables are generated from the editor's code, so they match the version this 
 | Array | `Ctrl+Shift+D` |
 | Randomize Transform | *none* |
 | Replace Materials | *none* |
+| Collision to Brushes | *none* |
 | Roll 90° Clockwise | *none* |
 | Roll 90° Counter-Clockwise | *none* |
 | Pitch 90° Clockwise | *none* |

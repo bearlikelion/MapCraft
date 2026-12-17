@@ -234,6 +234,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "tools.transform" => "gimbal",
         "tools.move_to_pointer" => "locate",
         "tools.replace_materials" => "arrow_right_arrow_left",
+        "tools.collision_to_brushes" => "mesh_polygon",
         "panel.materials" => "swatches",
         "prefab.save" => "CreateNewSceneFrom",
         "prefab.insert" => "Instance",

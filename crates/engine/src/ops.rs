@@ -1,9 +1,21 @@
 use std::collections::BTreeSet;
 
-use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec2, DVec3, Solid, Winding};
+use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec2, DVec3, Plane, Solid, Winding, convex_hull, convex_hull_within};
 use mapcraft_map::{Brush, BrushError, Decal, Edit, Entity, Face, FaceId, Group, NodeId, NodeKind, ROOT, TexDefaults, decal};
 
 use crate::{EngineError, Session, is_trigger};
+
+/// How far a corner of a collision piece may sit off a face of its brush: Source's own collision tolerance.
+const PIECE_FLAT: f64 = 1.0 / 32.0;
+
+/// The brush of a convex collision piece, unless the two differ by more than twice [`PIECE_FLAT`] anywhere.
+fn piece_brush(points: &[DVec3], tex: &TexDefaults) -> Option<Brush> {
+    let brush = Brush::pruned(convex_hull_within(points, PIECE_FLAT)?.into_iter().map(|p| Face::new(p, tex)).collect()).ok()?;
+    let exact: Vec<Plane> = convex_hull(points)?.iter().filter_map(|p| Plane::from_points(p[0], p[1], p[2])).collect();
+    let made: Vec<Plane> = brush.faces.iter().filter_map(Face::plane).collect();
+    let within = |planes: &[Plane], p: &DVec3| planes.iter().all(|pl| pl.distance(*p) <= 2.0 * PIECE_FLAT);
+    (points.iter().all(|p| within(&made, p)) && brush.vertices().ok()?.iter().all(|v| within(&exact, v))).then_some(brush)
+}
 
 /// Brush shapes the block tool can draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -334,6 +346,38 @@ impl Session {
         self.face_selection.clear();
         self.selection = BTreeSet::from([id]);
         Ok(id)
+    }
+
+    /// Gives each prop a group of clip brushes, one for each of its convex collision `pieces` (in map space), and turns the prop's own collision off, so the pieces can be edited as brushes.
+    /// A prop with a piece no brush matches keeps its own collision; returns how many brushes were made and how many props were left that way.
+    pub fn collision_to_brushes(&mut self, props: &[(NodeId, String, Vec<Vec<DVec3>>)]) -> Result<(usize, usize), EngineError> {
+        let tex = TexDefaults { material: mapcraft_map::CLIP_MATERIAL.into(), scale: self.tex.scale };
+        let mut e = self.map.edit();
+        let (mut made, mut left) = (0, 0);
+        let mut groups = BTreeSet::new();
+        for (id, name, pieces) in props {
+            let Some((parent, NodeKind::Entity(ent))) = self.map.get(*id).and_then(|n| Some((n.parent?, &n.kind))) else { continue };
+            let Some(brushes) = pieces.iter().map(|p| piece_brush(p, &tex)).collect::<Option<Vec<Brush>>>().filter(|b| !b.is_empty()) else {
+                left += 1;
+                continue;
+            };
+            let group = e.insert(parent, NodeKind::Group(Group { name: format!("{name} collision"), ..Group::default() }))?;
+            made += brushes.len();
+            for b in brushes {
+                e.insert(group, NodeKind::Brush(b))?;
+            }
+            let mut ent = ent.clone();
+            ent.set("collision", "none");
+            e.set_kind(*id, NodeKind::Entity(ent))?;
+            groups.insert(group);
+        }
+        if groups.is_empty() {
+            return Err(EngineError::Refused("select props whose models list collision pieces that brushes can match"));
+        }
+        let c = e.finish();
+        self.apply("Collision to brushes", c);
+        self.selection = groups;
+        Ok((made, left))
     }
 
     /// Stops faces that lie wholly inside another brush's face on the same plane from drawing, and picks the ones that only partly overlap.
@@ -1631,6 +1675,42 @@ mod tests {
         s.extrude(&faces, Push::Offset(DVec3::X * 16.0), ExtrudeMode::Resize, &[], None).unwrap();
         assert_eq!(brush(&s, left).bounds().unwrap().max.x, 80.0);
         assert_eq!(brush(&s, right).bounds().unwrap().min.x, 80.0, "the seam slides");
+    }
+
+    #[test]
+    fn a_props_collision_pieces_become_clip_brushes() {
+        let mut s = session();
+        let mut prop = || s.create_point_entity("prop_static", DVec3::ZERO, vec![("model".into(), "models/ramp.glb".into())]).unwrap();
+        let (ramp, sheet) = (prop(), prop());
+        // Corners a float's noise off their faces, as a model lists them.
+        let wedge = |x: f64| {
+            vec![
+                DVec3::new(x, 0.0, 0.0),
+                DVec3::new(x + 64.0, 1e-3, 0.0),
+                DVec3::new(x, 64.0, -1e-3),
+                DVec3::new(x + 64.0, 64.0, 2e-3),
+                DVec3::new(x, 0.0, 64.0),
+                DVec3::new(x, 64.0, 64.0),
+            ]
+        };
+        let flat = vec![DVec3::ZERO, DVec3::X, DVec3::Y, DVec3::new(1.0, 1.0, 0.0)];
+        assert!(matches!(s.collision_to_brushes(&[(sheet, "sheet".into(), vec![flat.clone()])]), Err(EngineError::Refused(_))), "a flat piece makes no brush");
+        let props = [(ramp, "ramp".to_string(), vec![wedge(0.0), wedge(64.0)]), (sheet, "sheet".to_string(), vec![wedge(0.0), flat])];
+        assert_eq!(s.collision_to_brushes(&props).unwrap(), (2, 1));
+        let group = *s.selection.iter().next().unwrap();
+        let node = s.map.get(group).unwrap();
+        assert!(matches!(&node.kind, NodeKind::Group(g) if g.name == "ramp collision") && node.parent == s.map.get(ramp).unwrap().parent);
+        assert!(
+            node.children.len() == 2 && node.children.iter().all(|c| brush(&s, *c).is_clip() && brush(&s, *c).faces.len() == 5),
+            "one clip wedge for each piece"
+        );
+        let corners = brush(&s, node.children[1]).vertices().unwrap();
+        assert!(corners.len() == 6 && wedge(64.0).iter().all(|p| corners.iter().any(|c| c.distance(*p) < 0.01)), "at the piece's corners: {corners:?}");
+        let collision = |s: &Session, id: NodeId| s.map.get(id).unwrap().kind.entity().unwrap().get("collision").map(str::to_string);
+        assert_eq!(collision(&s, ramp).as_deref(), Some("none"), "the prop stops colliding itself");
+        assert_eq!((s.selection.len(), collision(&s, sheet)), (1, None), "a prop with a piece no brush matches is left as it was");
+        s.undo();
+        assert!(s.map.get(group).is_none() && collision(&s, ramp).is_none(), "in one step");
     }
 
     #[test]
