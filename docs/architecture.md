@@ -38,6 +38,7 @@ A map is a tree of nodes owned by `map::Map` and addressed by stable `NodeId`s:
 
 Tags are many-to-many labels on nodes (Hammer visgroups, Godot groups).
 Faces carry stable ids because Source overlays reference them.
+A point entity of class `decal` is a decal: `map::decal` cuts its rectangle to the drawn brush faces inside its box, and the renderer, the `.mcmap` writer (as `decal_polygons`) and through it every importer use that one projection.
 `extra` maps on the map, nodes and faces keep data a plugin needs to round-trip but the core does not model.
 
 ## Prefabs

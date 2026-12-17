@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
-use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec3, Solid, Winding};
-use mapcraft_map::{Brush, BrushError, Edit, Entity, Face, FaceId, Group, NodeId, NodeKind, ROOT, TexDefaults};
+use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec2, DVec3, Solid, Winding};
+use mapcraft_map::{Brush, BrushError, Decal, Edit, Entity, Face, FaceId, Group, NodeId, NodeKind, ROOT, TexDefaults, decal};
 
 use crate::{EngineError, Session, is_trigger};
 
@@ -138,6 +138,18 @@ pub(crate) fn moved_placement(m: &DMat4, origin: DVec3, mut angles: DVec3) -> (D
     (m.transform_point3(origin), angles)
 }
 
+/// A decal's width, height and depth after `m` stretches it along its own axes.
+fn stretch_decal(ent: &mut Entity, m: &DMat4) {
+    let Some(d) = Decal::of(ent) else { return };
+    let axes = DMat3::from_mat4(*m);
+    for (key, axis, size) in [("width", d.right, d.half.x * 2.0), ("height", d.up, d.half.y * 2.0), ("depth", d.normal, d.depth)] {
+        let factor = (axes * axis).length();
+        if factor.is_finite() && factor > 1e-9 && (factor - 1.0).abs() > 1e-9 {
+            ent.set(key, fmt_num(size * factor));
+        }
+    }
+}
+
 /// A group's generator placement and mirror plane moved by `m`, so they stay with its children.
 fn moved_group(mut g: Group, m: &DMat4) -> Group {
     if let Some(generator) = &mut g.generator {
@@ -174,6 +186,7 @@ pub(crate) fn transform_kind(kind: NodeKind, m: &DMat4, lock: bool, point: bool)
         NodeKind::Group(g) => NodeKind::Group(Group { curve: None, ..moved_group(g, m) }),
         NodeKind::Entity(mut ent) if point => {
             let origin = ent.origin().unwrap_or_default();
+            stretch_decal(&mut ent, m);
             ent.set("origin", fmt_vec(m.transform_point3(origin)));
             let angles = ent.get("angles").and_then(mapcraft_map::parse_vec3);
             let yaw = ent.get("angle").and_then(|s| s.trim().parse::<f64>().ok()).filter(|y| y.is_finite());
@@ -689,6 +702,51 @@ impl Session {
         self.apply("Create entity", c);
         self.selection = BTreeSet::from([id]);
         Ok(id)
+    }
+
+    /// Places a decal of the current material as one undo step at each spot: a point, the way its surface faces and where the picture's top points.
+    pub fn place_decals(&mut self, spots: &[(DVec3, DVec3, DVec3)], size: DVec2, depth: f64) -> Result<Vec<NodeId>, EngineError> {
+        if self.tex.material.is_empty() {
+            return Err(EngineError::Refused("pick the decal's material in the Materials panel first"));
+        }
+        let positive = |v: f64, default: f64| if v.is_finite() && v > 0.0 { v } else { default };
+        let mut e = self.map.edit();
+        let mut ids = Vec::new();
+        for (at, normal, up) in spots {
+            let mut ent = Entity::new(decal::CLASS);
+            for (key, value) in [
+                ("origin", fmt_vec(*at)),
+                ("angles", fmt_vec(Decal::angles(*normal, *up))),
+                ("material", self.tex.material.clone()),
+                ("width", fmt_num(positive(size.x, decal::DEFAULT_SIZE))),
+                ("height", fmt_num(positive(size.y, decal::DEFAULT_SIZE))),
+                ("depth", fmt_num(positive(depth, decal::DEFAULT_DEPTH))),
+            ] {
+                ent.set(key, value);
+            }
+            ids.push(e.insert(self.active_parent, NodeKind::Entity(ent))?);
+        }
+        if ids.is_empty() {
+            return Err(EngineError::Refused("pick the faces to put a decal on with the Face tool first"));
+        }
+        let c = e.finish();
+        self.apply("Place decal", c);
+        self.selection = ids.iter().copied().collect();
+        Ok(ids)
+    }
+
+    /// Places a decal of the current material on the middle of each picked face.
+    pub fn place_decals_on_faces(&mut self, size: DVec2) -> Result<Vec<NodeId>, EngineError> {
+        let brushes: BTreeSet<NodeId> = self.face_selection.iter().map(|f| f.0).collect();
+        let spots: Vec<_> = crate::uv::face_polygons(&self.map, &brushes)
+            .into_iter()
+            .filter(|(pick, ..)| self.face_selection.contains(pick))
+            .filter_map(|(_, face, polygon)| {
+                let normal = face.plane()?.normal;
+                Some((Winding(polygon).center(), normal, decal::upright(normal)))
+            })
+            .collect();
+        self.place_decals(&spots, size, decal::DEFAULT_DEPTH)
     }
 
     pub fn delete_selection(&mut self) -> Result<(), EngineError> {
@@ -1473,6 +1531,41 @@ mod tests {
         let b = brush(s, id);
         let f = b.faces.iter().find(|f| f.plane().unwrap().normal.dot(n) > 0.99).unwrap().id;
         (id, b, f)
+    }
+
+    #[test]
+    fn decals_are_placed_resized_copied_and_undone() {
+        let mut s = session();
+        let floor = s.create_shape(Shape::Block, Aabb::new(DVec3::new(0.0, 0.0, -16.0), DVec3::new(128.0, 128.0, 0.0))).unwrap()[0];
+        assert!(crate::execute(&mut s, "tools.place_decal").is_err(), "with no face picked there is nowhere to put it");
+        s.face_selection = BTreeSet::from([(floor, face_toward(&s, floor, DVec3::Z).2)]);
+        crate::execute(&mut s, "tools.place_decal").unwrap();
+        let decals = |s: &Session| s.map.nodes().filter_map(|(id, n)| Some((id, Decal::of(n.kind.entity()?)?))).collect::<Vec<_>>();
+        let (id, d) = decals(&s).remove(0);
+        assert_eq!(s.selection, BTreeSet::from([id]));
+        assert_eq!((d.origin, d.material.as_str(), d.half, d.depth), (DVec3::new(64.0, 64.0, 0.0), "dev/grid", DVec2::splat(32.0), decal::DEFAULT_DEPTH));
+        assert!(d.normal.abs_diff_eq(DVec3::Z, 1e-9) && d.up.abs_diff_eq(DVec3::Y, 1e-9), "{d:?}");
+        assert_eq!(decal::pieces(&s.map, None)[&id].len(), 1, "it lies on the floor's top");
+        s.scale_selection(&DMat4::from_scale(DVec3::new(2.0, 1.0, 3.0)), &[], "Scale", None).unwrap();
+        let d = decals(&s).remove(0).1;
+        assert_eq!(
+            (d.origin, d.half, d.depth),
+            (DVec3::new(128.0, 64.0, 0.0), DVec2::new(64.0, 32.0), decal::DEFAULT_DEPTH * 3.0),
+            "stretched along its own axes"
+        );
+        s.rotate_selection(DVec3::Z, 90.0).unwrap();
+        let d = decals(&s).remove(0).1;
+        assert!(d.normal.abs_diff_eq(DVec3::Z, 1e-6) && d.up.dot(DVec3::Y).abs() < 1e-6 && d.half == DVec2::new(64.0, 32.0), "{d:?}");
+        s.duplicate_selection(DVec3::new(0.0, 32.0, 0.0), None).unwrap();
+        assert_eq!(decals(&s).len(), 2);
+        s.delete_selection().unwrap();
+        assert_eq!(decals(&s).len(), 1);
+        for _ in 0..5 {
+            assert!(s.undo());
+        }
+        assert!(decals(&s).is_empty(), "placing is one undo step");
+        assert!(s.redo());
+        assert_eq!(decals(&s).len(), 1);
     }
 
     #[test]

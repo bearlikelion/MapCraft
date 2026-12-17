@@ -19,7 +19,7 @@ Textures packed into the map itself load without it.
 Choose **File > Import > Source BSP** and pick a `.bsp` file.
 
 - Everything goes into a new layer named after the file, as one undo step, and the views frame it.
-- The Output panel (`Ctrl+5`) sums up what came in: world brushes and how many are ramps, entities, brush entities, static props, dropped brushes, displacements, and how many textures came from the map, from the game or were missing.
+- The Output panel (`Ctrl+5`) sums up what came in: world brushes and how many are ramps, entities, brush entities, static props, decals, dropped brushes, displacements, and how many textures came from the map, from the game or were missing.
 - When textures are missing because the Counter-Strike: Source folder is not set, it says so.
 
 ![The File menu with Import open, showing Source BSP](img/bsp-import.webp)
@@ -45,6 +45,11 @@ Choose **File > Import > Source BSP** and pick a `.bsp` file.
   A `prop_dynamic` follows the same rule and also lets players through when its collision is disabled; a `prop_physics` collides unless it is debris, a `prop_physics_multiplayer` never does, and a `prop_door_rotating` always does.
   A solid prop collides with the convex pieces of its `.phy` file, not with its drawn triangles.
   A prop VRAD lit per vertex gets a `vertex_light` key naming that light in the map's lighting (see [Lighting](#lighting)).
+- **Overlays and decals:** each overlay comes in as a [decal](materials.md#decals) in the port's `Decals` group, with its material, size, picture part and render order.
+  Each `infodecal` that Source stamps when the map loads comes in the same way, at its texture's size times its material's `$decalscale`, on the world faces within 4 units of it.
+  A decal draws on every face inside its box, so an overlay that Source limits to some of the faces under it can also show on their neighbors; trim its **Width**, **Height** or **Depth** if one does.
+  An overlay that is not a rectangle comes in as the rectangle nearest its shape, and the Output panel counts those.
+  An `infodecal` with a name, which Source stamps only when told to, stays an `infodecal` entity, and so does one that lies on no world face.
 - **Materials:** faces keep their Source material names (lower case, without `materials/`), and patched cubemap copies go back to their base material.
   A texture's alpha shows through only when its material sets `$translucent`, `$alphatest` or an `$alpha` below 1; otherwise Source uses it as a shine mask, so it comes in opaque.
 - **Sky:** worldspawn's `skyname` is kept, and its six `skybox/<name>` faces come in as materials.
@@ -105,7 +110,8 @@ The port is lit the way SurfsUp's SourceGD importer lights a map, so it looks th
 ## Limits
 
 - Brushes with no volume, and brushes with more than 2048 sides, are dropped.
-- Overlays are not read.
+- Water overlays are not read.
+- The Counter-Strike: Source SDK has no `decal` class: decals draw in its views, **Check for Problems** lists each as an unknown class, and a `.vmf` export does not turn them back into overlays.
 - Without a conversion, models are drawn from the game's packages but stay `.mdl` files the SDK cannot pack.
 - Textures that were not found show as MapCraft's missing texture checkerboard.
 - Without a conversion, Godot looks for materials in its own material folder, not in MapCraft's data folder.

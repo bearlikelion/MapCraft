@@ -311,7 +311,9 @@ steps = [{ run = "no-such-launcher-anywhere" }]
         let items = check(&sdk.dir, &BTreeMap::new(), None);
         assert!(items.iter().all(|i| i.level != Level::Fail), "{items:#?}");
         let game = sdk.game_data(&Default::default()).unwrap();
-        for class in ["light_environment", "light", "light_spot", "prop_static", "func_detail", "func_illusionary", "info_player_start", "trigger_area"] {
+        for class in
+            ["light_environment", "light", "light_spot", "prop_static", "decal", "func_detail", "func_illusionary", "info_player_start", "trigger_area"]
+        {
             assert!(game.class(class).is_some(), "{class}");
         }
         assert!(game.class("worldspawn").is_some_and(|w| w.properties.iter().any(|p| p.name == "_lightmap_scale")));

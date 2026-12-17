@@ -20,6 +20,7 @@ const LZMA: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/BSPs/surf_fiellu_ksf.b
 const EMERALD: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/BSPs/surf_emerald.bsp";
 const LARGEST: &str = "/mnt/Storage/Gamedev/SurfsUp/BhopMaps/BSPs/kz_bhop_badg3s.bsp";
 const SQUIRRELS: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/BSPs/surf_squirrelsonvacation.bsp";
+const DECALS: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/BSPs/surf_eternal_beta.bsp";
 const CSS: &str = "/mnt/Storage/Gamedev/SurfsUp/CSS-Windows";
 
 /// Game files under the given folders, like the SDK's `cstrike` and `hl2` roots.
@@ -495,4 +496,91 @@ fn writes_a_maps_sky_when_asked() {
     let lighting = import(&std::fs::read(bsp).unwrap(), &NO_FILES).unwrap().output.lighting;
     let at = lighting.windows(8).position(|w| w == b"MCSK\x02\0\0\0").unwrap_or(lighting.len());
     std::fs::write(out, &lighting[at..]).unwrap();
+}
+
+/// A floor facing up and a wall facing -X at x = 64, for decals to land on.
+fn decal_faces() -> Vec<u8> {
+    let floats = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+    let mut faces = vec![0u8; 112];
+    for (i, face) in faces.chunks_mut(56).enumerate() {
+        face[0] = i as u8;
+        face[4] = (i * 4) as u8;
+        face[8] = 4;
+        face[12..14].copy_from_slice(&(-1i16).to_le_bytes());
+    }
+    let mut models = vec![0u8; 48];
+    models[44] = 2;
+    bsp_of(&[
+        (
+            VERTEXES,
+            floats(&[0.0, 0.0, 0.0, 64.0, 0.0, 0.0, 64.0, 64.0, 0.0, 0.0, 64.0, 0.0, 64.0, 0.0, 0.0, 64.0, 64.0, 0.0, 64.0, 64.0, 64.0, 64.0, 0.0, 64.0]),
+        ),
+        (EDGES, [0u16, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4].iter().flat_map(|v| v.to_le_bytes()).collect()),
+        (SURFEDGES, (0i32..8).flat_map(|v| v.to_le_bytes()).collect()),
+        (TEXINFO, vec![0; 72]),
+        (FACES, faces),
+        (crate::bsp::MODELS, models),
+        (45, [overlay_record(16.0, 3), overlay_record(40.0, 0)].concat()),
+    ])
+}
+
+/// An overlay on the floor around (32, 32) reaching `far` along +Y at one corner, 8 where it is a rectangle.
+fn overlay_record(far: f32, order: u16) -> Vec<u8> {
+    let mut r = vec![0u8; 352];
+    r[6..8].copy_from_slice(&(1 | order << 14).to_le_bytes());
+    let floats = [0.25f32, 0.75, 1.0, 0.0, -16.0, -8.0, 1.0, -16.0, 8.0, 0.0, 16.0, far - 8.0, 0.0, 16.0, -8.0, 0.0, 32.0, 32.0, 0.0, 0.0, 0.0, 1.0];
+    for (k, f) in floats.iter().enumerate() {
+        r[264 + k * 4..268 + k * 4].copy_from_slice(&f.to_le_bytes());
+    }
+    r
+}
+
+#[test]
+fn overlays_and_static_infodecals_become_decals() {
+    let file = decal_faces();
+    let bsp = Bsp::open(&file).unwrap();
+    let planes = [(DVec3::Z, 0.0), (DVec3::NEG_X, -64.0)];
+    let faces = crate::overlay::Faces::read(&bsp, &planes).unwrap();
+    let (decals, skewed) = crate::overlay::overlays(&bsp, &[texinfo("decals/arrow")], &faces).unwrap();
+    assert_eq!((decals.len(), skewed), (2, 1), "the second overlay is no rectangle");
+    let (decal, bounds) = &decals[0];
+    let k = |name: &str| key(&decal.properties, name).unwrap();
+    assert_eq!((decal.classname.as_str(), k("material"), k("origin"), k("width"), k("height")), ("decal", "decals/arrow", "32 32 0", "32", "16"));
+    assert_eq!((k("depth"), k("order")), ("1", "3"), "the floor lies on its plane");
+    assert_eq!(*bounds, (DVec3::new(16.0, 24.0, 0.0), DVec3::new(48.0, 40.0, 0.0)));
+    let turn = rotation(vector(Some(k("angles"))));
+    assert!(turn.x_axis.distance(DVec3::Z) < 1e-6 && turn.y_axis.distance(DVec3::X) < 1e-6 && turn.z_axis.distance(DVec3::Y) < 1e-6, "{turn:?}");
+    assert_eq!(k("uv"), "0.25 0 0.75 1", "Hammer's v from 1 to 0 reads top to bottom");
+
+    let keys = |name: &str| {
+        vec![("texture".to_string(), "Decals/Stain".to_string()), ("origin".to_string(), "62 32 2".to_string()), ("targetname".to_string(), name.to_string())]
+    };
+    let mut size = |material: &str| (material == "decals/stain").then_some((16.0, 16.0));
+    let stamped = crate::overlay::infodecal(&keys(""), &faces, &mut size);
+    let normals: Vec<DVec3> = stamped.iter().map(|d| rotation(vector(key(&d.0.properties, "angles"))).x_axis).collect();
+    assert!(
+        normals.len() == 2 && normals[0].distance(DVec3::Z) < 1e-6 && normals[1].distance(DVec3::NEG_X) < 1e-6,
+        "one for the floor, one for the wall: {normals:?}"
+    );
+    let wall = rotation(vector(key(&stamped[1].0.properties, "angles")));
+    assert!(wall.z_axis.distance(DVec3::Z) < 1e-6, "a wall decal stands upright");
+    assert_eq!(key(&stamped[0].0.properties, "depth"), Some("4"));
+    assert!(crate::overlay::infodecal(&keys("later"), &faces, &mut size).is_empty(), "a named decal is stamped by an input");
+    let mut far = keys("");
+    far[1].1 = "32 32 9".into();
+    assert!(crate::overlay::infodecal(&far, &faces, &mut size).is_empty(), "nothing within reach");
+}
+
+#[test]
+fn a_port_brings_its_overlays_and_static_decals() {
+    let Some(data) = read(DECALS) else { return };
+    let map = import(&data, &Disk(vec![PathBuf::from(CSS).join("cstrike"), PathBuf::from(CSS).join("hl2")])).unwrap();
+    let decals = &group(&map, "Decals").unwrap().entities;
+    let left = entities(&map).iter().filter(|e| e.classname == "infodecal").count();
+    assert_eq!((map.decals, decals.len(), left), (52, 52, 2), "45 overlays, and 7 of the 9 infodecals lie on a world face");
+    for decal in decals {
+        let k = |name: &str| key(&decal.properties, name).unwrap_or_default();
+        assert!(decal.classname == "decal" && k("uv") == "0 0 1 1" && k("width").parse::<f64>().unwrap() >= 192.0, "{:?}", decal.properties);
+        assert!(map.output.materials.iter().any(|m| m.name == k("material")), "{} comes with the map's materials", k("material"));
+    }
 }

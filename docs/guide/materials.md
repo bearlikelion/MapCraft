@@ -369,3 +369,42 @@ The status bar says how many faces changed, and one `Ctrl+Z` undoes it all.
 
 > [!TIP]
 > Replace Materials has no key by default; bind one in **Edit > Preferences**.
+
+## Decals
+
+A decal lays a material over the faces under it without cutting them: an arrow, a sign, a stain or a crack.
+Pick a picture with see-through parts, since a decal draws its whole rectangle.
+
+1. Make the picture the [current material](#the-current-material).
+2. Point at a surface in the 3D view and press `Shift+P`, or choose **Tools > Material > Place Decal**.
+
+The decal lands where you point, snapped to the grid and facing out of the surface.
+Its top points up a wall, and away from you on a floor or ceiling.
+It starts at the picture's size, at most 128 units on its longer side.
+With faces picked in the Face tool, **Place Decal** puts one in the middle of each picked face instead.
+
+![Two arrow decals and a hazard stripe laid over a wall and a floor in the 3D view](img/materials-decal.webp)
+
+A decal is a `decal` entity, so you select, move, rotate, duplicate and delete it like any other.
+It draws on every face inside its box that faces its way, so one decal can run across several brushes or over terrain, and it follows the faces when you move it.
+Drag its handles to resize it, or type in the inspector:
+
+- **Material** is the picture.
+- **Width** and **Height** are its size in units.
+- **Depth** is how far in front of and behind its origin the decal reaches for faces.
+  Raise it on uneven ground, and keep it small so the decal stays off the faces behind a thin wall.
+- **Picture part** is the left, top, right and bottom of the part of the picture shown, from 0 to 1.
+  `0 0 0.5 1` shows the left half, and `1 0 0 1` flips the picture.
+- **Order** decides which of two overlapping decals the game draws on top: the higher of 0 to 3.
+- **Angles** turn the decal; roll spins the picture on its surface.
+
+![A selected decal's inspector with Material, Width, Height, Depth, Picture part and Order](img/materials-decal-inspector.webp)
+
+The 3D view draws decals in its **Textured** and **Lit** modes, and the 2D views show each one's outline.
+A decal that touches no face shows as a faint picture, so you can find it and move it back.
+Faces with tool materials take no decal.
+
+> [!NOTE]
+> Decals need the `decal` class in the SDK's entity definitions: the SurfsUp and EverQuest SDKs and SDKs made from the Godot template have it.
+> The [Godot addon](../../godot/README.md#decals) builds them into the map.
+> Replace Materials does not change a decal's material; set it in the inspector.

@@ -6,6 +6,7 @@ pub mod boolean;
 mod brush;
 mod cover;
 pub mod curve;
+pub mod decal;
 pub mod disp;
 mod entity;
 pub mod link;
@@ -25,6 +26,7 @@ pub use brush::{
 };
 pub use cover::{ZFighting, covered_faces, z_fighting};
 pub use curve::{CurveOp, Path, PathPoint};
+pub use decal::Decal;
 pub use disp::{BlendRole, Displacement};
 pub use entity::{Connection, Entity, parse_vec3};
 pub use link::Link;

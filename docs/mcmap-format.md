@@ -198,6 +198,43 @@ A displacement can blend a second material into the face's own:
 - A face may carry `blend` without `blend_material`: its material blends by vertex weight itself, as a Source WorldVertexTransition material does.
 - Copying painted terrain to the clipboard and pasting it into an older MapCraft drops the paint, since clipboard text carries no schema version.
 
+## Decals
+
+A point entity of class `decal` lays a material over the faces its box reaches, without cutting them.
+
+| Key | Meaning |
+|---|---|
+| `origin` | The middle of the picture. |
+| `angles` | Pitch, yaw and roll in degrees: at `0 0 0` the decal faces +X, out of its surface, with the picture's right along +Y and its top along +Z. |
+| `material` | The material drawn. |
+| `width`, `height` | The picture's size in units; 64 when missing. |
+| `depth` | How far the box reaches along the facing direction on each side of `origin`; 8 when missing. |
+| `uv` | The left, top, right and bottom of the part of the picture shown, as four numbers from 0 to 1; `0 0 1 1` when missing. |
+| `order` | 0 to 3; where decals overlap, importers draw the higher one on top. |
+
+A face takes the decal when it is drawn (no tool material, not part of a clip brush), reaches into the box and has a normal within about 72 degrees of the decal's (a dot product of at least 0.3).
+The decal is cut to the box and to each such face, and on a displaced face to its triangles.
+
+MapCraft writes the result on the entity as `decal_polygons`, for importers, and ignores it when reading the file:
+
+```json
+"decal_polygons": [
+  {
+    "normal": [0, 0, 1],
+    "points": [[0, 0, 0], [64, 0, 0], [64, 64, 0], [0, 64, 0]],
+    "uvs": [[0, 1], [1, 1], [1, 0], [0, 0]],
+    "brush": 12,
+    "face": 5
+  }
+]
+```
+
+- `points` is a convex polygon lying on the face, counter-clockwise seen from the front, and `uvs` holds each point's normalized texture coordinates.
+- `normal` is the normal of the face, or of the displaced triangle.
+- `brush` is the node id of the brush and `face` the index of the face in its `faces`, the pair [baked lighting](mclight-format.md) names a face by.
+  Both are left out for a derived brush, whose id exists only in the written file.
+- A decal that touches no face has an empty list.
+
 ## Units and axes
 
 Map space is right-handed with Z up.

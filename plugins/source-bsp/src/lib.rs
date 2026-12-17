@@ -11,6 +11,7 @@ mod key_values;
 mod light;
 mod material;
 mod model;
+mod overlay;
 mod sky;
 #[cfg(test)]
 mod tests;
@@ -80,12 +81,13 @@ impl Guest for SourceBsp {
             host::log(&format!("{name}: {warning}"));
         }
         host::log(&format!(
-            "{name}: {} world brushes ({} ramps), {} entities ({} brush entities, {} static props); dropped {} brushes with no volume; {} displacements ({} skipped, {} moved along their faces)",
+            "{name}: {} world brushes ({} ramps), {} entities ({} brush entities, {} static props), {} decals; dropped {} brushes with no volume; {} displacements ({} skipped, {} moved along their faces)",
             map.world_brushes,
             map.ramps,
             map.entities,
             map.brush_entities,
             map.static_props,
+            map.decals,
             map.dropped_brushes,
             map.displacements,
             map.skipped_displacements,

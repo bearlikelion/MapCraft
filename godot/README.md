@@ -57,6 +57,7 @@ For maps in user folders or downloads, with no import step:
 - Faces with `tools/` materials (`tools/nodraw`, `tools/skip`, `tools/trigger`) collide but are not drawn.
 - A brush with `tools/clip` on any face collides but draws none of its faces.
 - Point entities become `Marker3D` nodes at their origin, facing the way the entity faces.
+- A `decal` entity becomes triangles in a `Decals` mesh (see [Decals](#decals)).
 - Brush entities become `Area3D` nodes centered on their brushes, with a collision shape per brush.
 - A `static` brush entity with `collision` set to `none` becomes a plain `Node3D` with no shapes, and any brush entity with `visible` set to `0` is not drawn.
 - An [entity map](#entity-maps) can make an entity a different node, a scene, a model or part of the world instead.
@@ -76,6 +77,19 @@ Only a plain `StandardMaterial3D` can take these shaders; any other material dra
 A map's embedded shaders ([the format](../docs/mcmap-format.md#embedded-shaders)) become a `ShaderMaterial`: the world's sky shader is the environment's sky, and a brush's spatial shader draws all of that brush's faces.
 Their `shader_params` set the uniforms, and a `sampler2D` parameter names a material and gets its albedo picture, from the map's pack first and then the game.
 The guide covers [anti-tiling](../docs/guide/godot.md#anti-tiling), [blended terrain](../docs/guide/godot.md#blended-terrain) and [which materials qualify](../docs/guide/godot.md#shader-wrappers).
+
+## Decals
+
+A `decal` point entity draws its material over the faces it covers.
+MapCraft cuts the decal to those faces when it saves the map and writes the pieces as `decal_polygons` ([the format](../docs/mcmap-format.md#decals)), so the addon only triangulates them:
+
+- The pieces of a layer or group's decals become its `Decals` mesh and the rest the root's, cut into chunks and lightmap slices like any mesh, with shadow casting off.
+- Each piece sits 0.1 map units off its face and draws with a copy of its material at `render_priority` 1 plus the decal's `order` (0 to 3), the way SurfsUp's SourceGD importer draws Source overlays, so a decal wins over the face under it and a higher order wins over a lower one.
+- A piece on a face with baked lighting takes that face's lightmap coordinates, so a decal is lit like the surface under it.
+- The material is looked up like a face's, in the map's pack first; a decal whose material is missing draws nothing.
+- No node is made for the entity itself, and an [entity map](#entity-maps) that maps `decal` to `skip` leaves decals out.
+
+Decals are part of the built map: they do not follow a brush entity a game moves.
 
 ## Map packs
 

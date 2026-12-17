@@ -229,6 +229,8 @@ fn face_on_ray(map: &mapcraft_map::Map, origin: DVec3, dir: DVec3) -> Option<(No
         .min_by(|a, b| a.2.total_cmp(&b.2))
 }
 
+/// The longer side of a newly placed decal is at most this many units, however large its picture.
+const NEW_DECAL: f64 = 128.0;
 /// Point entities can be clicked anywhere in a square this many pixels across, however far out the view is.
 const POINT_PICK: f64 = 14.0;
 
@@ -1330,6 +1332,56 @@ impl MapCraftApp {
         let n = plane.normal;
         let lowest = DVec3::select(n.cmpge(DVec3::ZERO), b.min, b.max);
         Some(hit - n * lowest.dot(n))
+    }
+
+    /// Places a decal of the current material on each picked face, else on the surface under the pointer in a 3D view or at the middle of one.
+    pub(crate) fn place_decal(&mut self) {
+        let material = self.session.tex.material.clone();
+        // A material no face uses yet has no size until it is uploaded.
+        if let Some(gpu) = &mut self.gpu {
+            self.project.upload_materials(&mut gpu.renderer, [material.as_str()].into_iter());
+        }
+        let texture = crate::uv::texture_size(self.gpu.as_ref().map(|g| &g.renderer), &material) * self.session.tex.scale;
+        let size = texture * (NEW_DECAL / texture.max_element()).min(1.0);
+        let placed = if !self.session.face_selection.is_empty() {
+            let placed = self.session.place_decals_on_faces(size);
+            if placed.is_ok() {
+                self.set_tool(Tool::Select);
+            }
+            placed
+        } else if let Some((spot, displaced)) = self.decal_spot() {
+            let depth = if displaced { size.max_element() / 2.0 } else { mapcraft_map::decal::DEFAULT_DEPTH };
+            self.session.place_decals(&[spot], size, depth)
+        } else {
+            self.status = "Point at a surface in the 3D view, or pick faces with the Face tool, to place a decal".into();
+            return;
+        };
+        match placed {
+            Ok(ids) if ids.len() == 1 => self.status = format!("Placed a decal of {material}"),
+            Ok(ids) => self.status = format!("Placed {} decals of {material}", ids.len()),
+            Err(e) => self.status = e.to_string(),
+        }
+        self.mark_changed();
+    }
+
+    /// Where a new decal goes, how that surface faces and where the picture's top points, and whether the surface is displaced.
+    fn decal_spot(&self) -> Option<((DVec3, DVec3, DVec3), bool)> {
+        let free = |i: usize| self.panes.get(i).is_some_and(|p| !p.camera.is_2d() && p.uv.is_none()) && self.maximized.is_none_or(|m| m == i);
+        let (index, rect, at) = self.paste_spot.filter(|s| free(s.0)).or_else(|| {
+            let index = (0..self.panes.len()).find(|i| free(*i))?;
+            let rect = self.panes.get(index)?.rect;
+            Some((index, rect, rect.center()))
+        })?;
+        let (origin, dir) = self.panes.get(index)?.camera.ray(dvec(at - rect.min), dvec(rect.size()));
+        let map = self.view_map();
+        let (id, face, t) = face_on_ray(map, origin, dir)?;
+        let brush = map.get(id)?.kind.brush()?;
+        let plane = brush.faces.get(face)?.plane()?;
+        let displaced = brush.faces.get(face)?.disp.is_some();
+        let hit = origin + dir * t;
+        // A picture on a floor or ceiling reads from where it was placed.
+        let up = if plane.normal.z.abs() > 0.7 { nearest_axis(dir) } else { DVec3::Z };
+        Some(((if displaced { hit } else { self.grid_on_plane(plane, hit) }, plane.normal, up), displaced))
     }
 
     /// The active picked face and what an Alt click or drag in the Face tool's 3D view carries from it.

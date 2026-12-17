@@ -113,6 +113,7 @@ const TOOLS: &[Row] = &[
             Item("tools.apply_material"),
             Item("tools.clear_material"),
             Named("tools.replace_materials", "Replace Materials…"),
+            Item("tools.place_decal"),
             Separator,
             Item("tools.toggle_texture_lock"),
         ],

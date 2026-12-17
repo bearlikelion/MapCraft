@@ -600,8 +600,9 @@ impl MapCraftApp {
 
     /// The pictures the views draw for the materials the map's faces use, to keep when the map moves to another SDK.
     fn carried_pictures(&self) -> Vec<mapcraft_plugin_host::ImportedMaterial> {
-        let used: BTreeSet<&str> =
-            self.session.map.nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| b.faces.iter().map(|f| f.material.as_str())).collect();
+        let decals = self.session.map.nodes().filter_map(|(_, n)| mapcraft_map::decal::material(n));
+        let faces = self.session.map.nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| b.faces.iter().map(|f| f.material.as_str()));
+        let used: BTreeSet<&str> = faces.chain(decals).collect();
         used.into_iter()
             .filter(|n| !n.is_empty() && !mapcraft_map::is_tool_material(n))
             .filter_map(|name| {
@@ -979,7 +980,7 @@ impl MapCraftApp {
         let nodes: Vec<&mapcraft_map::Node> = if own { touched.iter().filter_map(|id| map.get(*id)).collect() } else { map.nodes().map(|(_, n)| n).collect() };
         let faces = nodes.iter().filter_map(|n| n.kind.brush()).flat_map(|b| &b.faces);
         let mut names: BTreeSet<String> = faces.flat_map(|f| [Some(f.material.as_str()), f.blend_layer()].into_iter().flatten().map(String::from)).collect();
-        names.extend(nodes.iter().flat_map(|n| n.shader_materials()).map(String::from));
+        names.extend(nodes.iter().flat_map(|n| n.shader_materials().chain(mapcraft_map::decal::material(n))).map(String::from));
         self.project.upload_materials(&mut gpu.renderer, names.iter().map(String::as_str));
         self.project.prepare_models(&nodes, &mut gpu.renderer, &mut self.output);
         let renderer = &gpu.renderer;
@@ -1412,6 +1413,7 @@ impl MapCraftApp {
             }
             "tools.array" => self.open_array(),
             "tools.randomize" => self.dialogs.randomize.open = true,
+            "tools.place_decal" => self.place_decal(),
             "tools.drop_to_floor" => {
                 let project = &self.project;
                 let size = |e: &mapcraft_map::Entity| {

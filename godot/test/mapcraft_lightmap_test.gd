@@ -67,6 +67,28 @@ func _initialize() -> void:
 					"lightmapped displacements carry UV2")
 	bumpy.free()
 
+	root["children"].append({
+		"id": 991, "type": "entity", "classname": "decal",
+		"properties": [["material", "checker"]],
+		"decal_polygons": [{
+			"normal": [0, 0, 1],
+			"points": [[0, 0, 0], [64, 0, 0], [64, 64, 0]],
+			"uvs": [[0, 1], [1, 1], [1, 0]],
+			"brush": int(brush["id"]), "face": 0,
+		}],
+	})
+	_write(MAP, JSON.stringify(doc).to_utf8_buffer())
+	_write(LIGHTING, _lighting(int(brush["id"]), (brush["faces"] as Array).size()))
+	var signed: MapCraftMap = _build()
+	var signed_gi: LightmapGI = signed.get_node_or_null("BakedLighting") as LightmapGI
+	_expect(signed_gi != null and signed_gi.light_data.get_user_count() == 2, \
+			"a decal on a lightmapped face is lightmapped too")
+	var decals: MeshInstance3D = signed.get_node_or_null("Decals") as MeshInstance3D
+	_expect(decals != null \
+			and decals.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_TEX_UV2 != 0, \
+			"a lightmapped decal carries the UV2 of the face under it")
+	signed.free()
+
 	(root.get_or_add("properties", []) as Array).append(["lightmap_mode", "unshaded"])
 	_write(MAP, JSON.stringify(doc).to_utf8_buffer())
 	var unlit: MapCraftMap = _build()

@@ -1,4 +1,4 @@
-//! A BSP read into SourceGD's layout: World, Skybox3D, BrushCollision and LadderCollision, SourceEntities, Props and SourceEnvironment, with one spawn point.
+//! A BSP read into SourceGD's layout: World, Skybox3D, BrushCollision and LadderCollision, SourceEntities, Props, Decals and SourceEnvironment, with one spawn point.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,17 +15,19 @@ use crate::light;
 use crate::mapcraft::plugin::types::{Brush, Entity, Group, Output};
 use crate::material::materials;
 use crate::model::static_props;
+use crate::overlay;
 use crate::sky;
 use crate::world::{Bounds, CONTENTS_LADDER, MASK_PLAYERSOLID, Map, owners, pass_through, skybox_bounds, skybox_leaves, unclip, within};
 
 /// Groups in SourceGD's order, and whether each starts hidden like its collision bodies.
-const GROUPS: [(&str, bool); 7] = [
+const GROUPS: [(&str, bool); 8] = [
     ("World", false),
     ("Skybox3D", false),
     ("BrushCollision", true),
     ("LadderCollision", true),
     ("SourceEntities", false),
     ("Props", false),
+    ("Decals", false),
     ("SourceEnvironment", false),
 ];
 
@@ -37,6 +39,8 @@ pub struct Import {
     pub entities: usize,
     pub brush_entities: usize,
     pub static_props: usize,
+    /// Overlays and static infodecals, each a `decal` entity.
+    pub decals: usize,
     pub displacements: usize,
     pub skipped_displacements: usize,
     pub sideways_displacements: usize,
@@ -220,6 +224,26 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
     let entity_count = entities.len();
     let spawn = spawn_of(&entities.iter().map(|e| e.0.clone()).collect::<Vec<_>>()).map(spawn_point);
     entities.retain(|e| !is_spawn(&e.0.classname));
+    let mut decals = Vec::new();
+    match overlay::Faces::read(&bsp, &map.planes).and_then(|faces| Ok((overlay::overlays(&bsp, &map.texinfos, &faces)?, faces))) {
+        Ok(((found, skewed), faces)) => {
+            decals = found;
+            if skewed > 0 {
+                warnings.push(format!("{skewed} overlays are not rectangles; each came in as the rectangle nearest its shape"));
+            }
+            let mut sizes: BTreeMap<String, Option<(f64, f64)>> = BTreeMap::new();
+            let mut size_of = |material: &str| *sizes.entry(material.to_string()).or_insert_with(|| overlay::decal_size(material, &library));
+            entities.retain(|(e, _)| {
+                let stamped = if e.classname.eq_ignore_ascii_case("infodecal") { overlay::infodecal(&e.properties, &faces, &mut size_of) } else { Vec::new() };
+                let keep = stamped.is_empty();
+                decals.extend(stamped);
+                keep
+            });
+        }
+        Err(e) => warnings.push(format!("overlays: {e}")),
+    }
+    let decal_count = decals.len();
+    entities.extend(decals.into_iter().map(|(e, bounds)| (e, Some(bounds))));
 
     let used: BTreeSet<&str> = world
         .iter()
@@ -231,6 +255,7 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
             Brush::Hull(_) => &[],
         })
         .map(|f| f.material.as_str())
+        .chain(entities.iter().filter(|e| e.0.classname == overlay::CLASS).filter_map(|e| key(&e.0.properties, "material")))
         .collect();
     let layers: BTreeMap<String, String> = used.iter().filter_map(|m| Some((m.to_string(), library.second_texture(m)?))).collect();
     let sky: Vec<String> =
@@ -274,6 +299,7 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
     for (entity, bounds) in entities {
         let name = match section(&entity.classname) {
             _ if bounds.is_some_and(in_skybox) => "Skybox3D",
+            _ if entity.classname == overlay::CLASS => "Decals",
             Section::Props => "Props",
             Section::Environment => "SourceEnvironment",
             Section::Entities => "SourceEntities",
@@ -290,6 +316,7 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
         entities: entity_count,
         brush_entities,
         static_props,
+        decals: decal_count,
         displacements: bsp.lump_size(DISPINFO) / 176,
         skipped_displacements: disps.skipped,
         sideways_displacements: disps.sideways,

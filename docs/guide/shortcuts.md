@@ -182,6 +182,7 @@ The tables are generated from the editor's code, so they match the version this 
 | Fix Z-Fighting | *none* |
 | Apply Current Material | `Shift+T` |
 | Clear Material | *none* |
+| Place Decal | `Shift+P` |
 | Texture Lock | `Shift+L` |
 
 ### Prefabs

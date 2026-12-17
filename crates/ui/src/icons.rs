@@ -201,6 +201,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "tools.rotate_ccw" | "tools.roll_ccw" | "tools.pitch_ccw" | "tools.yaw_ccw" => "arrow_counterclockwise",
         "tools.apply_material" | "disp.blend_use_current" => "bucket_fill",
         "tools.clear_material" | "disp.blend_clear" => "eraser",
+        "tools.place_decal" => "thumbtack",
         "disp.blend_fill" => "paint_roller",
         "disp.blend_invert" | "sculpt.blur" => "circle_half_filled",
         "tools.toggle_texture_lock" | "view.lock_selected" => "lock",

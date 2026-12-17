@@ -121,3 +121,14 @@
 	scale(float) : "Scale" : "1"
 	collision(choices) : "Collision" : "convex" : "Convex wraps each mesh in one hull, cheap and right for crates and rocks; Trimesh collides with the exact triangles." = [ "none" : "None" "convex" : "Convex" "trimesh" : "Trimesh" ]
 ]
+
+@PointClass color(255 160 64) = decal : "A material laid over the faces it touches without cutting them, for signs, stains and markings; Tools > Material > Place Decal puts one on a surface."
+[
+	material(material) : "Material" : : "The picture, usually one with see-through parts."
+	angles(angle) : "Pitch Yaw Roll" : "0 0 0" : "The decal faces out of its surface along its forward axis, and roll spins the picture."
+	width(float) : "Width" : "64" : "Units across the picture."
+	height(float) : "Height" : "64" : "Units up the picture."
+	depth(float) : "Depth" : "8" : "How far in front of and behind its origin the decal reaches for faces; raise it on uneven ground."
+	uv(string) : "Picture part" : "0 0 1 1" : "The left, top, right and bottom of the part of the picture shown, from 0 to 1; swap left and right to flip it."
+	order(integer) : "Order" : 0 : "Where decals overlap in the game, the higher of 0 to 3 draws on top."
+]

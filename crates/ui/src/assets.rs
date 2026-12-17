@@ -98,7 +98,8 @@ impl MapCraftApp {
             n.parent.and_then(|p| map.get(p)?.kind.entity()).is_some_and(|e| mapcraft_engine::is_trigger(&self.session.triggers, &e.classname))
         };
         let faces = map.nodes().filter(|(_, n)| !trigger(n)).filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces);
-        let names: BTreeSet<&str> = faces.flat_map(|f| [Some(f.material.as_str()), f.blend_layer()]).flatten().collect();
+        let decals = map.nodes().filter_map(|(_, n)| mapcraft_map::decal::material(n));
+        let names: BTreeSet<&str> = faces.flat_map(|f| [Some(f.material.as_str()), f.blend_layer()]).flatten().chain(decals).collect();
         let materials: Vec<String> =
             names.into_iter().filter(|n| !n.is_empty() && self.project.find_material(n).is_none() && !skipped.contains(*n)).map(str::to_string).collect();
         let paths: BTreeSet<String> = map.nodes().filter_map(|(_, n)| self.project.model_path(n.kind.entity()?)).collect();
@@ -170,7 +171,7 @@ impl MapCraftApp {
         };
         let map = self.view_map();
         let faces = map.nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces);
-        let shaded = map.nodes().flat_map(|(_, n)| n.shader_materials());
+        let shaded = map.nodes().flat_map(|(_, n)| n.shader_materials().chain(mapcraft_map::decal::material(n)));
         let names: BTreeSet<&str> = faces.flat_map(|f| [Some(f.material.as_str()), f.blend_layer()]).flatten().chain(shaded).collect();
         let mut roots = sdk.user_textures.clone();
         roots.extend(folders(&self.session.view));

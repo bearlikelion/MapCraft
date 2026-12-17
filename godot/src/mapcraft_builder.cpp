@@ -176,6 +176,9 @@ double number_key(const Dictionary &p_properties, const String &p_key, double p_
 
 // Map units across one mesh chunk, so the camera culls the world piece by piece.
 const double CHUNK_SIZE = 2048.0;
+// Map units a decal sits above its face, as SourceGD lifts overlays so they never flicker.
+const double DECAL_LIFT = 0.1;
+const int MAX_DECAL_ORDER = 3;
 
 // Source fades a prop out from fademindist to fademaxdist; Godot fades across end plus or minus margin.
 void apply_fade(Node *p_model, const Dictionary &p_properties, double p_scale) {
@@ -1110,6 +1113,8 @@ class Builder {
 	// The layer or group being built and its brushes; trimesh triangles stay the root's so ramps meet without seams.
 	Node3D *parent = nullptr;
 	Surfaces world_surfaces;
+	Surfaces decal_surfaces;
+	HashMap<String, Ref<Material>> decal_materials;
 	Vector<Shape> world_hulls;
 	PackedVector3Array world_triangles;
 	bool trimesh_world = false;
@@ -1177,6 +1182,7 @@ class Builder {
 	bool read_phong(const Dictionary &p_node, Phong &r_phong) const;
 	void gather_phong(const Dictionary &p_node, Phong &r_phong, int p_depth) const;
 	void add_entity(const Dictionary &p_entity);
+	void add_decal(const Dictionary &p_entity, const Dictionary &p_properties);
 	void add_prefab(const Dictionary &p_prefab);
 	void add_environment(const Dictionary &p_properties);
 	void add_container(const Dictionary &p_node, int p_depth);
@@ -2483,8 +2489,10 @@ void Builder::add_container(const Dictionary &p_node, int p_depth) {
 	Node3D *outer = parent;
 	Node3D *outer_group = group;
 	Surfaces surfaces = world_surfaces;
+	Surfaces decals = decal_surfaces;
 	Vector<Shape> hulls = world_hulls;
 	world_surfaces.clear();
+	decal_surfaces.clear();
 	world_hulls.clear();
 	parent = node;
 	group = String(p_node.get("type", "")) == "group" ? node : nullptr;
@@ -2496,6 +2504,7 @@ void Builder::add_container(const Dictionary &p_node, int p_depth) {
 	parent = outer;
 	group = outer_group;
 	world_surfaces = surfaces;
+	decal_surfaces = decals;
 	world_hulls = hulls;
 	if (node->get_child_count() == 0) {
 		if (skybox == node) {
@@ -2512,6 +2521,17 @@ void Builder::finish_brushes(Node3D *p_into, const String &p_mesh, const String 
 		MeshInstance3D *mesh = make_mesh(world_surfaces, Vector3());
 		mesh->set_name(p_mesh);
 		add(p_into, mesh, false);
+	}
+	if (!decal_surfaces.is_empty()) {
+		MeshInstance3D *decals = make_mesh(decal_surfaces, Vector3());
+		decals->set_name("Decals");
+		decals->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+		for (int i = 0; i < decals->get_child_count(); i++) {
+			if (GeometryInstance3D *chunk_mesh = Object::cast_to<GeometryInstance3D>(decals->get_child(i))) {
+				chunk_mesh->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+			}
+		}
+		add(p_into, decals, false);
 	}
 	if (p_root && !world_triangles.is_empty()) {
 		world_hulls.push_back(Shape{ world_triangles, true, !trimesh_world });
@@ -2530,6 +2550,74 @@ void Builder::finish_brushes(Node3D *p_into, const String &p_mesh, const String 
 		body->set_name(p_collision);
 		add(p_into, body, false);
 		add_shapes(body, world_hulls, Vector3());
+	}
+}
+
+void Builder::add_decal(const Dictionary &p_entity, const Dictionary &p_properties) {
+	const String name = String(p_properties.get("material", "")).strip_edges();
+	Vector2 size;
+	const Ref<Material> base = material(name, size);
+	if (base.is_null()) {
+		return;
+	}
+	const int order = CLAMP(String(p_properties.get("order", "0")).to_int(), 0, MAX_DECAL_ORDER);
+	const String key = surface_key(name, String(), AntiTile::OFF) + "~" + itos(order);
+	if (!decal_materials.has(key)) {
+		// SourceGD's overlay rule: the surface's own material, drawn after it in the decal's order.
+		Ref<Material> drawn = base->duplicate();
+		drawn->set_render_priority(1 + order);
+		decal_materials[key] = drawn;
+	}
+	const Array polygons = p_entity.get("decal_polygons", Array());
+	for (int i = 0; i < polygons.size(); i++) {
+		if (polygons[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary piece = polygons[i];
+		const Array corners = piece.get("points", Array());
+		const Array uvs = piece.get("uvs", Array());
+		if (corners.size() < 3 || uvs.size() != corners.size()) {
+			continue;
+		}
+		const Vector3 normal = read_vec3(piece.get("normal", Array())).normalized();
+		Vector<Vector3> map_points;
+		AABB bounds;
+		for (int k = 0; k < corners.size(); k++) {
+			const Vector3 p = read_vec3(corners[k]);
+			if (k == 0) {
+				bounds = AABB(p, Vector3());
+			} else {
+				bounds.expand_to(p);
+			}
+			map_points.push_back(p);
+		}
+		if (outside_cordons(bounds)) {
+			continue;
+		}
+		const Vector3 center = bounds.get_center() / CHUNK_SIZE;
+		chunk = vformat("@%d,%d,%d", int64_t(Math::floor(center.x)), int64_t(Math::floor(center.y)), int64_t(Math::floor(center.z)));
+		const Lighting::Face *baked = nullptr;
+		if (lit && piece.has("brush")) {
+			baked = lighting.faces.getptr(Lighting::key(uint64_t(int64_t(piece["brush"])), uint32_t(int64_t(piece.get("face", 0)))));
+		}
+		const String slice = baked != nullptr ? "#lm" + itos(baked->slice) : String();
+		Ref<SurfaceTool> st = surface_for(decal_surfaces, key + slice, decal_materials[key]);
+		auto vertex = [&](int k) {
+			const Vector3 &m = map_points[k];
+			const Array uv = uvs[k].get_type() == Variant::ARRAY ? Array(uvs[k]) : Array();
+			st->set_normal(TO_GODOT.xform(normal));
+			st->set_uv(uv.size() == 2 ? Vector2(double(uv[0]), double(uv[1])) : Vector2());
+			if (baked != nullptr) {
+				const float *r = baked->uv;
+				st->set_uv2(Vector2(r[0] * m.x + r[1] * m.y + r[2] * m.z + r[3], r[4] * m.x + r[5] * m.y + r[6] * m.z + r[7]));
+			}
+			st->add_vertex(to_godot(m + normal * DECAL_LIFT));
+		};
+		for (int k = 1; k + 1 < map_points.size(); k++) {
+			vertex(0);
+			vertex(k + 1);
+			vertex(k);
+		}
 	}
 }
 
@@ -2564,6 +2652,10 @@ void Builder::add_entity(const Dictionary &p_entity) {
 	}
 	String kind = config.get("node", "");
 	if (kind == "skip") {
+		return;
+	}
+	if (!solid && p_entity.has("decal_polygons")) {
+		add_decal(p_entity, properties);
 		return;
 	}
 	if (kind == "world") {

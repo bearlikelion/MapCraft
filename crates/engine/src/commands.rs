@@ -501,6 +501,14 @@ const COMMANDS: &[CommandSpec] = &[
         run: Session::clear_material,
     },
     CommandSpec {
+        id: "tools.place_decal",
+        label: "Place Decal",
+        menu: "Tools/Material/Place Decal",
+        shortcut: Some("Shift+P"),
+        enabled: |s| !s.tex.material.is_empty(),
+        run: |s| s.place_decals_on_faces(mapcraft_geom::DVec2::splat(mapcraft_map::decal::DEFAULT_SIZE)).map(|_| ()),
+    },
+    CommandSpec {
         id: "disp.blend_use_current",
         label: "Blend Current Material",
         menu: "Tools/Displacement/Blend Current Material",

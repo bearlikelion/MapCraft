@@ -126,6 +126,7 @@ fn tidy(v: DVec3) -> [f64; 3] {
 struct Derived {
     nodes: BTreeSet<NodeId>,
     covered: BTreeSet<(NodeId, FaceId)>,
+    decals: BTreeMap<NodeId, Vec<mapcraft_map::decal::Piece>>,
     next_node: u64,
     next_face: u64,
 }
@@ -181,6 +182,23 @@ fn node_value(map: &Map, own: &Map, id: NodeId, derived: &mut Derived) -> Result
             }
         }
     }
+    if let (Some(pieces), Some(obj)) = (derived.decals.get(&id), v.as_object_mut()) {
+        // Engine importers draw these polygons, so they need not find the faces a decal covers.
+        let piece = |p: &mapcraft_map::decal::Piece| {
+            let mut out = json!({
+                "normal": tidy(p.normal),
+                "points": p.points.iter().map(|q| tidy(q.0)).collect::<Vec<_>>(),
+                "uvs": p.points.iter().map(|q| [q.1.x, q.1.y]).collect::<Vec<_>>(),
+            });
+            // A derived brush has another id in the file, so its faces cannot be named.
+            if let (false, Some(obj)) = (derived.nodes.contains(&p.brush), out.as_object_mut()) {
+                obj.insert("brush".into(), json!(p.brush));
+                obj.insert("face".into(), json!(p.face));
+            }
+            out
+        };
+        obj.insert("decal_polygons".into(), Value::Array(pieces.iter().map(piece).collect()));
+    }
     let children = node.children.iter().map(|c| node_value(map, own, *c, derived)).collect::<Result<Vec<_>, _>>()?;
     if let (false, Some(obj)) = (children.is_empty(), v.as_object_mut()) {
         obj.insert("children".into(), Value::Array(children));
@@ -222,6 +240,7 @@ pub fn to_string_with(map: &Map, sdk: Option<&str>, view: &Value, see_through: &
     let mut derived = Derived {
         nodes: owner.into_keys().collect(),
         covered: mapcraft_map::covered_faces(&full, None, &|m| see_through.contains(m)),
+        decals: mapcraft_map::decal::pieces(&full, None),
         next_node: map.nodes().map(|(id, _)| id.0).max().unwrap_or(0).saturating_add(1),
         next_face: map.nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces).map(|f| f.id.0).max().unwrap_or(0).saturating_add(1),
     };
@@ -473,6 +492,31 @@ mod tests {
         assert_eq!(back.to_string().unwrap(), text);
         assert!(text.contains("\"polygon\""));
         assert!(text.contains("\"type\": \"zone_start\"") || text.contains("\"classname\": \"zone_start\""));
+    }
+
+    #[test]
+    fn a_decal_is_written_with_its_polygons_and_read_back_without_them() {
+        let mut map = Map::new();
+        let mut e = map.edit();
+        let tex = TexDefaults { material: "floor".into(), scale: 1.0 };
+        let floor = e.insert(ROOT, NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::new(0.0, 0.0, -16.0), DVec3::new(64.0, 64.0, 0.0)), &tex))).unwrap();
+        let mut decal = Entity::new("decal");
+        for (k, v) in [("origin", "8 32 0"), ("angles", "-90 270 0"), ("material", "signs/arrow"), ("width", "32"), ("height", "16")] {
+            decal.set(k, v);
+        }
+        e.insert(ROOT, NodeKind::Entity(decal)).unwrap();
+        map.apply(e.finish());
+        let file = MapFile { map, sdk: None, view: Value::Null };
+        let text = file.to_string().unwrap();
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let polygons = v["map"]["root"]["children"][1]["decal_polygons"].as_array().unwrap();
+        assert_eq!(polygons.len(), 1);
+        assert_eq!(polygons[0]["normal"], json!([0, 0, 1]));
+        assert_eq!(polygons[0]["brush"], json!(floor));
+        assert_eq!(polygons[0]["points"].as_array().unwrap().len(), polygons[0]["uvs"].as_array().unwrap().len());
+        assert!(polygons[0]["points"].as_array().unwrap().contains(&json!([24, 40, 0])), "{}", polygons[0]["points"]);
+        assert_eq!(from_str(&text).unwrap(), file);
+        assert_eq!(from_str(&text).unwrap().to_string().unwrap(), text);
     }
 
     #[test]

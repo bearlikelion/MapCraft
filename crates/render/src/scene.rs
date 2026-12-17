@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use mapcraft_geom::{DMat3, DMat4, DVec2, DVec3};
 pub use mapcraft_map::is_tool_material;
-use mapcraft_map::{AntiTile, Entity, Face, FaceId, Map, NodeId, NodeKind, Operation, TexAxis};
+use mapcraft_map::{AntiTile, Decal, Entity, Face, FaceId, Map, NodeId, NodeKind, Operation, TexAxis, decal};
 
 use crate::animation::{Playing, Pose, Repeat, playing_clip};
 use crate::model::{Model, entity_transform, placed_bounds};
@@ -86,6 +86,10 @@ pub trait EntityStyle {
 
 /// A point entity's world box: its placed model's bounds, else its editor box.
 pub fn entity_bounds(style: &dyn EntityStyle, e: &Entity) -> (DVec3, DVec3) {
+    if let Some(d) = Decal::of(e) {
+        let b = d.bounds();
+        return (b.min, b.max);
+    }
     if let Some(m) = style.model(e) {
         return placed_bounds(&m, &entity_transform(e));
     }
@@ -141,6 +145,8 @@ pub struct SceneData {
     pub wire: Wire,
     /// Drawn over everything.
     pub selected_edges: Vec<LineVertex>,
+    /// Decals by material, cut to the faces under them and drawn over those.
+    pub decals: BTreeMap<BatchKey, Vec<MeshVertex>>,
     /// Faces with tool materials (triggers, clips) and untextured brush entity faces, drawn see-through after everything else.
     pub translucent: Vec<MeshVertex>,
     pub lights: Vec<Light>,
@@ -177,6 +183,8 @@ pub const SUBTRACT_EDGE: [f32; 4] = [1.0, 0.6, 0.15, 1.0];
 const SELECTED_TINT: [f32; 4] = [1.0, 0.62, 0.55, 1.0];
 const PICKED_FACE_EDGE: [f32; 4] = [0.0, 0.8, 1.0, 1.0];
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// A decal lying on no face shows faintly where it is.
+const LOOSE_DECAL_ALPHA: f32 = 0.45;
 const SOLID_ENTITY: [u8; 3] = [220, 30, 220];
 const POINT_ENTITY: [u8; 3] = [80, 220, 80];
 /// Half the size of the cross marking a brush entity's origin.
@@ -295,6 +303,11 @@ fn build(
     let visible = map.visible_nodes();
     // Smoothing reads every phong brush, so a share without one skips it.
     let phong = std::cell::LazyCell::new(|| mapcraft_map::Phong::of(map));
+    let any_decal = map.nodes().any(|(id, _)| decal::is_decal(map, id));
+    let mut decals: Vec<(Decal, bool)> = Vec::new();
+    let mut receivers: Vec<decal::Receiver> = Vec::new();
+    // Brushes of the other share, which a decal of this one may still lie on.
+    let mut others: Vec<NodeId> = Vec::new();
     let mut stack = vec![(mapcraft_map::ROOT, false, None::<[f32; 4]>)];
     while let Some((id, parent_selected, entity_color)) = stack.pop() {
         let Some(node) = map.get(id).filter(|_| visible.contains(&id)) else { continue };
@@ -317,6 +330,9 @@ fn build(
                         }
                     }
                     continue;
+                }
+                if any_decal {
+                    receivers.extend(decal::Receiver::of(id, b, &solid, entity_color.is_some()));
                 }
                 let world = if colorize { object_color(id) } else { WORLD_EDGE };
                 let edge = if selected { SELECTED_EDGE } else { entity_color.unwrap_or(world) };
@@ -421,6 +437,14 @@ fn build(
                     }
                 }
             }
+            NodeKind::Brush(_) if any_decal => others.push(id),
+            NodeKind::Entity(e) if node.children.is_empty() && e.classname == decal::CLASS => {
+                if let Some(d) = Decal::of(e).filter(|_| drawn) {
+                    let edge = if selected { SELECTED_EDGE } else { linear(style.color(&e.classname).unwrap_or(POINT_ENTITY)) };
+                    decal_lines(if selected { &mut scene.selected_edges } else { &mut scene.edges }, &d, edge);
+                    decals.push((d, selected));
+                }
+            }
             NodeKind::Entity(e) if node.children.is_empty() => {
                 let origin = e.origin().unwrap_or_default();
                 if drawn {
@@ -477,8 +501,50 @@ fn build(
         }
         stack.extend(node.children.iter().map(|c| (*c, selected, child_color)));
     }
+    if let Some(reach) = decals.iter().map(|d| d.0.bounds()).reduce(|a, b| a.union(&b)) {
+        let near = |id: &NodeId| map.get(*id).and_then(|n| n.kind.brush()).is_some_and(|b| decal::may_reach(b, &reach));
+        receivers.extend(others.into_iter().filter(near).filter_map(|id| decal::receiver(map, id)));
+    }
+    for (d, selected) in &decals {
+        push_decal(scene.decals.entry(BatchKey::from(d.material.as_str())).or_default(), d, &receivers, *selected);
+    }
     read_quake_world(map.world(), &mut scene);
     scene
+}
+
+/// A decal's outline on its own plane, and how far it reaches to either side.
+fn decal_lines(out: &mut Vec<LineVertex>, d: &Decal, color: [f32; 4]) {
+    let corners = d.corners().map(|c| c.0);
+    for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+        out.extend([LineVertex::new(*a, color), LineVertex::new(*b, color)]);
+    }
+    out.extend([LineVertex::new(d.origin - d.normal * d.depth, color), LineVertex::new(d.origin + d.normal * d.depth, color)]);
+}
+
+/// A decal's triangles on the faces it covers; one that covers none shows its own rectangle, faintly and from both sides.
+fn push_decal(out: &mut Vec<MeshVertex>, d: &Decal, receivers: &[decal::Receiver], selected: bool) {
+    let mut pieces = Vec::new();
+    d.project(receivers, &mut pieces);
+    let mut tint = if selected { SELECTED_TINT } else { WHITE };
+    if pieces.is_empty() {
+        tint[3] = LOOSE_DECAL_ALPHA;
+        let front = d.corners().to_vec();
+        let back = front.iter().rev().copied().collect();
+        pieces.extend([(d.normal, front), (-d.normal, back)].map(|(normal, points)| decal::Piece { brush: mapcraft_map::ROOT, face: 0, normal, points }));
+    }
+    for piece in &pieces {
+        let v = |(p, uv): &(DVec3, DVec2)| MeshVertex {
+            pos: p.as_vec3().to_array(),
+            normal: piece.normal.as_vec3().to_array(),
+            uv: uv.as_vec2().to_array(),
+            tint,
+            tangent: d.right.as_vec3().extend(1.0).to_array(),
+            blend_uv: [0.0; 2],
+            blend: 0.0,
+        };
+        let Some(first) = piece.points.first() else { continue };
+        out.extend(piece.points.windows(2).skip(1).flat_map(|w| [v(first), v(&w[0]), v(&w[1])]));
+    }
 }
 
 fn numbers(s: &str) -> Vec<f64> {
@@ -769,6 +835,40 @@ mod tests {
         let key = BatchKey { shader: Some(pond), ..BatchKey::from("tools/trigger") };
         assert_eq!(scene.batches[&key].len(), 36, "a shaded tool brush draws solid with its shader");
         assert_eq!(scene.batches.len(), 1);
+    }
+
+    #[test]
+    fn a_decal_draws_on_the_faces_under_it_in_either_share() {
+        let mut map = Map::new();
+        let mut e = map.edit();
+        let tex = TexDefaults { material: "floor".into(), scale: 1.0 };
+        let floor = e.insert(ROOT, NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::new(0.0, 0.0, -16.0), DVec3::new(64.0, 64.0, 0.0)), &tex))).unwrap();
+        let mut sign = Entity::new("decal");
+        for (k, v) in [("origin", "32 32 0"), ("angles", "-90 270 0"), ("material", "signs/arrow"), ("width", "32"), ("height", "16")] {
+            sign.set(k, v);
+        }
+        let sign = e.insert(ROOT, NodeKind::Entity(sign)).unwrap();
+        map.apply(e.finish());
+        let key = BatchKey::from("signs/arrow");
+        let scene = build_scene(&map, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &NoStyle, false, None);
+        let quad = &scene.decals[&key];
+        assert_eq!(quad.len(), 6, "one rectangle on the floor's top");
+        assert!(quad.iter().all(|v| v.pos[2] == 0.0 && v.normal == [0.0, 0.0, 1.0] && v.tint == WHITE));
+        assert!(scene.points.is_empty(), "a decal has no entity box");
+        let (min, max) = entity_bounds(&NoStyle, map.get(sign).unwrap().kind.entity().unwrap());
+        assert!(min.abs_diff_eq(DVec3::new(16.0, 24.0, -8.0), 1e-9) && max.abs_diff_eq(DVec3::new(48.0, 40.0, 8.0), 1e-9), "{min} {max}");
+        for selection in [BTreeSet::from([sign]), BTreeSet::from([floor])] {
+            let [rest, own] = [false, true].map(|part| build_scene_part(&map, &selection, &BTreeSet::new(), &|_| None, &NoStyle, false, None, part));
+            let (with, without) = if selection.contains(&sign) { (own, rest) } else { (rest, own) };
+            assert_eq!(with.decals[&key].len(), 6, "the decal reaches a brush of the other share");
+            assert!(without.decals.is_empty());
+        }
+        let mut e = map.edit();
+        e.update(floor, |hidden, _, _, _| *hidden = true).unwrap();
+        map.apply(e.finish());
+        let scene = build_scene(&map, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &NoStyle, false, None);
+        assert_eq!(scene.decals[&key].len(), 12, "on no face it shows its rectangle from both sides");
+        assert!(scene.decals[&key].iter().all(|v| v.tint[3] == LOOSE_DECAL_ALPHA));
     }
 
     #[test]

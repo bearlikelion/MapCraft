@@ -156,6 +156,7 @@ struct Part {
     /// The scene's [`scene::Wire`]: its points, its lines and how many indices those hold.
     wire: Option<(wgpu::Buffer, wgpu::Buffer, u32)>,
     selected_edges: Option<(wgpu::Buffer, u32)>,
+    decals: Vec<Batch>,
     translucent: Option<(wgpu::Buffer, u32)>,
 }
 
@@ -240,6 +241,8 @@ pub struct Renderer {
     translucent_pipeline: wgpu::RenderPipeline,
     /// Mesh pipelines for see-through materials by lit, which test depth without writing it.
     see_through_pipelines: HashMap<bool, wgpu::RenderPipeline>,
+    /// Mesh pipelines for decals by lit: blended over the faces under them, pulled toward the camera.
+    decal_pipelines: HashMap<bool, wgpu::RenderPipeline>,
     line_pipeline: wgpu::RenderPipeline,
     overlay_pipeline: wgpu::RenderPipeline,
     sky_pipeline: wgpu::RenderPipeline,
@@ -445,6 +448,13 @@ impl Renderer {
         let pull = wgpu::DepthBiasState { constant: 8, slope_scale: 2.0, clamp: 0.0 };
         let translucent_pipeline =
             pipeline("translucent", &mesh_layout, "vs_mesh", "fs_mesh", &mesh_buffers, wgpu::PrimitiveTopology::TriangleList, (false, true), pull, &[]);
+        let decal_pipelines: HashMap<bool, wgpu::RenderPipeline> = [(false, "fs_mesh"), (true, "fs_lit")]
+            .into_iter()
+            .map(|(lit, fs)| {
+                let constants = [("LAYERS", 1.0), ("ANTI_TILE", f64::from(AntiTile::Off as u32)), ("CULL_BACK", 1.0)];
+                (lit, pipeline("decal", &mesh_layout, "vs_mesh", fs, &mesh_buffers, wgpu::PrimitiveTopology::TriangleList, (false, true), pull, &constants))
+            })
+            .collect();
         let line_pipeline = pipeline("line", &line_layout, "vs_line", "fs_line", &line_buffers, wgpu::PrimitiveTopology::LineList, (true, true), none, &[]);
         let overlay_pipeline =
             pipeline("overlay", &line_layout, "vs_line", "fs_line", &line_buffers, wgpu::PrimitiveTopology::LineList, (false, false), none, &[]);
@@ -537,6 +547,7 @@ impl Renderer {
             pipelines,
             translucent_pipeline,
             see_through_pipelines,
+            decal_pipelines,
             line_pipeline,
             overlay_pipeline,
             sky_pipeline,
@@ -942,7 +953,14 @@ impl Renderer {
         };
         let all = scene.batches.iter().map(|(k, v)| (k.clone(), v, true)).chain(scene.points.iter().map(|(k, v)| (k.clone(), v, false)));
         let lines = |v: &[LineVertex]| (!v.is_empty()).then(|| (buffer("lines", bytemuck::cast_slice(v)), v.len() as u32));
+        let decal = |(key, v): (&BatchKey, &Vec<MeshVertex>)| Batch {
+            key: key.clone(),
+            buffer: buffer("decal", bytemuck::cast_slice(v)),
+            count: v.len() as u32,
+            brush: false,
+        };
         Part {
+            decals: scene.decals.iter().filter(|(_, v)| !v.is_empty()).map(decal).collect(),
             batches: all
                 .filter(|(_, v, _)| !v.is_empty())
                 .map(|(key, v, brush)| Batch { key, buffer: buffer("batch", bytemuck::cast_slice(v)), count: v.len() as u32, brush })
@@ -1291,6 +1309,14 @@ impl Renderer {
                     pass.set_vertex_buffer(0, batch.buffer.slice(..));
                     pass.draw(0..batch.count, 0..1);
                 }
+            }
+            for batch in self.parts.iter().flat_map(|p| &p.decals).filter(|_| solid && mode != RenderMode::Flat) {
+                let Some(pipeline) = self.decal_pipelines.get(&lit) else { continue };
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(1, self.materials.get(&batch.key.material).map_or(&self.missing, |t| &t.bind_group), &[]);
+                pass.set_bind_group(3, &self.white, &[]);
+                pass.set_vertex_buffer(0, batch.buffer.slice(..));
+                pass.draw(0..batch.count, 0..1);
             }
             draw_batches(&mut pass, true, false);
             // Triggers and other tool faces do not show in the game a bake stands for.
