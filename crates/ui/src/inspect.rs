@@ -21,6 +21,8 @@ const SECTION_GAP: f32 = 6.0;
 const LABEL_SHARE: f32 = 0.4;
 const LABEL_MIN: f32 = 64.0;
 const LABEL_MAX: f32 = 140.0;
+/// The share of a row its label column may grow to so a long label shows whole.
+const LABEL_FIT: f32 = 0.6;
 const LABEL_PAD: f32 = 4.0;
 const SLOT: f32 = 18.0;
 const HEADER_ICON: f32 = 20.0;
@@ -182,6 +184,25 @@ pub(crate) fn node_icon_for(project: &crate::project::Project, kind: &NodeKind) 
 
 fn label_width(w: f32) -> f32 {
     (w * LABEL_SHARE).clamp(LABEL_MIN, LABEL_MAX)
+}
+
+/// The widest a label cell wanted to be, this frame so far and over the last one.
+#[derive(Clone, Copy, Default)]
+struct LabelFit {
+    frame: u64,
+    now: f32,
+    last: f32,
+}
+
+fn label_fit(ui: &Ui) -> LabelFit {
+    let frame = ui.ctx().cumulative_frame_nr();
+    let fit = ui.data(|d| d.get_temp::<LabelFit>(Id::new("inspector-label-fit"))).unwrap_or_default();
+    if fit.frame == frame { fit } else { LabelFit { frame, now: 0.0, last: fit.now } }
+}
+
+/// The label column of a row `w` wide: `label_width`, grown to fit the longest label of the last frame.
+fn fitted_width(ui: &Ui, w: f32) -> f32 {
+    label_width(w).max(label_fit(ui).last.min(w * LABEL_FIT))
 }
 
 fn matches(filter: &str, label: &str, key: &str) -> bool {
@@ -439,6 +460,11 @@ fn label_cell(ui: &mut Ui, p: &Prop, width: f32) -> (Id, bool, Option<String>) {
                 let full =
                     egui::WidgetText::from(rich.clone()).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x;
                 let elided = full > ui.available_width();
+                if !p.wide {
+                    let mut fit = label_fit(ui);
+                    fit.now = fit.now.max(width + full - ui.available_width() + 1.0);
+                    ui.data_mut(|d| d.insert_temp(Id::new("inspector-label-fit"), fit));
+                }
                 // Selectable text would take the right click meant for the row's menu.
                 let l = ui.add(Label::new(rich).truncate().show_tooltip_when_elided(false).sense(Sense::hover()).selectable(p.vector.is_none()));
                 let mut tip = if elided && !p.tip.starts_with(p.label) { join(p.label, p.tip) } else { p.tip.to_string() };
@@ -493,7 +519,7 @@ pub(crate) fn row(ui: &mut Ui, p: &Prop, value: impl FnOnce(&mut Ui) -> Response
         (label, slot, pasted, r)
     } else {
         ui.horizontal(|ui| {
-            let (label, slot, pasted) = label_cell(ui, p, label_width(w));
+            let (label, slot, pasted) = label_cell(ui, p, fitted_width(ui, w));
             let rest = ui.available_width().max(0.0);
             let r = ui.allocate_ui_with_layout(vec2(rest, ROW_H), Layout::left_to_right(Align::Center), |ui| ui.add_enabled_ui(enabled, value).inner).inner;
             (label, slot, pasted, r)
@@ -513,7 +539,7 @@ pub(crate) fn raw_row(ui: &mut Ui, key: &mut String, value: &mut String) -> RowO
     let w = ui.available_width().max(0.0);
     ui.horizontal(|ui| {
         let k = ui
-            .allocate_ui_with_layout(vec2(label_width(w), ROW_H), Layout::left_to_right(Align::Center), |ui| {
+            .allocate_ui_with_layout(vec2(fitted_width(ui, w), ROW_H), Layout::left_to_right(Align::Center), |ui| {
                 ui.add(egui::TextEdit::singleline(key).desired_width(f32::INFINITY))
             })
             .inner;
@@ -536,7 +562,7 @@ pub(crate) fn add_key_row(ui: &mut Ui, key: &mut String, items: &[(String, Strin
     let w = ui.available_width().max(0.0);
     ui.horizontal(|ui| {
         let typed = ui
-            .allocate_ui_with_layout(vec2(label_width(w), ROW_H), Layout::left_to_right(Align::Center), |ui| {
+            .allocate_ui_with_layout(vec2(fitted_width(ui, w), ROW_H), Layout::left_to_right(Align::Center), |ui| {
                 let r = suggest(ui, Id::new("inspector-new-key"), key, "new key", items, false);
                 r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
             })
