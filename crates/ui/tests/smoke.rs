@@ -2423,3 +2423,17 @@ fn a_right_click_on_a_vector_row_copies_its_value_and_pastes_it_on_another() {
     assert!(h.state_mut().session_for_test().undo());
     assert_eq!(key(&mut h, b, "angles"), "0 0 0", "undo takes the paste back");
 }
+
+#[test]
+fn a_status_message_said_twice_shows_again() {
+    let (mut h, _settings) = editor();
+    let said = "This map has never been saved, so there is nothing to revert to";
+    h.state_mut().run_command_for_test("file.revert");
+    h.run_steps(2);
+    assert_eq!(h.state().status_for_test(), said);
+    let first = h.state().status_since_for_test();
+    h.state_mut().run_command_for_test("file.revert");
+    h.run_steps(2);
+    assert_eq!(h.state().status_for_test(), said);
+    assert!(h.state().status_since_for_test() > first, "the same message again restarts its time on screen");
+}

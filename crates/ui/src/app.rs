@@ -139,6 +139,7 @@ pub struct MapCraftApp {
     scene_selection: Option<BTreeSet<NodeId>>,
     /// When a key last went to the editor, in egui's time.
     typed_at: f64,
+    /// The next status message; the status bar takes it when it draws.
     pub(crate) status: String,
     pub(crate) output: Vec<String>,
     pub(crate) issues: Vec<Issue>,
@@ -229,8 +230,8 @@ pub struct MapCraftApp {
     pub(crate) heightmap_range: (f64, f64),
     pub(crate) height_noise: mapcraft_engine::HeightNoise,
     pub(crate) blend_fill: crate::panels::BlendFillRows,
-    /// The status message and when it first showed, so it can give way to tool hints.
-    pub(crate) status_shown: (String, Instant),
+    /// The status message showing, since when, so it can give way to tool hints, and whether it also shows over the views.
+    pub(crate) status_shown: (String, Instant, bool),
     pub(crate) keys: crate::keys::Presses,
     pub(crate) inspector_filter: String,
     /// The class description shows under the inspector header.
@@ -418,7 +419,7 @@ impl MapCraftApp {
             heightmap_range: (0.0, 512.0),
             height_noise: Default::default(),
             blend_fill: Default::default(),
-            status_shown: (String::new(), Instant::now()),
+            status_shown: (String::new(), Instant::now(), false),
             keys: Default::default(),
             inspector_filter: String::new(),
             inspector_help: false,
@@ -1101,7 +1102,12 @@ impl MapCraftApp {
 
     /// The status bar message, for tests.
     pub fn status_for_test(&self) -> &str {
-        &self.status
+        if self.status.is_empty() { &self.status_shown.0 } else { &self.status }
+    }
+
+    /// When the status bar message began showing, for tests.
+    pub fn status_since_for_test(&self) -> Instant {
+        self.status_shown.1
     }
 
     /// The output panel's lines, for tests.
@@ -2634,6 +2640,7 @@ impl eframe::App for MapCraftApp {
         egui::CentralPanel::no_frame().show(ui, |ui| {
             self.central(ui);
             self.draw_keys(ui);
+            self.status_toast(ui);
         });
         self.dialogs(&ctx);
         self.missing_assets_dialog(&ctx);

@@ -423,16 +423,10 @@ impl MapCraftApp {
             && let Err(e) = self.dab(&centers, level, last.elapsed().as_secs_f64().min(0.1), if paint { invert } else { ctrl })
             && !refused
         {
-            self.refuse(e);
+            self.status = e;
             refused = true;
         }
         self.drag = Drag::Sculpt { view, level, last: std::time::Instant::now(), from, refused, invert };
-    }
-
-    /// Shows why a stroke changed nothing, again even when the last stroke said the same.
-    fn refuse(&mut self, why: String) {
-        self.status = why;
-        self.status_shown.0.clear();
     }
 
     /// Dabs of the sculpt brush at `centers` worth `dt` seconds as one step; `invert` swaps raise and lower, or paints back.
@@ -1495,7 +1489,7 @@ impl MapCraftApp {
                 Some((p, _)) => {
                     self.session.end_coalesce();
                     if let Err(e) = self.dab(&[p], p, 0.05, additive) {
-                        self.refuse(e);
+                        self.status = e;
                     }
                     self.session.end_coalesce();
                 }
@@ -1590,7 +1584,7 @@ impl MapCraftApp {
                     self.session.end_coalesce();
                     let result = self.dab(&[p], p, 1.0 / 60.0, mods.command);
                     if let Err(e) = &result {
-                        self.refuse(e.clone());
+                        self.status = e.clone();
                     }
                     self.drag =
                         Drag::Sculpt { view: index, level: p, last: std::time::Instant::now(), from: Some(p), refused: result.is_err(), invert: mods.command };

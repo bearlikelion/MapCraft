@@ -17,6 +17,7 @@ If you have mapped before, [install MapCraft](installing.md) and read [Getting a
    Press `Space` to fill the window with the one under the pointer.
 5. **Inspector**: shows the settings of whatever is selected, and lets you change them.
 6. **Status bar**: what is selected, the grid, and a hint for the current tool.
+   What an action did, such as **Merged 8 corners**, or why it could not, shows here and for a few seconds over the bottom of the views.
 
 
 ## Getting started

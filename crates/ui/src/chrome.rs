@@ -38,6 +38,9 @@ pub(crate) fn turn_words(step: f64) -> String {
 
 /// How long a status message stays before the bar shows hints again.
 const STATUS_TIME: Duration = Duration::from_secs(8);
+/// How long a status message also shows over the views, and how much of that it spends fading out.
+const TOAST_TIME: f32 = 4.0;
+const TOAST_FADE: f32 = 0.4;
 
 pub fn apply_theme(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
@@ -733,10 +736,11 @@ impl MapCraftApp {
     }
 
     pub(crate) fn status_bar(&mut self, ui: &mut egui::Ui) {
-        if self.status != self.status_shown.0 {
-            self.status_shown = (self.status.clone(), Instant::now());
+        if !self.status.is_empty() {
+            // What was said while starting up stays in the bar.
+            self.status_shown = (std::mem::take(&mut self.status), Instant::now(), ui.ctx().cumulative_frame_nr() > 0);
         }
-        let fresh = !self.status.is_empty() && self.status_shown.1.elapsed() < STATUS_TIME;
+        let fresh = !self.status_shown.0.is_empty() && self.status_shown.1.elapsed() < STATUS_TIME;
         if fresh {
             ui.ctx().request_repaint_after(STATUS_TIME);
         }
@@ -793,10 +797,27 @@ impl MapCraftApp {
                     ui.add(bar).on_hover_text("MapCraft is baking this map's lighting in the background; the Lit view shows it when it is done");
                     ui.separator();
                 }
-                let (text, color) = if fresh { (self.status.clone(), TEXT) } else { (self.tool_hint(), TEXT_WEAK) };
+                let (text, color) = if fresh { (self.status_shown.0.clone(), TEXT) } else { (self.tool_hint(), TEXT_WEAK) };
                 ui.add(egui::Label::new(RichText::new(text).color(color)).truncate());
             });
         });
+    }
+
+    /// A new status message over the bottom of the views, where the eye is, fading out.
+    pub(crate) fn status_toast(&self, ui: &egui::Ui) {
+        let left = TOAST_TIME - self.status_shown.1.elapsed().as_secs_f32();
+        if !self.status_shown.2 || left <= 0.0 {
+            return;
+        }
+        ui.ctx().request_repaint_after(Duration::from_secs_f32((left - TOAST_FADE).max(0.0)));
+        let alpha = (left / TOAST_FADE).min(1.0);
+        let full = ui.max_rect();
+        let painter = ui.painter_at(full);
+        let text = painter.layout(self.status_shown.0.clone(), FontId::proportional(15.0), TEXT.gamma_multiply(alpha), full.width() - 80.0);
+        let pad = vec2(14.0, 8.0);
+        let rect = Align2::CENTER_BOTTOM.anchor_size(full.center_bottom() - vec2(0.0, 14.0), text.size() + pad * 2.0);
+        painter.rect(rect, 6.0, PANEL.gamma_multiply(alpha), Stroke::new(1.0, ACCENT.gamma_multiply(alpha)), egui::StrokeKind::Outside);
+        painter.galley(rect.min + pad, text, TEXT);
     }
 }
 
