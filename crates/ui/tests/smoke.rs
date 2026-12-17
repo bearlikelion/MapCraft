@@ -1222,7 +1222,7 @@ fn sky_toggles_from_the_3d_header() {
     assert_eq!(h.state().sky_for_test(), (false, Some(false)), "the 3D view draws without the sky");
     h.state_mut().run_command_for_test("view.sky");
     h.run_steps(2);
-    assert_eq!(h.state().sky_for_test(), (true, Some(true)), "View > Show Sky brings it back");
+    assert_eq!(h.state().sky_for_test(), (true, Some(true)), "View > Show > Sky brings it back");
 }
 
 #[test]

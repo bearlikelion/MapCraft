@@ -31,19 +31,19 @@ Z points up in MapCraft, so the Top view looks down along Z:
 When you want a closer look, press `Space` to fill the window with the view under the pointer.
 Press `Space` again to bring back all four.
 
-1. The **Maximize** button at the right end of each view's header (four corners pointing out) does the same, as does **View > Maximize View Under Pointer**.
+1. The **Maximize** button at the right end of each view's header (four corners pointing out) does the same, as does **View > Layout > Maximize View Under Pointer**.
 
 ![The 3D view filling the window, with the button that brings back all four views marked](img/views-maximize.webp)
 
 ### One view layout
 
-If you like working in one big view, as in TrenchBroom, turn on **View > One View Layout** (`Shift+Space`).
+If you like working in one big view, as in TrenchBroom, turn on **View > Layout > One View Layout** (`Shift+Space`).
 `Space` then steps to the next view (3D, Top, Front, Side), and the status bar names the one shown.
 To bring back all four, press `Shift+Space` again, or click **Restore** in the header, where Maximize was.
 
 ### Two view layout
 
-**View > Two View Layout** puts the 3D view on the left and one 2D view on the right, as TrenchBroom's two pane layout does.
+**View > Layout > Two View Layout** puts the 3D view on the left and one 2D view on the right, as TrenchBroom's two pane layout does.
 `Space` turns the 2D view to the next of Top, Front and Side, each keeping its own zoom and position.
 Drag the line between them to resize.
 `Shift+Space` switches to one view and back to two.
@@ -71,7 +71,7 @@ Each 2D view's header shows:
 
 While zoom is linked, zooming one 2D view zooms them all to the same scale, so they stay easy to compare.
 It is on by default.
-Toggle it with `Shift+Z`, the chain button, or **View > Link 2D Zoom**.
+Toggle it with `Shift+Z`, the chain button, or **View > Layout > Link 2D Zoom**.
 
 ## Flying the 3D camera
 
@@ -110,7 +110,7 @@ Click it again to look from the other end.
 
 The 3D view can draw the map in four ways, from full materials down to bare edges.
 Press `Z` to step through them.
-You can also pick one from the mode menu in the 3D view's header (its icon shows the current mode), or from the **View** menu.
+You can also pick one from the mode menu in the 3D view's header (its icon shows the current mode), or from **View > Render Mode**.
 
 | Mode | Key | Shows |
 |---|---|---|
@@ -151,7 +151,7 @@ Your choices are kept for every map on that SDK.
 ### Sky
 
 The **Sky** button in the 3D view's header, right after the render mode menu, shows and hides the sky.
-**View > Show Sky** does the same.
+**View > Show > Sky** does the same.
 Every 3D view follows the setting, like the render mode, and MapCraft remembers it.
 
 With the sky hidden:
@@ -202,7 +202,7 @@ When you move a selection, the corner nearest where you grabbed it is the one th
 ![The top bar with the Snap and Corners switches highlighted](img/views-snapping.webp)
 
 > [!TIP]
-> To put objects that are off the grid back on it, use **Tools > Snap Selection to Grid** (see [Tools](tools.md#brush-operations)).
+> To put objects that are off the grid back on it, use **Tools > Transform > Snap Selection to Grid** (see [Tools](tools.md#brush-operations)).
 
 ## Map limits
 
@@ -229,7 +229,7 @@ Tags and cordons hide whole sets at once (see [Organizing](organizing.md)).
 
 ## Color by object
 
-**View > Color Brushes by Object** (`Ctrl+Alt+C`) gives the edges of each brush a color of its own, so neighboring brushes are easy to tell apart.
+**View > Show > Color Brushes by Object** (`Ctrl+Alt+C`) gives the edges of each brush a color of its own, so neighboring brushes are easy to tell apart.
 It is on by default and shows in the 2D views and in Wireframe.
 Brushes inside an entity keep the entity's color, and selected edges keep the selection color.
 
@@ -237,7 +237,7 @@ Brushes inside an entity keep the entity's color, and selected edges keep the se
 
 ## Color by slope
 
-**View > Color by Slope** (`Ctrl+Alt+5`) tints every face by how steep it is.
+**View > Show > Color by Slope** (`Ctrl+Alt+5`) tints every face by how steep it is.
 A floor too steep to stand on, or a ramp too flat to surf, shows at a glance.
 
 | Color | Face |

@@ -17,6 +17,7 @@ mod keys;
 mod ktx2;
 mod material_inspector;
 mod measure;
+mod menus;
 mod mesh_children;
 mod models;
 mod new_asset;

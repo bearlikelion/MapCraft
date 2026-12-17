@@ -76,14 +76,14 @@ There are several ways to put the current material on faces, so use whichever is
 
 | Do this | Puts the current material on |
 |---|---|
-| `Shift+T` (**Tools > Apply Current Material**) | The picked faces, or else every face of the selected brushes |
+| `Shift+T` (**Tools > Material > Apply Current Material**) | The picked faces, or else every face of the selected brushes |
 | The bucket (**Apply current material**) in the inspector | The same |
 | Click a material in the Materials panel | The same, unless you turned that off |
 | Alt+right click a face in the 3D view | Only that face |
 
 Alt+right click works in any tool, so it is the fastest way to paint a few faces without switching tools.
 
-To take a material off, use **Tools > Clear Material**.
+To take a material off, use **Tools > Material > Clear Material**.
 It works on the picked faces, or else on every face of the selected brushes, and leaves them untextured.
 You can also find it in the right click menu, and as **Clear material** (the eraser) beside **Apply to selection** in the Materials panel.
 
@@ -342,7 +342,7 @@ The views show the result at once, and the Godot importer draws the same tiles i
 
 Texture lock decides whether textures move with your brushes.
 It is on by default.
-Toggle it with `Shift+L`, the padlock (**Texture lock**) on the top bar, or **Tools > Texture Lock**.
+Toggle it with `Shift+L`, the padlock (**Texture lock**) on the top bar, or **Tools > Material > Texture Lock**.
 
 - **On:** textures stick to brushes as you move, rotate, scale, flip, duplicate or paste them, and to a face you extrude or slide.
 - **Off:** textures stay put in the world and the brushes slide under them.
@@ -353,7 +353,7 @@ Mirror groups have their own texture lock; see [Mirror groups](mirror-groups.md)
 
 ## Replace Materials
 
-**Tools > Replace Materials** swaps one material for another on many faces at once.
+**Tools > Material > Replace Materials** swaps one material for another on many faces at once.
 
 1. **Find** starts as a material of the selected brushes; type another to change it.
 2. **Replace with** starts as the current material.

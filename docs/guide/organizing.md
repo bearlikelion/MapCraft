@@ -36,12 +36,12 @@ Each click selects the object behind the one you have, so keep clicking to cycle
 Groups keep pieces that belong together, such as the brushes of one ramp, so you can select and move them as one.
 
 1. Select some objects.
-2. Press `Ctrl+G` (**Tools > Group**, or **Group the selection**, the group frame icon above the scene tree).
+2. Press `Ctrl+G` (**Tools > Organize > Group**, or **Group the selection**, the group frame icon above the scene tree).
 
 The new group is named Group, sits where the first selected object was, and ends up selected.
 Rename it by pressing `F2`, or by typing a new name into the inspector's header.
 
-`Ctrl+U` (**Tools > Ungroup**) breaks the selected groups apart; their contents stay selected.
+`Ctrl+U` (**Tools > Organize > Ungroup**) breaks the selected groups apart; their contents stay selected.
 
 ![The scene tree with a new group in the Course layer, and the inspector showing its name in the header](img/organizing-group.webp)
 
@@ -63,8 +63,8 @@ A selection that is not a single group is grouped first, and that group becomes 
 - Move, turn, flip or scale each copy on its own; a flipped copy is a mirror image.
 - Edit inside the original (switch to **Objects** or **Solids** to reach it) and every copy changes.
   Moving the original group itself moves only the original.
-- **Edit here** (**Tools > Edit Linked Copy Here**) makes this copy the original, so you can edit through it.
-- **Make real** (**Tools > Make Linked Copy Real**) turns a copy into an ordinary group that no longer follows.
+- **Edit here** (**Tools > Organize > Edit Linked Copy Here**) makes this copy the original, so you can edit through it.
+- **Make real** (**Tools > Organize > Make Linked Copy Real**) turns a copy into an ordinary group that no longer follows.
 - In the inspector's link section, the pointer icon selects the original from a copy (**Select original**), or every copy from an original (**Select copies**).
 - Duplicating a copy with `Alt+D` or `Ctrl+D` adds another copy of the same original.
 

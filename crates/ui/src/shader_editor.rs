@@ -436,11 +436,11 @@ impl ShaderEditor {
 
     fn shader_material_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Shader Material", |ui| {
-            if ui.button("Shader Graph").clicked() {
+            if ui.add(crate::icons::button(Some("node_graph"), "Shader Graph")).clicked() {
                 self.open_graph();
                 ui.close();
             }
-            if ui.button("Script").clicked() {
+            if ui.add(crate::icons::button(Some("code"), "Script")).clicked() {
                 self.open_script();
                 ui.close();
             }

@@ -8,17 +8,17 @@ Change the prefab file, reload prefabs, and every instance updates.
 
 1. Save your map first, so the prefab's path is stored relative to the map's folder.
 2. Select what the prefab should hold.
-3. Press `Ctrl+Shift+P` (**Tools > Save Selection as Prefab**) and pick a file name.
+3. Press `Ctrl+Shift+P` (**Tools > Prefab > Save Selection as Prefab**) and pick a file name.
    The dialog starts in the map's folder.
 
 The selection is written to that file, centered on the grid point nearest its middle.
 In your map it is replaced by an instance of the file at that point.
 
-![The Tools menu with the four prefab commands highlighted: Save Selection as Prefab, Insert Prefab, Make Prefab Local and Reload Prefabs](img/prefabs-menu.webp)
+![The Tools menu with its Prefab submenu open and the four prefab commands highlighted: Save Selection as Prefab, Insert Prefab, Make Prefab Local and Reload Prefabs](img/prefabs-menu.webp)
 
 ## Insert a prefab
 
-Press `Ctrl+Alt+P` (**Tools > Insert Prefab**) and pick a `.mcmap` file.
+Press `Ctrl+Alt+P` (**Tools > Prefab > Insert Prefab**) and pick a `.mcmap` file.
 The instance lands on the grid point nearest where the pointer last was, goes where new objects go, and is selected.
 
 Any `.mcmap` file can be a prefab, so you can drop one map into another.
@@ -52,7 +52,7 @@ Change a value there to change it for this instance only.
 
 ## Make Prefab Local
 
-`Ctrl+Shift+U` (**Tools > Make Prefab Local**, or **Make local** in the inspector) turns the selected instances into ordinary objects you can edit directly.
+`Ctrl+Shift+U` (**Tools > Prefab > Make Prefab Local**, or **Make local** in the inspector) turns the selected instances into ordinary objects you can edit directly.
 
 - Each instance becomes a group named after the prefab's path, holding a copy of its contents in place.
 - Overrides are applied to the copies.
@@ -64,7 +64,7 @@ Change a value there to change it for this instance only.
 ## Reload Prefabs
 
 MapCraft reads each prefab file once.
-After you change a prefab file, press `Ctrl+Alt+R` (**Tools > Reload Prefabs**) to read them all again.
+After you change a prefab file, press `Ctrl+Alt+R` (**Tools > Prefab > Reload Prefabs**) to read them all again.
 
 ## Nesting and cycles
 

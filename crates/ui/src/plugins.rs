@@ -55,7 +55,7 @@ impl MapCraftApp {
         let commands = self.commands();
         ui.menu_button("Plugins", |ui| {
             if commands.is_empty() {
-                ui.label("This SDK's plugins have no commands");
+                ui.weak("This SDK's plugins have no commands");
             }
             for (plugin, c) in commands {
                 let label = c.menu.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&c.label).to_string();
@@ -131,7 +131,7 @@ impl MapCraftApp {
         }
         ui.menu_button((crate::icons::slot(Some("file_arrow_down")), "Import"), |ui| {
             for (plugin, importer) in importers {
-                if ui.add(crate::icons::button(None, format!("{}…", importer.label))).clicked() {
+                if ui.add(crate::icons::button(Some("file_arrow_down"), format!("{}…", importer.label))).clicked() {
                     self.import_file(&plugin, &importer);
                 }
             }
@@ -142,11 +142,11 @@ impl MapCraftApp {
     pub(crate) fn export_menu(&mut self, ui: &mut egui::Ui) {
         let exporters: Vec<mapcraft_plugin_host::ImporterSpec> = self.project.plugins.iter().flat_map(|p| p.manifest.exporters.clone()).collect();
         ui.menu_button((crate::icons::slot(Some("file_arrow_up")), "Export"), |ui| {
-            self.action_button(ui, "file.export_gltf", "glTF (.glb)…", true);
-            self.action_button(ui, "tools.shader_editor", "Shader Editor…", true);
-            self.action_button(ui, "file.export_asset_pack", "Custom assets (.mcpck)…", true);
+            self.action_item(ui, "file.export_gltf", "glTF (.glb)…");
+            self.action_item(ui, "tools.shader_editor", "Shader Editor…");
+            self.action_item(ui, "file.export_asset_pack", "Custom assets (.mcpck)…");
             for exporter in exporters {
-                if ui.add(crate::icons::button(None, format!("{}…", exporter.label))).clicked() {
+                if ui.add(crate::icons::button(Some("file_arrow_up"), format!("{}…", exporter.label))).clicked() {
                     self.export_dialog(&exporter);
                 }
             }

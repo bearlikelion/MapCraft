@@ -672,8 +672,8 @@ impl MapCraftApp {
                         action = Some((id, "activate"));
                     }
                     if self.prop_model(id).is_some() {
-                        let mut on = self.editable_children(id);
-                        if ui.checkbox(&mut on, "Editable Children").on_hover_text("List the model's meshes here to move, hide or collide each one").clicked() {
+                        let item = icons::check_item(self.editable_children(id), Some("mesh_polygon"), "Editable Children");
+                        if ui.add(item).on_hover_text("List the model's meshes here to move, hide or collide each one").clicked() {
                             action = Some((id, "editable"));
                         }
                     }
@@ -1005,7 +1005,7 @@ impl MapCraftApp {
     fn shader_material_button(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Shader Material", |ui| {
             for (label, command) in [("Shader Graph", "tools.shader_graph"), ("Script", "tools.shader_script")] {
-                if ui.button(label).clicked() {
+                if ui.add(icons::button(icons::action_icon(command), label)).clicked() {
                     self.run_action(command);
                     ui.close();
                 }

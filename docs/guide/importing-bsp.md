@@ -83,7 +83,7 @@ Counter-Strike's spawns become one `info_player_start` at the top of the layer.
 It stands where SurfsUp spawns the player: the teleport destination named like the map's start (`td_mapstart`, `map_start`, `s1_start` and so on), or else the first spawn in the map.
 
 Faces of visible brushes that the game never draws are often `tools/toolsnodraw`, which walls off the inside of a compiled map.
-Turn off **View > Show Nodraw** to see past them.
+Turn off **View > Show > Nodraw** to see past them.
 A drawn brush's clip sides, such as the player clip under a surf ramp, come in as nodraw, since one clip face would hide the whole brush.
 
 ### Lighting
@@ -133,7 +133,7 @@ What is left is done by hand:
    With the server's SurfTimer zone file for the map (`surf_x.zon`), choose **File > Import > SurfTimer zones**: each course's start and finish come in as `zone_start` and `zone_finish`, bonuses with their `course_id`, and the main course's stages and checkpoints as `zone_split` in order.
    With the map's Momentum Mod zone file (`surf_x.json`), choose **File > Import > Momentum Mod zones** instead: every track's start, finish and checkpoints come in the same way, bonus checkpoints as that course's `zone_split`s, and the areas that allow bunny hopping as `bhop_zone`s.
    A zone drawn as an outline keeps its shape, and one made of several regions is one entity with a brush for each; cancel zones are left out, since SurfsUp has none.
-   Without either, click `zone_start` in the Entities tab, select the start platform and choose **Tools > Zone from Selection**, then do the same with `zone_finish`.
+   Without either, click `zone_start` in the Entities tab, select the start platform and choose **Tools > Organize > Zone from Selection**, then do the same with `zone_finish`.
 4. Run **Tools > Check for Problems** (`Alt+P`) and fix what is left; it lists every class the SurfsUp SDK does not define.
 
 ![The class list at the top of the inspector, open on a SurfsUp zone, listing zone_start, zone_finish, kill_box, teleport_zone and the other brush classes](img/bsp-class.webp)

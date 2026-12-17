@@ -7,7 +7,7 @@ A mirror group lets you build one half while MapCraft draws the other half from 
 
 1. Build one half of the map, up to the middle line.
 2. Select it.
-3. Press `Ctrl+Shift+M` (**Tools > Make Mirror Group**).
+3. Press `Ctrl+Shift+M` (**Tools > Organize > Make Mirror Group**).
 
 The other half appears, mirrored left and right across a plane at a fixed X.
 
@@ -56,7 +56,7 @@ Check for Problems checks the mirrored half too, and reports its problems on the
 ## Make Mirror Real
 
 When you want to edit the two halves apart, make the mirror real.
-**Tools > Make Mirror Real**, or **Make real** in the inspector, turns the mirrored half into ordinary objects inside the group and stops mirroring.
+**Tools > Organize > Make Mirror Real**, or **Make real** in the inspector, turns the mirrored half into ordinary objects inside the group and stops mirroring.
 It works when a mirror group is selected, changes nothing in the views, and is one undo step.
 
 > [!WARNING]

@@ -584,14 +584,14 @@ impl MapCraftApp {
             }
         }
         response.context_menu(|ui| {
-            for id in ["uv.unwrap", "uv.project_from_view", "uv.cube_projection", "uv.reset"] {
-                if let Some(c) = mapcraft_engine::find(id) {
-                    self.command_item(ui, c);
-                }
+            for (id, label) in
+                [("uv.unwrap", "Unwrap"), ("uv.project_from_view", "Project from View"), ("uv.cube_projection", "Cube Projection"), ("uv.reset", "Reset")]
+            {
+                self.action_item(ui, id, label);
             }
             ui.separator();
             let hovered = self.uv_hovered.replace(view);
-            self.action_button(ui, "uv.fit", "Fit UV View", true);
+            self.action_item(ui, "uv.fit", "Fit UV View");
             self.uv_hovered = hovered;
         });
     }

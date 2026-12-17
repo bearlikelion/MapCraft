@@ -105,7 +105,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.edit_link_here",
         label: "Edit Linked Copy Here",
-        menu: "Tools/Edit Linked Copy Here",
+        menu: "Tools/Organize/Edit Linked Copy Here",
         shortcut: None,
         enabled: one_link_copy,
         run: |s| s.edit_link_here().map(|_| ()),
@@ -113,7 +113,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.make_link_real",
         label: "Make Linked Copy Real",
-        menu: "Tools/Make Linked Copy Real",
+        menu: "Tools/Organize/Make Linked Copy Real",
         shortcut: None,
         enabled: has_link_copy,
         run: Session::make_link_real,
@@ -233,7 +233,7 @@ const COMMANDS: &[CommandSpec] = &[
         enabled: Session::can_select_same_shader,
         run: Session::select_same_shader,
     },
-    CommandSpec { id: "tools.carve", label: "Carve", menu: "Tools/Carve", shortcut: Some("Ctrl+Shift+C"), enabled: has_selection, run: Session::carve },
+    CommandSpec { id: "tools.carve", label: "Carve", menu: "Tools/Brush/Carve", shortcut: Some("Ctrl+Shift+C"), enabled: has_selection, run: Session::carve },
     CommandSpec {
         id: "tools.boolean_subtract",
         label: "Subtract",
@@ -269,7 +269,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.hollow",
         label: "Hollow",
-        menu: "Tools/Hollow",
+        menu: "Tools/Brush/Hollow",
         shortcut: Some("Ctrl+H"),
         enabled: has_selection,
         run: |s| {
@@ -280,7 +280,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.zone_from_selection",
         label: "Zone from Selection",
-        menu: "Tools/Zone from Selection",
+        menu: "Tools/Organize/Zone from Selection",
         shortcut: None,
         enabled: has_selection,
         run: |s| {
@@ -291,7 +291,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.snap_to_grid",
         label: "Snap Selection to Grid",
-        menu: "Tools/Snap Selection to Grid",
+        menu: "Tools/Transform/Snap Selection to Grid",
         shortcut: Some("Ctrl+B"),
         enabled: has_selection,
         run: Session::snap_selection_to_grid,
@@ -299,7 +299,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.snap_vertices_to_integers",
         label: "Snap Vertices to Integers",
-        menu: "Tools/Snap Vertices to Integers",
+        menu: "Tools/Transform/Snap Vertices to Integers",
         shortcut: None,
         enabled: has_selection,
         run: Session::snap_vertices_to_integers,
@@ -307,7 +307,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.toggle_extrude_top_level",
         label: "Extrude to Top Level",
-        menu: "Tools/Extrude to Top Level",
+        menu: "Tools/Brush/Extrude to Top Level",
         shortcut: None,
         enabled: always,
         run: |s| {
@@ -318,7 +318,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.group",
         label: "Group",
-        menu: "Tools/Group",
+        menu: "Tools/Organize/Group",
         shortcut: Some("Ctrl+G"),
         enabled: has_selection,
         run: |s| s.group_selection().map(|_| ()),
@@ -326,7 +326,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.ungroup",
         label: "Ungroup",
-        menu: "Tools/Ungroup",
+        menu: "Tools/Organize/Ungroup",
         shortcut: Some("Ctrl+U"),
         enabled: has_selection,
         run: Session::ungroup_selection,
@@ -334,7 +334,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.mirror",
         label: "Make Mirror Group",
-        menu: "Tools/Make Mirror Group",
+        menu: "Tools/Organize/Make Mirror Group",
         shortcut: Some("Ctrl+Shift+M"),
         enabled: has_selection,
         run: |s| s.make_mirror_group().map(|_| ()),
@@ -342,7 +342,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.mirror_make_real",
         label: "Make Mirror Real",
-        menu: "Tools/Make Mirror Real",
+        menu: "Tools/Organize/Make Mirror Real",
         shortcut: None,
         enabled: |s| s.selection.iter().any(|id| mapcraft_map::mirror::is_mirror_group(&s.map, *id)),
         run: Session::make_mirror_real,
@@ -385,7 +385,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.tie_to_entity",
         label: "Tie to Entity",
-        menu: "Tools/Tie to Entity",
+        menu: "Tools/Organize/Tie to Entity",
         shortcut: Some("Ctrl+T"),
         enabled: has_selection,
         run: |s| {
@@ -396,7 +396,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.drop_to_floor",
         label: "Drop to Floor",
-        menu: "Tools/Drop to Floor",
+        menu: "Tools/Transform/Drop to Floor",
         shortcut: Some("End"),
         enabled: has_selection,
         run: |s| s.drop_to_floor(&|_| None).map(|_| ()),
@@ -404,7 +404,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.move_to_world",
         label: "Move to World",
-        menu: "Tools/Move to World",
+        menu: "Tools/Organize/Move to World",
         shortcut: Some("Ctrl+Shift+W"),
         enabled: has_selection,
         run: Session::move_to_world,
@@ -412,7 +412,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.center_origins",
         label: "Center Origins",
-        menu: "Tools/Center Origins",
+        menu: "Tools/Organize/Center Origins",
         shortcut: None,
         enabled: |s| !s.selected_brush_entities().is_empty(),
         run: |s| {
@@ -423,7 +423,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.rotate_cw",
         label: "Rotate 90° Clockwise",
-        menu: "Tools/Rotate 90° Clockwise",
+        menu: "Tools/Transform/Rotate 90° Clockwise",
         shortcut: Some("Ctrl+R"),
         enabled: has_selection,
         run: |s| s.rotate_selection(mapcraft_geom::DVec3::Z, -90.0),
@@ -431,17 +431,31 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.rotate_ccw",
         label: "Rotate 90° Counter-Clockwise",
-        menu: "Tools/Rotate 90° Counter-Clockwise",
+        menu: "Tools/Transform/Rotate 90° Counter-Clockwise",
         shortcut: Some("Ctrl+Shift+R"),
         enabled: has_selection,
         run: |s| s.rotate_selection(mapcraft_geom::DVec3::Z, 90.0),
     },
-    CommandSpec { id: "tools.flip_x", label: "Flip X", menu: "Tools/Flip X", shortcut: Some("Ctrl+L"), enabled: has_selection, run: |s| s.flip_selection(0) },
-    CommandSpec { id: "tools.flip_y", label: "Flip Y", menu: "Tools/Flip Y", shortcut: Some("Ctrl+I"), enabled: has_selection, run: |s| s.flip_selection(1) },
+    CommandSpec {
+        id: "tools.flip_x",
+        label: "Flip X",
+        menu: "Tools/Transform/Flip X",
+        shortcut: Some("Ctrl+L"),
+        enabled: has_selection,
+        run: |s| s.flip_selection(0),
+    },
+    CommandSpec {
+        id: "tools.flip_y",
+        label: "Flip Y",
+        menu: "Tools/Transform/Flip Y",
+        shortcut: Some("Ctrl+I"),
+        enabled: has_selection,
+        run: |s| s.flip_selection(1),
+    },
     CommandSpec {
         id: "tools.flip_z",
         label: "Flip Z",
-        menu: "Tools/Flip Z",
+        menu: "Tools/Transform/Flip Z",
         shortcut: Some("Ctrl+Alt+L"),
         enabled: has_selection,
         run: |s| s.flip_selection(2),
@@ -449,7 +463,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.merge",
         label: "Merge Brushes",
-        menu: "Tools/Merge Brushes",
+        menu: "Tools/Brush/Merge Brushes",
         shortcut: Some("Ctrl+J"),
         enabled: has_selection,
         run: |s| s.merge_selection().map(|_| ()),
@@ -457,7 +471,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "face.merge",
         label: "Merge Faces",
-        menu: "Tools/Merge Faces",
+        menu: "Tools/Brush/Merge Faces",
         shortcut: None,
         enabled: |s| s.face_selection.len() == 2,
         run: |s| s.merge_faces().map(|_| ()),
@@ -465,7 +479,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.fix_z_fighting",
         label: "Fix Z-Fighting",
-        menu: "Tools/Fix Z-Fighting",
+        menu: "Tools/Brush/Fix Z-Fighting",
         shortcut: None,
         enabled: |_| true,
         run: Session::fix_z_fighting,
@@ -473,7 +487,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.apply_material",
         label: "Apply Current Material",
-        menu: "Tools/Apply Current Material",
+        menu: "Tools/Material/Apply Current Material",
         shortcut: Some("Shift+T"),
         enabled: |s| has_selection(s) || !s.face_selection.is_empty(),
         run: Session::apply_material,
@@ -481,7 +495,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.clear_material",
         label: "Clear Material",
-        menu: "Tools/Clear Material",
+        menu: "Tools/Material/Clear Material",
         shortcut: None,
         enabled: |s| has_selection(s) || !s.face_selection.is_empty(),
         run: Session::clear_material,
@@ -553,7 +567,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "tools.toggle_texture_lock",
         label: "Texture Lock",
-        menu: "Tools/Texture Lock",
+        menu: "Tools/Material/Texture Lock",
         shortcut: Some("Shift+L"),
         enabled: always,
         run: |s| {

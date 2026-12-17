@@ -42,7 +42,7 @@ In Godot, turn on Trimesh collision in the MapCraft import options or on a `MapC
 
 ## Zones
 
-- To zone a platform, click the zone class (such as `zone_start`) in the Entities tab, select the platform, and use Tools > Zone from Selection: the zone covers the platform's top and stands 256 units tall.
+- To zone a platform, click the zone class (such as `zone_start`) in the Entities tab, select the platform, and use Tools > Organize > Zone from Selection: the zone covers the platform's top and stands 256 units tall.
 - Make zones at least 256 units tall so players cannot jump over them.
 - Make start zones big enough to strafe in before leaving.
 - Space checkpoints so each stage takes about ten seconds or more.
@@ -51,7 +51,7 @@ In Godot, turn on Trimesh collision in the MapCraft import options or on a `MapC
 
 ## Symmetric maps
 
-Build one half, select it, and use Tools > Make Mirror Group (Ctrl+Shift+M).
+Build one half, select it, and use Tools > Organize > Make Mirror Group (Ctrl+Shift+M).
 The other half follows every edit, and the saved map holds both halves so the game sees a whole map.
 
 ## Terrain

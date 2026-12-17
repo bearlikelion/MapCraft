@@ -24,6 +24,8 @@ pub const TEXT: Color32 = Color32::from_rgb(214, 218, 224);
 pub const TEXT_WEAK: Color32 = Color32::from_rgb(132, 139, 150);
 pub const ACCENT: Color32 = Color32::from_rgb(242, 140, 40);
 pub const ACCENT_DIM: Color32 = Color32::from_rgb(110, 66, 24);
+/// Behind the icon of a toggle that is on, in toolbars and menus.
+pub const TOGGLED: Color32 = Color32::from_rgb(72, 53, 36);
 pub const MIRROR: Color32 = Color32::from_rgb(90, 220, 200);
 pub const WARN: Color32 = Color32::from_rgb(240, 190, 80);
 pub const ERROR: Color32 = Color32::from_rgb(240, 100, 100);
@@ -72,7 +74,7 @@ fn tool_style() -> IconButtonStyle {
         normal: flat(Color32::TRANSPARENT, TEXT_WEAK),
         hovered: flat(HOVER, TEXT),
         pressed: Some(flat(PRESSED, TEXT)),
-        selected: flat(Color32::from_rgb(72, 53, 36), ACCENT),
+        selected: flat(TOGGLED, ACCENT),
         corner_radius: CornerRadius::same(5),
         focus_stroke: Stroke::new(1.0, ACCENT),
     }
@@ -585,14 +587,14 @@ impl MapCraftApp {
         let title = RichText::new(if uv.is_some() { "UV" } else { short_label(cam.view) }).color(if active { ACCENT } else { TEXT }).strong();
         ui.menu_button(title, |ui| {
             for v in View::ALL {
-                if ui.add(icons::selectable(uv.is_none() && cam.view == v, None, v.label())).clicked()
+                if ui.add(icons::check_item(uv.is_none() && cam.view == v, None, v.label())).clicked()
                     && let Some(p) = self.panes.get_mut(index)
                 {
                     p.camera = Camera { view: v, ..p.camera };
                     p.uv = None;
                 }
             }
-            if ui.add(icons::selectable(uv.is_some(), Some("unwrap"), "UV Editor")).on_hover_text("The picked faces laid out over their texture").clicked()
+            if ui.add(icons::check_item(uv.is_some(), Some("unwrap"), "UV Editor")).on_hover_text("The picked faces laid out over their texture").clicked()
                 && let Some(p) = self.panes.get_mut(index)
             {
                 p.uv = Some(crate::uv::UvCamera::default());
@@ -628,7 +630,7 @@ impl MapCraftApp {
                 let current = icons::icon(icons::action_icon(id).unwrap_or("help")).tint(TEXT_WEAK).alt_text(label);
                 ui.menu_button(current, |ui| {
                     for (m, l, id) in modes {
-                        if ui.add(icons::selectable(mode == m, icons::action_icon(id), l)).clicked() {
+                        if ui.add(icons::check_item(mode == m, icons::action_icon(id), l)).clicked() {
                             self.render_mode = m;
                         }
                     }

@@ -225,7 +225,7 @@ To turn some into a trigger, a door or another brush entity, tie them to an enti
 Classes sharing a prefix, such as `func_` or `zone_`, sit in a submenu of their own.
 It also takes brushes out of the entity they are in, so it changes a brush entity's class, and the new entity starts with the class's default keys.
 
-**Tools > Tie to Entity** (`Ctrl+T`) moves the selected world brushes into a new brush entity.
+**Tools > Organize > Tie to Entity** (`Ctrl+T`) moves the selected world brushes into a new brush entity.
 
 - The class is the brush class you last clicked in the Entities tab (`func_detail` until you click one).
 - Brushes already in an entity are left alone.
@@ -233,7 +233,7 @@ It also takes brushes out of the entity they are in, so it changes a brush entit
   Exports give them the game's trigger material, such as `tools/toolstrigger`.
 - The new entity ends up selected.
 
-**Tools > Move to World** (`Ctrl+Shift+W`) does the reverse: the entity goes away and its brushes stay, selected.
+**Tools > Organize > Move to World** (`Ctrl+Shift+W`) does the reverse: the entity goes away and its brushes stay, selected.
 
 ### Brush entity origins
 
@@ -242,7 +242,7 @@ It shows as a small cross in the views, and as a round handle in the 2D views wh
 
 - Drag the handle in a 2D view to move the origin.
   It snaps to the grid and to corners, and the brushes stay put.
-- **Tools > Center Origins** puts the origin of each selected brush entity at the middle of its brushes.
+- **Tools > Organize > Center Origins** puts the origin of each selected brush entity at the middle of its brushes.
 - In the Vertex tool, pick corners and choose **Set Origin to Selected Corners** from the right click menu.
   This puts the origin of the brush entity they belong to at their middle, such as on the edge a door hangs from.
 
@@ -263,11 +263,11 @@ In the SurfsUp SDK, `func_detail` merges into the world and `func_illusionary` i
 ## Zone from Selection
 
 Zones are the see-through boxes the game watches, such as start and finish timers.
-**Tools > Zone from Selection** builds one that fits a platform, so you do not have to draw it by hand.
+**Tools > Organize > Zone from Selection** builds one that fits a platform, so you do not have to draw it by hand.
 
 1. Click a zone class in the Entities tab, such as `zone_start`.
 2. Select the platform's brushes.
-3. Choose **Tools > Zone from Selection**.
+3. Choose **Tools > Organize > Zone from Selection**.
 
 The zone covers the platform's footprint and stands 256 units tall above its highest point, untextured like any trigger.
 It goes where new objects go and ends up selected.

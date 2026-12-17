@@ -131,7 +131,7 @@ impl Canvas {
                 let header = Rect::from_min_size(p, Vec2::new(WIDTH, 28.0));
                 let drag = ui.interact(header, ui.id().with(("node-drag", id)), Sense::click_and_drag());
                 drag.context_menu(|ui| {
-                    if ui.button("Delete node").clicked() {
+                    if ui.add(crate::icons::button(Some("trash_can"), "Delete node")).clicked() {
                         remove = Some(id);
                         ui.close();
                     }

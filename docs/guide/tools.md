@@ -180,7 +180,7 @@ While you drag, a faint yellow outline keeps the selection where it started, a s
 Beside the tool buttons, **Free**, **1°**, **5°**, **15°**, **45°** and **90°** pick how far a drag turns at a time, and the **step** field takes any step you type.
 **Free** follows the pointer exactly, as Rotate always could; **15°** is the step it used while **Snap** was on, which is the default.
 The label adds the unsnapped angle in brackets while a step is set.
-For exact quarter turns about Z, use **Tools > Rotate 90° Clockwise** (`Ctrl+R`) or **Tools > Rotate 90° Counter-Clockwise** (`Ctrl+Shift+R`).
+For exact quarter turns about Z, use **Tools > Transform > Rotate 90° Clockwise** (`Ctrl+R`) or **Tools > Transform > Rotate 90° Counter-Clockwise** (`Ctrl+Shift+R`).
 The TrenchBroom shortcut preset adds TrenchBroom's quarter turns about the view under the pointer: roll (`Alt+Up` and `Alt+Down`) about the way the view looks, pitch (`Alt+Page Up` and `Alt+Page Down`) about its right side, and yaw (`Alt+Left` and `Alt+Right`) about Z in the 3D view or the view's up axis in a 2D view.
 
 ![The Rotate tool's red, green and blue rings around a selected ramp](img/tools-rotate.webp)
@@ -452,25 +452,25 @@ See [Paths, sweeps and spins](curves.md).
 ## Brush operations
 
 These commands reshape, mirror, turn or copy the selection.
-They are in the **Tools** menu.
+They are in the **Tools** menu, under its **Brush**, **Boolean** and **Transform** submenus.
 
 | Command | Key | Does |
 |---|---|---|
-| **Carve** | `Ctrl+Shift+C` | Cuts the selected brushes out of every other brush they touch |
+| **Brush > Carve** | `Ctrl+Shift+C` | Cuts the selected brushes out of every other brush they touch |
 | **Boolean > Subtract** | `Ctrl+Shift+B` | Cuts the selected brushes out of the brushes they touch and keeps the cut live; see [Boolean groups](boolean-groups.md) |
-| **Hollow** | `Ctrl+H` | Turns each selected brush into walls one grid step thick around an empty inside, in a group named Hollow that it selects |
-| **Merge Brushes** | `Ctrl+J` | Joins two or more selected brushes into one when together they make one convex shape |
-| **Merge Faces** | none | With two faces picked, makes a new brush spanning them, the convex shape around their corners |
-| **Fix Z-Fighting** | none | Sets every face that other brushes' faces on the same plane wholly cover to the SDK's no-draw material, so they stop flickering |
-| **Flip X**, **Flip Y**, **Flip Z** | `Ctrl+L`, `Ctrl+I`, `Ctrl+Alt+L` | Mirrors the selection through its center |
-| **Rotate 90° Clockwise** | `Ctrl+R` | Turns the selection a quarter turn about Z through its center |
-| **Rotate 90° Counter-Clockwise** | `Ctrl+Shift+R` | The same, the other way |
-| **Snap Selection to Grid** | `Ctrl+B` | Moves each selected object, without reshaping it, so its lowest corner (or an entity's or prefab's origin) sits on the nearest grid point |
-| **Drop to Floor** | `End` | Moves each selected object straight down until it rests on the first solid brush below it |
-| **Move to Pointer** | `Shift+G` | Carries a preview box of the selection under the pointer: its middle in a 2D view, its base on the surface under the pointer in the 3D view. A click or `Shift+G` again sets the selection down there, and `Escape` or a right click leaves it where it was |
-| **Transform** | `Ctrl+M` | Opens the Transform dialog |
-| **Array** | `Ctrl+Shift+D` | Opens the Array dialog |
-| **Randomize Transform** | none | Opens the Randomize Transform dialog |
+| **Brush > Hollow** | `Ctrl+H` | Turns each selected brush into walls one grid step thick around an empty inside, in a group named Hollow that it selects |
+| **Brush > Merge Brushes** | `Ctrl+J` | Joins two or more selected brushes into one when together they make one convex shape |
+| **Brush > Merge Faces** | none | With two faces picked, makes a new brush spanning them, the convex shape around their corners |
+| **Brush > Fix Z-Fighting** | none | Sets every face that other brushes' faces on the same plane wholly cover to the SDK's no-draw material, so they stop flickering |
+| **Transform > Flip X**, **Flip Y**, **Flip Z** | `Ctrl+L`, `Ctrl+I`, `Ctrl+Alt+L` | Mirrors the selection through its center |
+| **Transform > Rotate 90° Clockwise** | `Ctrl+R` | Turns the selection a quarter turn about Z through its center |
+| **Transform > Rotate 90° Counter-Clockwise** | `Ctrl+Shift+R` | The same, the other way |
+| **Transform > Snap Selection to Grid** | `Ctrl+B` | Moves each selected object, without reshaping it, so its lowest corner (or an entity's or prefab's origin) sits on the nearest grid point |
+| **Transform > Drop to Floor** | `End` | Moves each selected object straight down until it rests on the first solid brush below it |
+| **Transform > Move to Pointer** | `Shift+G` | Carries a preview box of the selection under the pointer: its middle in a 2D view, its base on the surface under the pointer in the 3D view. A click or `Shift+G` again sets the selection down there, and `Escape` or a right click leaves it where it was |
+| **Transform > Transform** | `Ctrl+M` | Opens the Transform dialog |
+| **Transform > Array** | `Ctrl+Shift+D` | Opens the Array dialog |
+| **Transform > Randomize Transform** | none | Opens the Randomize Transform dialog |
 
 A few of these have limits worth knowing:
 

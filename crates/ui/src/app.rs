@@ -8,7 +8,7 @@ use std::time::Instant;
 use craft_settings::{Location, SettingsStore};
 use eframe::egui_wgpu;
 use egui::{Pos2, Rect, Vec2};
-use mapcraft_engine::{Issue, SelectMode, Session};
+use mapcraft_engine::{Issue, Session};
 use mapcraft_geom::{Aabb, DVec3};
 use mapcraft_map::{Map, NodeId, NodeKind};
 use mapcraft_render::{Camera, RenderMode, Renderer, Target, View, build_scene_part, frame_camera};
@@ -1760,162 +1760,51 @@ impl MapCraftApp {
         }
     }
 
-    pub(crate) fn action_button(&mut self, ui: &mut egui::Ui, id: &str, label: &str, enabled: bool) {
-        let button = crate::icons::button(crate::icons::action_icon(id), label).shortcut_text(self.chord(id));
-        if ui.add_enabled(enabled, button).clicked() {
-            self.run_action(id);
-        }
-    }
-
-    /// A menu item that shows `on` as selected.
-    fn action_toggle(&mut self, ui: &mut egui::Ui, id: &str, label: &str, on: bool) {
-        if ui.add(crate::icons::selectable(on, crate::icons::action_icon(id), label).shortcut_text(self.chord(id))).clicked() {
-            self.run_action(id);
-        }
-    }
-
-    /// A menu item for an engine command; selection modes show which one is on.
-    pub(crate) fn command_item(&mut self, ui: &mut egui::Ui, c: &mapcraft_engine::CommandSpec) {
-        let label = c.menu.rsplit('/').next().unwrap_or(c.label);
-        let mode = match c.id {
-            "edit.select_groups" => Some(SelectMode::Groups),
-            "edit.select_objects" => Some(SelectMode::Objects),
-            "edit.select_solids" => Some(SelectMode::Solids),
-            _ => None,
-        };
-        match mode {
-            Some(m) => self.action_toggle(ui, c.id, label, self.session.select_mode == m),
-            None => {
-                let enabled = (c.enabled)(&self.session);
-                self.action_button(ui, c.id, label, enabled);
-            }
-        }
-    }
-
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| {
-                self.action_button(ui, "file.new", "New Map…", true);
-                self.action_button(ui, "file.open", "Open…", true);
+                self.action_item(ui, "file.new", "New Map…");
+                self.action_item(ui, "file.open", "Open…");
                 ui.menu_button((crate::icons::slot(Some("clock")), "Open Recent"), |ui| {
-                    for p in self.prefs.get().recent.clone() {
-                        if ui.add(crate::icons::button(None, &p)).clicked() {
-                            self.request(Pending::Open(PathBuf::from(p)));
+                    let recent = self.prefs.get().recent.clone();
+                    if recent.is_empty() {
+                        ui.weak("No maps opened yet");
+                    }
+                    for p in recent {
+                        let path = PathBuf::from(&p);
+                        let name = path.file_name().map_or(p.clone(), |n| n.to_string_lossy().into_owned());
+                        let folder = path.parent().map_or(String::new(), |d| d.display().to_string());
+                        if ui.add(crate::icons::button(Some("map"), name).shortcut_text(folder)).clicked() {
+                            self.request(Pending::Open(path));
                         }
                     }
                 });
                 ui.separator();
-                self.action_button(ui, "file.save", "Save", true);
-                self.action_button(ui, "file.save_as", "Save As…", true);
-                self.action_button(ui, "file.revert", "Revert", self.session.path.is_some());
+                self.action_item(ui, "file.save", "Save");
+                self.action_item(ui, "file.save_as", "Save As…");
+                self.action_item(ui, "file.revert", "Revert");
                 ui.separator();
                 self.import_menu(ui);
                 self.export_menu(ui);
-                self.action_button(ui, "file.add_material", "Add Material…", true);
-                self.action_button(ui, "file.add_model", "Add Model…", true);
+                self.action_item(ui, "file.add_material", "Add Material…");
+                self.action_item(ui, "file.add_model", "Add Model…");
                 self.workshop_menu(ui);
                 ui.separator();
-                self.action_button(ui, "file.switch_sdk", "Switch SDK…", true);
-                self.action_button(ui, "file.sdk_settings", "SDK Settings…", true);
-                self.action_button(ui, "file.sdk_manager", "SDK Manager…", true);
-                self.action_button(ui, "file.reload_assets", "Reload Assets", true);
+                self.action_item(ui, "file.switch_sdk", "Switch SDK…");
+                self.action_item(ui, "file.sdk_settings", "SDK Settings…");
+                self.action_item(ui, "file.sdk_manager", "SDK Manager…");
+                self.action_item(ui, "file.reload_assets", "Reload Assets");
                 ui.separator();
-                self.action_button(ui, "file.quit", "Quit", true);
+                self.action_item(ui, "file.quit", "Quit");
             });
-            for top in ["Edit", "Tools", "View"] {
-                ui.menu_button(top, |ui| {
-                    if top == "Tools" {
-                        self.action_button(ui, "tools.check_problems", "Check for Problems", true);
-                        let any = !self.session.selection.is_empty();
-                        self.action_button(ui, "tools.transform", "Transform…", any);
-                        self.action_button(ui, "tools.move_to_pointer", "Move to Pointer", any);
-                        self.action_button(ui, "tools.array", "Array…", any);
-                        self.action_button(ui, "tools.randomize", "Randomize Transform…", any);
-                        self.action_button(ui, "tools.replace_materials", "Replace Materials…", true);
-                        ui.separator();
-                        self.prefab_menu(ui);
-                        ui.separator();
-                    }
-                    if top == "View" {
-                        let mode = self.render_mode;
-                        self.action_toggle(ui, "view.render_textured", "Textured", mode == RenderMode::Textured);
-                        self.action_toggle(ui, "view.render_flat", "Flat Shaded", mode == RenderMode::Flat);
-                        self.action_toggle(ui, "view.render_wireframe", "Wireframe", mode == RenderMode::Wireframe);
-                        self.action_toggle(ui, "view.render_lit", "Lit", mode == RenderMode::Lit);
-                        self.action_button(ui, "view.render_cycle", "Next Render Mode", true);
-                        ui.separator();
-                        let view = self.prefs.get().view.clone();
-                        self.action_toggle(ui, "view.sky", "Show Sky", view.sky);
-                        self.action_toggle(ui, "view.nodraw", "Show Nodraw", view.nodraw);
-                        self.action_toggle(ui, "view.grid_3d", "Show Grid in 3D", view.grid_3d);
-                        self.action_toggle(ui, "view.link_zoom", "Link 2D Zoom", view.link_zoom);
-                        self.action_toggle(ui, "view.colorize", "Color Brushes by Object", view.colorize);
-                        self.action_toggle(ui, "view.slope", "Color by Slope", view.slope_colors);
-                        self.action_toggle(ui, "view.show_fps", "Show FPS", view.show_fps);
-                        self.action_toggle(ui, "view.snap_grid", "Snap to Grid", view.snap_grid);
-                        self.action_toggle(ui, "view.snap_vertices", "Snap to Corners", view.snap_vertices);
-                        self.action_toggle(ui, "view.paste_at_pointer", "Paste at Pointer", view.paste_at_pointer);
-                        ui.separator();
-                        self.action_button(ui, "view.frame_all", "Frame All", true);
-                        self.action_button(ui, "view.frame_selection", "Focus Selection", true);
-                        self.action_button(ui, "view.origin", "Go to Origin", true);
-                        self.action_button(ui, "view.maximize", if view.single_view { "Next View" } else { "Maximize View Under Pointer" }, true);
-                        self.action_toggle(ui, "view.single", "One View Layout", view.single_view);
-                        self.action_toggle(ui, "view.two", "Two View Layout", view.two_view && !view.single_view);
-                        self.action_button(ui, "view.find_entities", "Find Entities", true);
-                        self.action_button(ui, "panel.scene_search", "Search Scene", true);
-                        ui.menu_button((crate::icons::slot(None), "Panels"), |ui| {
-                            for (id, label) in [
-                                ("panel.scene", "Scene"),
-                                ("panel.tags", "Tags"),
-                                ("panel.materials", "Materials"),
-                                ("panel.entities", "Entities"),
-                                ("panel.models", "Models"),
-                                ("panel.shaders", "Shaders"),
-                                ("panel.history", "History"),
-                                ("panel.output", "Output"),
-                            ] {
-                                self.action_button(ui, id, label, true);
-                            }
-                        });
-                        ui.separator();
-                    }
-                    let in_menu = |c: &&mapcraft_engine::CommandSpec, menu: &str| c.menu.rsplit_once('/').is_some_and(|(m, _)| m == menu);
-                    let mut submenus: Vec<&str> = Vec::new();
-                    for c in mapcraft_engine::commands().iter().filter(|c| c.menu.starts_with(&format!("{top}/"))) {
-                        match c.menu.split('/').nth(1).filter(|_| c.menu.matches('/').count() == 2) {
-                            Some(sub) if !submenus.contains(&sub) => {
-                                submenus.push(sub);
-                                let icon = match sub {
-                                    "Curves" => Some("itinerary"),
-                                    "Boolean" => Some("box_wireframe"),
-                                    "UV" => Some("unwrap"),
-                                    "Select by Material" => Some("swatches"),
-                                    _ => None,
-                                };
-                                ui.menu_button((crate::icons::slot(icon), sub), |ui| {
-                                    for c in mapcraft_engine::commands().iter().filter(|c| in_menu(c, &format!("{top}/{sub}"))) {
-                                        self.command_item(ui, c);
-                                    }
-                                });
-                            }
-                            Some(_) => {}
-                            None => self.command_item(ui, c),
-                        }
-                    }
-                    if top == "Edit" {
-                        ui.separator();
-                        self.action_button(ui, "edit.search", "Search Commands…", true);
-                        self.action_button(ui, "edit.preferences", "Preferences…", true);
-                        self.action_button(ui, "edit.open_data_folder", "Open Data Folder", true);
-                    }
-                });
+            for (top, rows) in crate::menus::MENUS {
+                ui.menu_button(*top, |ui| self.menu_rows(ui, rows));
             }
             self.plugins_menu(ui);
             ui.menu_button("Run", |ui| {
                 let profiles: Vec<String> = self.project.sdk.iter().flat_map(|s| s.manifest.compile.iter().map(|p| p.name.clone())).collect();
                 if profiles.is_empty() {
-                    ui.label("This SDK has no compile profiles");
+                    ui.weak("This SDK has no compile profiles");
                 }
                 for (i, name) in profiles.iter().enumerate() {
                     if ui.add_enabled(self.compile.is_none(), crate::icons::button(Some("play"), name)).clicked() {
@@ -1923,26 +1812,24 @@ impl MapCraftApp {
                     }
                 }
                 if self.native_lightmaps() {
-                    self.action_button(ui, "run.bake_lighting", "Bake Lighting", !self.baking());
-                    let auto = self.prefs.get().view.auto_bake;
-                    self.action_toggle(ui, "run.auto_bake", "Automatic Light Bake", auto);
+                    self.action_item(ui, "run.bake_lighting", "Bake Lighting");
+                    self.action_item(ui, "run.auto_bake", "Automatic Light Bake");
                 }
                 ui.separator();
-                self.action_button(ui, "run.again", "Run Last Profile", !profiles.is_empty() && self.compile.is_none());
-                self.action_button(ui, "run.cancel", "Cancel", self.compile.is_some() || self.baking());
+                self.action_item(ui, "run.again", "Run Last Profile");
+                self.action_item(ui, "run.cancel", "Cancel");
                 ui.separator();
-                let trail = self.pointfile.is_some();
-                self.action_button(ui, "run.load_pointfile", "Load Leak Trail…", true);
-                self.action_button(ui, "run.point_next", "Next Leak Point", trail);
-                self.action_button(ui, "run.point_prev", "Previous Leak Point", trail);
-                self.action_button(ui, "run.unload_pointfile", "Unload Leak Trail", trail);
+                self.action_item(ui, "run.load_pointfile", "Load Leak Trail…");
+                self.action_item(ui, "run.point_next", "Next Leak Point");
+                self.action_item(ui, "run.point_prev", "Previous Leak Point");
+                self.action_item(ui, "run.unload_pointfile", "Unload Leak Trail");
             });
             ui.menu_button("Help", |ui| {
-                self.action_button(ui, "help.shortcuts", "Keyboard Shortcuts", true);
-                self.action_button(ui, "help.check_updates", "Check for Updates", true);
-                self.action_button(ui, "help.changelog", "Changelog", true);
+                self.action_item(ui, "help.shortcuts", "Keyboard Shortcuts");
+                self.action_item(ui, "help.check_updates", "Check for Updates");
+                self.action_item(ui, "help.changelog", "Changelog");
                 ui.separator();
-                self.action_button(ui, "help.about", &format!("About {}", crate::BRAND), true);
+                self.action_item(ui, "help.about", &format!("About {}", crate::BRAND));
             });
         });
     }
@@ -1966,14 +1853,6 @@ impl MapCraftApp {
         }
         self.bottom_tab = BottomTab::Issues;
         self.show_bottom = true;
-    }
-
-    fn prefab_menu(&mut self, ui: &mut egui::Ui) {
-        let any = !self.session.selection.is_empty();
-        self.action_button(ui, "prefab.save", "Save Selection as Prefab…", any);
-        self.action_button(ui, "prefab.insert", "Insert Prefab…", true);
-        self.action_button(ui, "prefab.make_local", "Make Prefab Local", any);
-        self.action_button(ui, "prefab.reload", "Reload Prefabs", true);
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
