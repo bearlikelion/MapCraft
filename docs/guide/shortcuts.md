@@ -25,13 +25,13 @@ When you know what you want but not where it lives, press `F3` (**Edit > Search 
 ## Change a shortcut
 
 1. Open **Edit > Preferences** (`Ctrl+Comma`).
-2. Pick a preset under **Shortcuts**: MapCraft, Hammer or TrenchBroom.
+2. Pick a **Preset** under **Shortcuts**: MapCraft, Hammer or TrenchBroom.
 3. Open **Key bindings** and type a chord such as `Ctrl+Shift+K` next to an action, or clear it to unbind the action.
    Put commas between chords to give an action more than one, such as `Ctrl+Shift+Z, Ctrl+Y`.
 
 To go back to the preset's key, click the circular arrow after the action's key (**Back to the preset's chord**).
 
-![Preferences (1) with the Shortcuts preset menu open on MapCraft, Hammer and TrenchBroom (2), and Key bindings below (3)](img/shortcuts-preferences.webp)
+![Preferences (1) with the Preset menu of its Shortcuts section open on MapCraft, Hammer and TrenchBroom (2), and Key bindings below (3)](img/shortcuts-preferences.webp)
 
 - Keys you type win over the preset, so they survive a preset switch.
 - A chord MapCraft cannot read turns red.

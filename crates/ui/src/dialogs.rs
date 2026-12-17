@@ -633,20 +633,45 @@ impl MapCraftApp {
         let mut prefs = self.prefs.get().clone();
         let mut rescan = false;
         egui::Window::new("Preferences").open(&mut open).default_width(460.0).show(ctx, |ui| {
-            egui::Grid::new("prefs-grid").num_columns(2).show(ui, |ui| {
+            let title = |ui: &mut egui::Ui, icon: &str, text: &str| {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.add(crate::icons::icon(icon).tint(crate::chrome::ACCENT));
+                    ui.label(egui::RichText::new(text).strong());
+                });
+            };
+            // One width for the label column keeps the groups lined up.
+            let grid = |id: &str| egui::Grid::new(id).num_columns(2).min_col_width(120.0);
+            title(ui, "pencil", "Editing");
+            grid("prefs-editing").show(ui, |ui| {
                 ui.label("Grid size");
                 crate::inspect::number(ui, egui::DragValue::new(&mut prefs.view.grid).range(0.125..=4096.0));
-                ui.end_row();
-                ui.label("Autosave every");
-                crate::inspect::number(ui, egui::DragValue::new(&mut prefs.view.autosave_minutes).range(0..=120).suffix(" min"));
                 ui.end_row();
                 ui.label("History steps");
                 crate::inspect::number(ui, egui::DragValue::new(&mut prefs.view.history_steps).range(1..=1000))
                     .on_hover_text("How many of the latest edits the History panel lists to undo or redo one at a time");
                 ui.end_row();
+                ui.label("Selection");
+                ui.checkbox(&mut prefs.view.click_selects_group, "A click selects the whole group, a double click one brush");
+                ui.end_row();
+                ui.label("Materials");
+                ui.checkbox(&mut prefs.view.apply_on_click, "Clicking a material applies it to the selection");
+                ui.end_row();
+            });
+            title(ui, "floppy_disk", "Saving");
+            grid("prefs-saving").show(ui, |ui| {
+                ui.label("Autosave every");
+                crate::inspect::number(ui, egui::DragValue::new(&mut prefs.view.autosave_minutes).range(0..=120).suffix(" min"));
+                ui.end_row();
                 ui.label("Keep backups");
                 crate::inspect::number(ui, egui::DragValue::new(&mut prefs.view.backups).range(0..=20))
                     .on_hover_text("Earlier versions kept in a backups folder beside the map each time it is saved");
+                ui.end_row();
+            });
+            title(ui, "eye", "Views");
+            grid("prefs-views").show(ui, |ui| {
+                ui.label("Fly speed");
+                crate::inspect::number(ui, egui::DragValue::new(&mut prefs.view.fly_speed).range(16.0..=8192.0).suffix(" units/s"));
                 ui.end_row();
                 ui.label("Color by Slope");
                 ui.horizontal(|ui| {
@@ -658,22 +683,6 @@ impl MapCraftApp {
                         ui,
                         egui::DragValue::new(&mut prefs.view.slope_surfable).range(0.0..=90.0).speed(0.1).prefix("surfable to ").suffix("°"),
                     );
-                });
-                ui.end_row();
-                ui.label("Fly speed");
-                crate::inspect::number(ui, egui::DragValue::new(&mut prefs.view.fly_speed).range(16.0..=8192.0).suffix(" units/s"));
-                ui.end_row();
-                ui.label("Materials");
-                ui.checkbox(&mut prefs.view.apply_on_click, "Clicking a material applies it to the selection");
-                ui.end_row();
-                ui.label("Selection");
-                ui.checkbox(&mut prefs.view.click_selects_group, "A click selects the whole group, a double click one brush");
-                ui.end_row();
-                ui.label("Shortcuts");
-                egui::ComboBox::from_id_salt("keymap").selected_text(prefs.keymap.label()).show_ui(ui, |ui| {
-                    for p in Preset::ALL {
-                        ui.selectable_value(&mut prefs.keymap, p, p.label());
-                    }
                 });
                 ui.end_row();
                 ui.label("Show pressed keys");
@@ -690,7 +699,7 @@ impl MapCraftApp {
                     .on_hover_text("Shows each shortcut you press over the views, for screen recordings");
                 ui.end_row();
             });
-            ui.separator();
+            title(ui, "delivery_box", "SDKs");
             ui.label("Extra SDK folders");
             let mut remove = None;
             for (i, d) in prefs.sdk_dirs.iter().enumerate() {
@@ -711,7 +720,7 @@ impl MapCraftApp {
                 prefs.sdk_dirs.push(p.to_string_lossy().into_owned());
                 rescan = true;
             }
-            ui.separator();
+            ui.add_space(4.0);
             ui.label("SDK registries");
             let mut remove = None;
             for (i, r) in prefs.registries.iter().enumerate() {
@@ -738,7 +747,16 @@ impl MapCraftApp {
                 }
             });
             ui.checkbox(&mut prefs.check_updates, "Check for MapCraft and SDK updates at launch");
-            ui.separator();
+            title(ui, "keyboard", "Shortcuts");
+            grid("prefs-shortcuts").show(ui, |ui| {
+                ui.label("Preset");
+                egui::ComboBox::from_id_salt("keymap").selected_text(prefs.keymap.label()).show_ui(ui, |ui| {
+                    for p in Preset::ALL {
+                        ui.selectable_value(&mut prefs.keymap, p, p.label());
+                    }
+                });
+                ui.end_row();
+            });
             egui::CollapsingHeader::new("Key bindings").show(ui, |ui| {
                 ui.label("Type a chord such as Ctrl+Shift+K, or several with commas between; clear it to unbind.");
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {

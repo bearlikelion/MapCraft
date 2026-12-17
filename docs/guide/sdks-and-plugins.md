@@ -88,7 +88,7 @@ Clicking **Add folder…**, or the trash can button (**Remove this folder**) nex
 > With a map that has no SDK, **File > SDK Settings** lists every folder searched.
 > The full search order, including the `MAPCRAFT_SDK_PATH` variable, is in [SDK manifests](../sdk-format.md#where-sdks-are-found).
 
-![Edit > Preferences with the Extra SDK folders section and its Add folder button highlighted](img/sdks-extra-folders.webp)
+![Edit > Preferences with Extra SDK folders and its Add folder button highlighted in the SDKs section](img/sdks-extra-folders.webp)
 
 ## SDK Settings
 
