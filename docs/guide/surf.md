@@ -177,6 +177,9 @@ A few rules keep them working:
 - Space checkpoints so each stage takes about ten seconds or more.
 - Put a kill zone under every stage.
 
+A `zone_start` whose **Course** is 1 or higher starts a bonus.
+Tick its **Bhop bonus** when the bonus is bunny hop: its floors do not reset the run, the ground keeps its friction and W Guard stays off.
+
 **Check** (`Alt+P`) warns about zones that are too short or too thin, and about a player start outside the start zone.
 
 ![A zone_start over a platform with the player start inside it, and its settings and description in the inspector](img/surf-zone.webp)
