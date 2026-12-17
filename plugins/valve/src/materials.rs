@@ -23,6 +23,8 @@ const SKY_FACES: [&str; 6] = ["rt", "lf", "bk", "ft", "up", "dn"];
 const MAPPING_TEXTURES: [&str; 6] = ["$basetexture", "$flowmap", "$envmapmask", "$bumpmap", "$dudvmap", "$normalmap"];
 /// Largest cubemap face a panorama unrolls, for a panorama no wider than a SurfsUp map pack carries.
 const PANORAMA_FACE: usize = 1024;
+/// Source's alpha test reference for a material that sets none, as SourceGD's `DEFAULT_ALPHA_TEST_REFERENCE`.
+const DEFAULT_ALPHA_TEST_REFERENCE: f64 = 0.7;
 
 /// Where a file was found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -385,10 +387,20 @@ impl<'a> Library<'a> {
     /// the texture's full size.
     pub fn picture(&self, material: &str, max: usize) -> Option<Found> {
         let mut found = self.texture_picture(material, max).or_else(|| self.envmap_face(material, max))?;
-        if !self.see_through(material) {
-            found.0.2.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+        let alpha = found.0.2.iter_mut().skip(3).step_by(4);
+        match self.alpha_test(material) {
+            Some(reference) => alpha.for_each(|a| *a = if f64::from(*a) >= reference * 255.0 { 255 } else { 0 }),
+            None if !self.see_through(material) => alpha.for_each(|a| *a = 255),
+            None => {}
         }
         Some(found)
+    }
+
+    /// The alpha a pixel must reach to draw when Source alpha tests the material, which `$additive` turns off, as SourceGD's `_transparency` reads it.
+    fn alpha_test(&self, material: &str) -> Option<f64> {
+        let m = self.material(material).filter(|m| m.flag("$alphatest") && !m.flag("$additive"))?;
+        let reference = m.number("$alphatestreference");
+        Some(if reference > 0.0 { reference } else { DEFAULT_ALPHA_TEST_REFERENCE })
     }
 
     /// Whether Source draws the material's alpha as see-through; otherwise alpha masks shine.
@@ -740,6 +752,30 @@ mod tests {
         let lit = |m: &str| library.takes_vertex_light(m);
         assert!(lit("models/crate") && lit("models/leaf") && lit("models/missing"));
         assert!(!lit("models/squirrel") && !lit("models/glass") && !lit("models/neon") && !lit("models/lamp"));
+    }
+
+    #[test]
+    fn alpha_tested_pictures_cut_out_at_their_reference() {
+        let mut soft = animated(&[[9, 9, 9, 0], [9, 9, 9, 100], [9, 9, 9, 179], [9, 9, 9, 255]]);
+        soft[16..26].copy_from_slice(&[4, 0, 1, 0, 0, 0, 0, 0, 1, 0]);
+        let vmt = |body: &str| format!("LightmappedGeneric {{ $basetexture nature/pad {body} }}").into_bytes();
+        let files = Loose(HashMap::from([
+            ("materials/nature/pad.vtf".to_string(), soft),
+            ("materials/nature/pad.vmt".to_string(), vmt("$alphatest 1")),
+            ("materials/nature/thin.vmt".to_string(), vmt("$alphatest 1 $alphatestreference .3")),
+            ("materials/nature/patched.vmt".to_string(), b"patch { include materials/nature/wall.vmt insert { $alphatest 1 $alphatestreference 0 } }".to_vec()),
+            ("materials/nature/glow.vmt".to_string(), vmt("$alphatest 1 $additive 1")),
+            ("materials/nature/glass.vmt".to_string(), vmt("$translucent 1")),
+            ("materials/nature/wall.vmt".to_string(), vmt("")),
+        ]));
+        let library = Library::new(&[], &files);
+        let alpha = |material: &str| library.picture(material, 64).map(|((_, _, rgba), ..)| rgba.chunks(4).map(|p| p[3]).collect::<Vec<_>>());
+        assert_eq!(alpha("nature/pad"), Some(vec![0, 0, 255, 255]), "0.7 of full alpha when no reference is set");
+        assert_eq!(alpha("nature/thin"), Some(vec![0, 255, 255, 255]));
+        assert_eq!(alpha("nature/patched"), Some(vec![0, 0, 255, 255]), "a patch turns the test on, and a zero reference is the default one");
+        assert_eq!(alpha("nature/glow"), Some(vec![0, 100, 179, 255]), "an additive material is not alpha tested");
+        assert_eq!(alpha("nature/glass"), Some(vec![0, 100, 179, 255]), "a translucent one keeps its soft edge");
+        assert_eq!(alpha("nature/wall"), Some(vec![255; 4]), "any other draws solid whatever alpha its texture carries");
     }
 
     #[test]

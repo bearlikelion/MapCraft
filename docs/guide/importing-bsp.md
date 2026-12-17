@@ -53,6 +53,8 @@ Choose **File > Import > Source BSP** and pick a `.bsp` file.
   An `infodecal` with a name, which Source stamps only when told to, stays an `infodecal` entity, and so does one that lies on no world face.
 - **Materials:** faces keep their Source material names (lower case, without `materials/`), and patched cubemap copies go back to their base material.
   A texture's alpha shows through only when its material sets `$translucent`, `$alphatest` or an `$alpha` below 1; otherwise Source uses it as a shine mask, so it comes in opaque.
+  An `$alphatest` material comes in cut out as Source cuts it: each pixel is fully solid or fully clear, split at the material's `$alphatestreference`, or at 0.7 of full alpha when it sets none, so a soft edged cutout such as a leaf or a lily pad draws solid in the game and not blended.
+  An `$additive` material is not alpha tested.
 - **Water:** a face whose material draws with Source's `Water` shader is read as the game reads it, through its patches, its `Water_DX90` block and its proxies.
   A port turns that into a water shader on the brush (see [Ported maps keep their own textures and models](#ported-maps-keep-their-own-textures-and-models)); any other import leaves the face its material.
 - **Sky:** worldspawn's `skyname` is kept, and its six `skybox/<name>` faces come in as materials.
