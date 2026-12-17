@@ -284,6 +284,7 @@ The tables are generated from the editor's code, so they match the version this 
 | Edge Select Mode | `2` |
 | Face Select Mode | `3` |
 | Merge Vertices | `M` |
+| Merge Vertices by Distance | `Alt+M` |
 | Bevel Edges | `Ctrl+B` |
 | Delete Vertices or Dissolve Faces | `Delete` |
 | Set Origin to Selected Corners | *none* |

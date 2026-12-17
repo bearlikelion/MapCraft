@@ -1,6 +1,8 @@
 //! Vertex tool edits on brush components: moving, merging and deleting corners, dissolving faces, beveling edges.
 
-use mapcraft_geom::DVec3;
+use std::collections::HashMap;
+
+use mapcraft_geom::{DVec3, I64Vec3};
 use mapcraft_map::{Bevel, Brush, Face, NodeId, NodeKind, TexDefaults};
 
 use crate::{EngineError, Session};
@@ -8,8 +10,49 @@ use crate::{EngineError, Session};
 /// Corners within this squared distance count as the same corner.
 const SAME: f64 = 1e-4;
 
+/// The largest distance Merge by Distance accepts.
+pub const MAX_MERGE_DISTANCE: f64 = 1024.0;
+
 fn near(a: DVec3, b: DVec3) -> bool {
     a.distance_squared(b) < SAME
+}
+
+/// Each point's weld target: the first unclaimed point claims every unclaimed point within
+/// `distance` of it, and they all move to their average (Blender's merge by distance).
+fn weld_targets(points: &[DVec3], distance: f64) -> Vec<DVec3> {
+    let cell = |p: DVec3| (p / distance).floor().as_i64vec3();
+    let mut grid: HashMap<I64Vec3, Vec<usize>> = HashMap::new();
+    for (i, p) in points.iter().enumerate() {
+        grid.entry(cell(*p)).or_default().push(i);
+    }
+    let mut targets = points.to_vec();
+    let mut claimed = vec![false; points.len()];
+    for (i, seed) in points.iter().enumerate() {
+        if claimed.get(i).copied().unwrap_or(true) {
+            continue;
+        }
+        let c = cell(*seed);
+        let mut members = Vec::new();
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    for &j in grid.get(&(c + I64Vec3::new(dx, dy, dz))).into_iter().flatten() {
+                        if !claimed.get(j).copied().unwrap_or(true) && points.get(j).is_some_and(|p| p.distance(*seed) <= distance) {
+                            members.push(j);
+                        }
+                    }
+                }
+            }
+        }
+        let center = members.iter().filter_map(|&j| points.get(j)).sum::<DVec3>() / members.len().max(1) as f64;
+        for j in members {
+            if let (Some(t), Some(c)) = (targets.get_mut(j), claimed.get_mut(j)) {
+                *t = center;
+                *c = true;
+            }
+        }
+    }
+    targets
 }
 
 /// Whether `winding` has exactly the points of `corners`.
@@ -89,6 +132,39 @@ impl Session {
         })
     }
 
+    /// Welds the given corners of each brush that lie within `distance` of one another, across
+    /// brushes and within one, so neighboring brushes meet exactly; returns how many corners moved.
+    /// A brush the weld would flatten is left as it was.
+    pub fn merge_by_distance(&mut self, corners: &[(NodeId, Vec<DVec3>)], distance: f64) -> Result<usize, EngineError> {
+        if !distance.is_finite() || distance < 0.001 || distance > MAX_MERGE_DISTANCE {
+            return Err(EngineError::Refused("the merge distance must be from 0.001 to 1024 units"));
+        }
+        let points: Vec<(usize, DVec3)> = corners.iter().enumerate().flat_map(|(i, (_, c))| c.iter().map(move |p| (i, *p))).collect();
+        let targets = weld_targets(&points.iter().map(|(_, p)| *p).collect::<Vec<_>>(), distance);
+        let mut moves: Vec<(NodeId, Vec<(DVec3, DVec3)>)> = corners.iter().map(|(id, _)| (*id, Vec::new())).collect();
+        for ((i, from), to) in points.iter().zip(&targets) {
+            if !near(*from, *to)
+                && let Some((_, m)) = moves.get_mut(*i)
+            {
+                m.push((*from, *to));
+            }
+        }
+        moves.retain(|(_, m)| !m.is_empty());
+        let moved = moves.iter().map(|(_, m)| m.len()).sum();
+        if moved > 0 {
+            self.rebuild_brushes("Merge by distance", &moves, None, |b, m, tex| {
+                let mut verts = b.vertices()?;
+                for v in &mut verts {
+                    if let Some((_, to)) = m.iter().find(|(from, _)| near(*from, *v)) {
+                        *v = *to;
+                    }
+                }
+                Ok(Brush::from_vertices(&verts, &b.faces, tex).ok())
+            })?;
+        }
+        Ok(moved)
+    }
+
     /// Replaces each brush with its `original` beveled along `edges`, so re-running it with new
     /// settings starts over rather than beveling the bevel.
     pub fn bevel_edges(&mut self, originals: &[(NodeId, (Brush, Vec<(DVec3, DVec3)>))], bevel: &Bevel, coalesce: Option<&str>) -> Result<(), EngineError> {
@@ -120,6 +196,33 @@ mod tests {
     use mapcraft_geom::Aabb;
 
     use super::*;
+
+    #[test]
+    fn merge_by_distance_closes_a_gap_between_brushes() {
+        let mut s = Session::default();
+        let a = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+        let b = s.create_brush(Aabb::new(DVec3::new(64.5, 0.0, 0.0), DVec3::new(128.0, 64.0, 64.0))).unwrap();
+        let corners = |s: &Session, id| s.map.get(id).unwrap().kind.brush().unwrap().vertices().unwrap();
+        let job = vec![(a, corners(&s, a)), (b, corners(&s, b))];
+        assert_eq!(s.merge_by_distance(&job, 1.0).unwrap(), 8);
+        for id in [a, b] {
+            assert_eq!(corners(&s, id).iter().filter(|v| (v.x - 64.25).abs() < 1e-6).count(), 4);
+        }
+        s.undo();
+        assert!(corners(&s, b).iter().all(|v| v.x >= 64.5), "one undo step");
+        assert_eq!(s.merge_by_distance(&job, 0.25).unwrap(), 0, "nothing closer than the distance");
+        assert!(s.merge_by_distance(&job, f64::NAN).is_err());
+        assert!(s.merge_by_distance(&job, 0.0).is_err());
+    }
+
+    #[test]
+    fn weld_clusters_do_not_chain() {
+        let line: Vec<DVec3> = (0..20).map(|i| DVec3::X * (i as f64 * 0.9)).collect();
+        let targets = weld_targets(&line, 1.0);
+        let spread = targets.iter().map(|t| t.x).fold(f64::MIN, f64::max) - targets.iter().map(|t| t.x).fold(f64::MAX, f64::min);
+        assert!(spread > 10.0, "a chain of near points keeps its length");
+        assert!(targets.iter().zip(&line).all(|(t, p)| t.distance(*p) <= 1.0));
+    }
 
     #[test]
     fn merge_and_bevel_are_one_step_each() {

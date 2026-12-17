@@ -72,6 +72,7 @@ impl MapCraftApp {
             self.menu_item(ui, "vertex.select_loop", "Select Edge Loop");
         }
         self.menu_item(ui, "vertex.merge", "Merge at Center");
+        self.menu_item(ui, "vertex.merge_by_distance", "Merge by Distance");
         self.menu_item(ui, "vertex.bevel", "Bevel Edges");
         let delete = if self.vertex.mode == crate::vertex::HandleKind::Face { "Dissolve Faces" } else { "Delete Vertices" };
         self.menu_item(ui, "vertex.delete", delete);

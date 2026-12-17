@@ -197,6 +197,7 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("vertex.mode_edge", "Edge Select Mode", "2"),
     ("vertex.mode_face", "Face Select Mode", "3"),
     ("vertex.merge", "Merge Vertices", "M"),
+    ("vertex.merge_by_distance", "Merge Vertices by Distance", "Alt+M"),
     ("vertex.bevel", "Bevel Edges", "Ctrl+B"),
     ("vertex.delete", "Delete Vertices or Dissolve Faces", "Delete"),
     ("vertex.origin_to_corners", "Set Origin to Selected Corners", ""),

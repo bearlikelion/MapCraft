@@ -81,6 +81,8 @@ pub(crate) struct VertexState {
     pub last: Option<BevelRun>,
     /// Width, segments and profile the next bevel starts from.
     pub settings: Bevel,
+    /// How close corners must be for Merge by Distance to weld them.
+    pub merge_distance: f64,
 }
 
 const SELECTED: Color32 = ACCENT;
@@ -270,6 +272,7 @@ impl MapCraftApp {
             "vertex.mode_edge" => self.set_component_mode(HandleKind::Edge),
             "vertex.mode_face" => self.set_component_mode(HandleKind::Face),
             "vertex.merge" => self.merge_selected(),
+            "vertex.merge_by_distance" => self.merge_by_distance(),
             "vertex.bevel" => self.begin_bevel(),
             "vertex.delete" => self.delete_selected(),
             "vertex.origin_to_corners" => self.origin_to_corners(),
@@ -367,6 +370,25 @@ impl MapCraftApp {
                         Component { brush: *brush, kind: HandleKind::Vertex, at, corners: vec![at] }
                     })
                     .collect();
+            }
+            Err(e) => self.status = format!("Cannot merge: {e}"),
+        }
+        self.mark_changed();
+    }
+
+    /// Welds the selected corners, or every corner of the selected brushes when none are, that lie within the merge distance.
+    fn merge_by_distance(&mut self) {
+        let mut corners = self.selected_corners();
+        if corners.is_empty() {
+            corners =
+                self.session.selected_brushes().into_iter().filter_map(|id| Some((id, self.session.map.get(id)?.kind.brush()?.vertices().ok()?))).collect();
+        }
+        let distance = self.vertex.merge_distance;
+        match self.session.merge_by_distance(&corners, distance) {
+            Ok(0) => self.status = format!("No corners are closer than the merge distance ({distance})"),
+            Ok(n) => {
+                self.vertex.selected.clear();
+                self.status = format!("Merged {n} corners");
             }
             Err(e) => self.status = format!("Cannot merge: {e}"),
         }
@@ -517,6 +539,10 @@ impl MapCraftApp {
             tip("Select faces", "vertex.mode_face"),
             tip("Collapse the selected corners of each brush to their center", "vertex.merge"),
             tip("Round off the selected edges", "vertex.bevel"),
+            tip(
+                "Weld corners closer than the distance, across brushes; all corners of the selected brushes when none are selected",
+                "vertex.merge_by_distance",
+            ),
             tip("Delete the selected corners, or dissolve the selected faces", "vertex.delete"),
         ];
         let modes = [
@@ -531,10 +557,15 @@ impl MapCraftApp {
         if crate::chrome::icon_button(ui, "arrow_merge", "Merge", 24.0, false).on_hover_text(&tips[3]).clicked() {
             self.run_action("vertex.merge");
         }
+        if ui.button("By Distance").on_hover_text(&tips[5]).clicked() {
+            self.run_action("vertex.merge_by_distance");
+        }
+        ui.add(egui::DragValue::new(&mut self.vertex.merge_distance).range(0.001..=mapcraft_engine::MAX_MERGE_DISTANCE).speed(0.05).max_decimals(3))
+            .on_hover_text("Merge by Distance welds corners closer than this many units");
         if ui.button("Bevel").on_hover_text(&tips[4]).clicked() {
             self.run_action("vertex.bevel");
         }
-        if crate::chrome::icon_button(ui, "trash_can", "Delete", 24.0, false).on_hover_text(&tips[5]).clicked() {
+        if crate::chrome::icon_button(ui, "trash_can", "Delete", 24.0, false).on_hover_text(&tips[6]).clicked() {
             self.run_action("vertex.delete");
         }
     }

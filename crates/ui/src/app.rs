@@ -430,7 +430,7 @@ impl MapCraftApp {
             snap_mark: None,
             hovered_pane: None,
             extrude_hover: None,
-            vertex: crate::vertex::VertexState::default(),
+            vertex: crate::vertex::VertexState { merge_distance: 1.0, ..Default::default() },
             last_compile: None,
             quit_requested: false,
             open_url: None,

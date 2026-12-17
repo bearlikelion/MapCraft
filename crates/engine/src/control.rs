@@ -459,6 +459,17 @@ slide moves the face's corners by `offset` instead, keeping its shape while the 
         },
     },
     Tool {
+        name: "merge_by_distance",
+        description: "Welds corners of the selected brushes that lie within `distance` (1) units of one another to their average, \
+across brushes and within one, as the Vertex tool's Merge by Distance; returns how many corners moved.",
+        schema: || object(json!({"distance": {"type": "number"}}), &[]),
+        run: |s, a| {
+            let corners: Vec<_> = s.selected_brushes().into_iter().filter_map(|id| Some((id, s.map.get(id)?.kind.brush()?.vertices().ok()?))).collect();
+            let moved = s.merge_by_distance(&corners, num_or(a, "distance", 1.0)?)?;
+            Ok(json!({"corners": moved}))
+        },
+    },
+    Tool {
         name: "bevel",
         description: "Bevels edges of the selected brushes, each edge [a, b] by its two corners, as the Vertex tool's Ctrl+B: \
 `width` (16), `segments` (1) and `profile` (0.5; lower is concave, higher convex).",
@@ -1319,6 +1330,7 @@ mod tests {
             ("create_path", json!({"points": [[0, 0, 0]]})),
             ("set_curve", json!({"id": 0})),
             ("bevel", json!({"edges": [[1, 2]]})),
+            ("merge_by_distance", json!({"distance": -1})),
             ("move_vertices", json!({"moves": "all"})),
             ("face_texture", json!({"scale": [0, 1]})),
             ("face_texture", json!({"anti_tile": "tiles"})),

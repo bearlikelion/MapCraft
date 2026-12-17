@@ -20,6 +20,7 @@ mod shader;
 mod terrain;
 mod uv;
 mod vertex;
+pub use vertex::MAX_MERGE_DISTANCE;
 
 pub use commands::{CommandSpec, commands, execute, find};
 

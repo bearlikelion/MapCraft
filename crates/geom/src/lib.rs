@@ -12,7 +12,7 @@ mod solid;
 mod winding;
 
 pub use aabb::Aabb;
-pub use glam::{DAffine2, DMat2, DMat3, DMat4, DQuat, DVec2, DVec3, DVec4, EulerRot};
+pub use glam::{DAffine2, DMat2, DMat3, DMat4, DQuat, DVec2, DVec3, DVec4, EulerRot, I64Vec3};
 pub use hull::convex_hull;
 pub use plane::{Plane, Side};
 pub use ring::{edge_index, edge_ring};

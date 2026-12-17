@@ -34,7 +34,7 @@ What it holds depends on what is selected:
 - **Objects selected:** Duplicate, Duplicate Linked and Delete, Apply Current Material and Clear Material, then Hollow, Carve, the **Boolean** submenu, Merge and Clip, then the **Brush Type**, **Transform** (which holds Drop to Floor and Randomize too), **UV**, **Organize** and **Curves** submenus, then Focus, Hide, Isolate and Lock.
   A linked copy adds its linked copy commands.
 - **Faces picked in the Face tool:** Apply Current Material, Clear Material, Select Face Loop, Copy Face, Paste Face, the **UV** submenu, Sweep Along Path and Spin.
-- **In the Vertex tool:** the select modes, Select Edge Loop in edge mode, Merge at Center, Bevel Edges and Delete Vertices (Dissolve Faces in face mode) come first, with Set Origin to Selected Corners when a brush entity is selected.
+- **In the Vertex tool:** the select modes, Select Edge Loop in edge mode, Merge at Center, Merge by Distance, Bevel Edges and Delete Vertices (Dissolve Faces in face mode) come first, with Set Origin to Selected Corners when a brush entity is selected.
 - **Nothing selected:** **Add** (every Block shape and generator, Entity and Path), Select All, Show All, Unlock All, Frame All and Go to Origin.
 
 Each entry shows its shortcut, and entries that cannot run are grayed out.
@@ -373,6 +373,8 @@ In the Vertex tool `Delete` never deletes whole brushes; use **Edit > Delete** f
 
 `M` collapses the selected corners of each brush to their center, as Blender's Merge at Center does.
 In edge and face mode, it merges the corners of the selected edges or faces.
+`Alt+M` (Merge by Distance, the **By Distance** button) welds corners that lie within the distance beside it (1 unit by default) to their average, across brushes as well as within one, so pieces that should meet, such as the segments of a curved ramp, share their corners exactly.
+It acts on the selected corners, or on every corner of the selected brushes when none are selected; a brush the weld would flatten is left as it was.
 The merged corner stays selected, and each merge is one undo step.
 A merge that would leave a flat or empty brush is refused.
 
