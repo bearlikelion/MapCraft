@@ -151,6 +151,7 @@ The top of the inspector stays in place while the rest scrolls:
 
 Below them the settings sit in sections.
 Click a section's bar to fold it; MapCraft remembers which sections you folded.
+Three or more settings of one kind, such as the world's lightmap or dirt settings, sit folded in a group of their own under **Properties**; click its bar to open it.
 A brush entity also shows the **Brushes** section, with its brushes' type, material and texture rows.
 
 ![The inspector for a teleport_zone with numbered markers on the name, the class dropdown, Class help, Smart edit and the filter](img/entities-inspector.webp)

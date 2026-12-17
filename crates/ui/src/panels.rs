@@ -1700,8 +1700,8 @@ impl MapCraftApp {
                     let shown: Vec<&Property> = c.properties.iter().filter(|p| !hidden(&p.name)).collect();
                     let keys: Vec<&str> = shown.iter().map(|p| p.name.as_str()).collect();
                     let mut groups: Vec<(&str, Vec<&Property>)> = Vec::new();
-                    for p in &shown {
-                        match inspect::key_group(&p.name, &keys) {
+                    for (p, group) in shown.iter().zip(inspect::key_groups(&keys)) {
+                        match group {
                             Some(g) => match groups.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(g)) {
                                 Some((_, rows)) => rows.push(p),
                                 None => groups.push((g, vec![p])),

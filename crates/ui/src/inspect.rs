@@ -209,11 +209,22 @@ fn matches(filter: &str, label: &str, key: &str) -> bool {
     filter.is_empty() || label.to_lowercase().contains(filter) || key.to_lowercase().contains(filter)
 }
 
-/// The group a key folds into: the text before its first underscore, when at least three of `keys` share it.
-pub(crate) fn key_group<'k>(key: &'k str, keys: &[&str]) -> Option<&'k str> {
-    let prefix = key.split_once('_').map(|(p, _)| p).filter(|p| !p.is_empty())?;
-    let shared = keys.iter().filter(|k| k.split_once('_').is_some_and(|(p, _)| p.eq_ignore_ascii_case(prefix))).count();
-    (shared >= 3).then_some(prefix)
+/// The group each key folds into: its text before the first underscore, leading ones aside, when at least three keys share it. A compiler key such as `_dirtdepth` runs its words together and goes by the shorter key it starts with, which stays out of the group.
+pub(crate) fn key_groups<'k>(keys: &[&'k str]) -> Vec<Option<&'k str>> {
+    let bare = |k: &'k str| k.trim_start_matches('_');
+    let stem = |k: &&'k str| {
+        let b = bare(k);
+        match b.split_once('_') {
+            Some((prefix, _)) => Some(prefix).filter(|p| !p.is_empty()),
+            None if k.starts_with('_') => {
+                let heads = keys.iter().map(|h| bare(h)).filter(|h| h.len() >= 3 && h.len() < b.len() && !h.contains('_'));
+                heads.filter_map(|h| b.get(..h.len()).filter(|s| s.eq_ignore_ascii_case(h))).min_by_key(|s| s.len())
+            }
+            None => None,
+        }
+    };
+    let stems: Vec<Option<&'k str>> = keys.iter().map(stem).collect();
+    stems.iter().map(|s| s.filter(|s| stems.iter().flatten().filter(|t| t.eq_ignore_ascii_case(s)).count() >= 3)).collect()
 }
 
 fn filter_id() -> Id {
@@ -1361,10 +1372,16 @@ mod tests {
     #[test]
     fn keys_sharing_a_prefix_group() {
         let keys = ["shadows", "sun_color", "sun_energy", "sun_spread", "fog_density", "fog_color", "_light", "_cone", "_exponent"];
-        assert_eq!(key_group("sun_energy", &keys), Some("sun"));
-        assert_eq!(key_group("fog_color", &keys), None);
-        assert_eq!(key_group("shadows", &keys), None);
-        assert_eq!(key_group("_light", &keys), None);
+        let (none, sun, lightmap, dirt) = (None, Some("sun"), Some("lightmap"), Some("dirt"));
+        assert_eq!(key_groups(&keys), [none, sun, sun, sun, none, none, none, none, none]);
+        let world = ["_lightmap_scale", "_lightmap_extra", "_lightmap_soft", "_dirt", "_dirtdepth", "_dirtscale", "_dirtgain", "_light", "_lightHDR"];
+        assert_eq!(
+            key_groups(&world),
+            [lightmap, lightmap, lightmap, none, dirt, dirt, dirt, none, none],
+            "leading underscores aside, and Dirt itself stays out"
+        );
+        let named = ["target", "targetname", "targetattachment", "targetscale"];
+        assert_eq!(key_groups(&named), [none; 4], "only compiler keys go by a shorter key");
     }
 
     #[test]
