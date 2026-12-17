@@ -101,10 +101,15 @@ pub(crate) fn unpatch(name: &str) -> &str {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct Texinfo {
     pub(crate) material: String,
+    /// The name the map stores the material under, a VBSP patch's when it has one.
+    pub(crate) raw: String,
     pub(crate) s: (DVec3, f64),
     pub(crate) t: (DVec3, f64),
+    /// Attributes every brush face with this texinfo carries.
+    pub(crate) attrs: Vec<(String, String)>,
 }
 
 /// A texdata's material, the name the map stores it under, and its reflectivity (linear color).
@@ -128,10 +133,9 @@ pub(crate) fn texinfos(bsp: &Bsp) -> Result<(Vec<Texinfo>, Vec<Texdata>), String
         .as_chunks::<72>()
         .0
         .iter()
-        .map(|r| Texinfo {
-            material: texdata.get(index(i32_at(r, 68))).map_or_else(|| NODRAW.to_string(), |t| t.0.clone()),
-            s: (vec_at(r, 0), f32_at(r, 12)),
-            t: (vec_at(r, 16), f32_at(r, 28)),
+        .map(|r| {
+            let (material, raw) = texdata.get(index(i32_at(r, 68))).map_or_else(|| (NODRAW.to_string(), NODRAW.to_string()), |t| (t.0.clone(), t.1.clone()));
+            Texinfo { material, raw, s: (vec_at(r, 0), f32_at(r, 12)), t: (vec_at(r, 16), f32_at(r, 28)), attrs: Vec::new() }
         })
         .collect();
     Ok((infos, texdata))

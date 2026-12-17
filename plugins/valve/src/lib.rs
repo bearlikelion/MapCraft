@@ -4,11 +4,12 @@
 
 mod materials;
 pub mod mdl;
+pub mod vmt;
 pub mod vtf;
 
 use std::io::Read;
 
-pub use materials::{Files, Library, Origin, Token, pack_safe, tokens, value};
+pub use materials::{Files, Found, Library, Origin, Token, pack_safe, texture_name, tokens, value};
 
 const MAX_UNPACKED: usize = 256 << 20;
 

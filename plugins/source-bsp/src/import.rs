@@ -17,6 +17,7 @@ use crate::material::materials;
 use crate::model::static_props;
 use crate::overlay;
 use crate::sky;
+use crate::water;
 use crate::world::{
     Bounds, CONTENTS_LADDER, CONTENTS_PLAYERCLIP, MASK_PLAYERSOLID, Map, label_playerclip, owners, pass_through, skybox_bounds, skybox_leaves, unclip, within,
 };
@@ -105,7 +106,14 @@ fn is_tool(brush: &Brush) -> bool {
 
 pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
     let bsp = Bsp::open(file)?;
-    let (texinfos, texdata) = texinfos(&bsp)?;
+    let (mut texinfos, texdata) = texinfos(&bsp)?;
+    let mut warnings = Vec::new();
+    let pak = bsp.lump(PAKFILE).unwrap_or_else(|e| {
+        warnings.push(format!("embedded files: {e}"));
+        Cow::Borrowed(&[])
+    });
+    let library = Library::new(&pak, files);
+    let water_pictures = water::shade(&mut texinfos, &library);
     let raw_brushes = bsp.lump(BRUSHES)?;
     let raw_brushes = raw_brushes.as_chunks::<12>().0;
     let map = Map {
@@ -189,7 +197,6 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
         keys.retain(|(k, _)| !k.eq_ignore_ascii_case("classname"));
         entities.push((Entity { classname, properties: keys, connections: Vec::new(), brushes: entity_brushes }, bounds));
     }
-    let mut warnings = Vec::new();
     let disps = displacements(&bsp, &map.planes, &map.texinfos).unwrap_or_else(|e| {
         warnings.push(format!("displacements: {e}"));
         Disps::default()
@@ -202,11 +209,6 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
     if let Some(sun) = entities.iter_mut().find(|e| e.0.classname.eq_ignore_ascii_case("light_environment")) {
         environment(&mut sun.0.properties, fog.as_deref(), &lighting);
     }
-    let pak = bsp.lump(PAKFILE).unwrap_or_else(|e| {
-        warnings.push(format!("embedded files: {e}"));
-        Cow::Borrowed(&[])
-    });
-    let library = Library::new(&pak, files);
     // Vertex light rides in the lighting blob, so a map without one keeps none.
     let lit = !lighting.faces.is_empty();
     let (props, vertex_light, places) = static_props(&bsp, lighting.hdr, &|file| library.read(file).filter(|_| lit)).unwrap_or_else(|e| {
@@ -269,6 +271,7 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
     let mut used = used;
     used.extend(layers.values().map(String::as_str));
     used.extend(sky.iter().map(String::as_str));
+    used.extend(water_pictures.iter().map(String::as_str));
     let (materials, textures) = materials(used, &texdata, &library);
 
     let (world_brushes, ramps) = (world.len(), world.iter().filter(|b| b.2).count());

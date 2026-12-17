@@ -15,6 +15,7 @@ mod overlay;
 mod sky;
 #[cfg(test)]
 mod tests;
+mod water;
 mod world;
 
 use std::cell::RefCell;
@@ -113,7 +114,8 @@ impl Guest for SourceBsp {
             names
                 .iter()
                 .map(|name| {
-                    let picture = library.picture(name, FULL_PICTURE).map(|((width, height, rgba), ..)| Image { width, height, rgba });
+                    let picture = library.picture(name, FULL_PICTURE).or_else(|| water::picture(library, name, FULL_PICTURE));
+                    let picture = picture.map(|((width, height, rgba), ..)| Image { width, height, rgba });
                     library.forget_pictures();
                     picture
                 })

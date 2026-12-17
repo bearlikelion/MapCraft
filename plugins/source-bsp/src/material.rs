@@ -26,6 +26,7 @@ pub(crate) fn materials(used: BTreeSet<&str>, texdata: &[Texdata], library: &Lib
             // A map may embed only VBSP's patched copy of a material, so the copies are the fallback.
             let copies = texdata.iter().filter(|t| t.0 == name && t.1 != name);
             let picture = library.picture(name, side).or_else(|| copies.into_iter().find_map(|t| library.picture(&t.1, side)));
+            let picture = picture.or_else(|| crate::water::picture(library, name, side));
             match picture.as_ref().map(|p| p.1) {
                 Some(Origin::Map) => textures.0 += 1,
                 Some(Origin::Game) => textures.1 += 1,

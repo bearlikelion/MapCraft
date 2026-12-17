@@ -187,7 +187,7 @@ impl Map {
                     points: (a, b, c),
                     material: info.map_or(NODRAW, |i| i.material.as_str()).to_string(),
                     uv: info.and_then(|i| tex_axis(rotation, origin, i.s).zip(tex_axis(rotation, origin, i.t))),
-                    attrs: Vec::new(),
+                    attrs: info.map(|i| i.attrs.clone()).unwrap_or_default(),
                     disp: None,
                 }
             })

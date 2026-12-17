@@ -31,7 +31,7 @@ fn inside(p: DVec3, w: &Winding, normal: DVec3) -> bool {
 }
 
 /// Faces of world brushes in `only` (all with `None`) wholly covered by touching faces of other world brushes.
-/// Faces whose material `see_through` names, such as glass or grates, cover nothing.
+/// Faces whose material `see_through` names, such as glass or grates, cover nothing, and neither do a shaded brush's, such as water's.
 pub fn covered_faces(map: &Map, only: Option<&BTreeSet<NodeId>>, see_through: &dyn Fn(&str) -> bool) -> BTreeSet<(NodeId, FaceId)> {
     let mut faces: Vec<(NodeId, FaceId, Winding, Plane, Aabb, bool)> = Vec::new();
     for (id, node) in map.nodes() {
@@ -45,7 +45,7 @@ pub fn covered_faces(map: &Map, only: Option<&BTreeSet<NodeId>>, see_through: &d
             if let (Some(w), Some(p), false) = (w, f.plane(), !b.draws(f))
                 && let Some(bounds) = w.bounds()
             {
-                faces.push((id, f.id, w, p, bounds, see_through(&f.material)));
+                faces.push((id, f.id, w, p, bounds, node.shader.is_some() || see_through(&f.material)));
             }
         }
     }
@@ -191,6 +191,15 @@ mod tests {
         let (m, ids) = map(&[(DVec3::ZERO, DVec3::splat(64.0), "stone"), (DVec3::new(64.0, 0.0, 0.0), DVec3::new(128.0, 64.0, 64.0), "glass")]);
         let covered = covered_faces(&m, None, &|name| name == "glass");
         assert_eq!(covered, BTreeSet::from([(ids[1], facing(&m, ids[1], -DVec3::X))]), "the stone shows through the glass, which stays hidden against it");
+        let (mut m, ids) = map(&[(DVec3::ZERO, DVec3::splat(64.0), "stone"), (DVec3::new(64.0, 0.0, 0.0), DVec3::new(128.0, 64.0, 64.0), "water")]);
+        let mut e = m.edit();
+        e.set_shader(ids[1], Some("shader_type spatial;".into())).unwrap();
+        m.apply(e.finish());
+        assert_eq!(
+            covered_faces(&m, None, &|_| false),
+            BTreeSet::from([(ids[1], facing(&m, ids[1], -DVec3::X))]),
+            "nor does a brush its shader may show through"
+        );
     }
 
     #[test]

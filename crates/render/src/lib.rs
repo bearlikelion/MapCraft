@@ -33,6 +33,11 @@ pub use scene::{
 };
 pub use sheet::{Shot, frame_camera, headless_renderer, named_views, render_sheet};
 
+/// Why the 3D views cannot draw a shader with these parameters, as far as its source tells; `None` when it compiles.
+pub fn shader_preview_error(source: &str, params: &mapcraft_map::ShaderParams) -> Option<String> {
+    godot_shader::compile(source, params).err()
+}
+
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DISPLAY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -132,6 +137,8 @@ struct Material {
     parameters: wgpu::Buffer,
     size: [u32; 2],
     albedo: wgpu::TextureView,
+    /// The albedo's texels without the sRGB decode, as a shader reads a texture that holds data.
+    data: wgpu::TextureView,
     /// The game draws it with nearest filtering, whatever the renderer's own setting.
     pixelated: bool,
     /// Its picture has clear pixels.
@@ -756,6 +763,7 @@ impl Renderer {
                 TextureSource::Normal => &self.flat,
                 TextureSource::Screen => screen.unwrap_or(&self.black),
                 TextureSource::Material(m) => self.materials.get(m).map_or(&self.missing_albedo, |m| &m.albedo),
+                TextureSource::Data(m) => self.materials.get(m).map_or(&self.missing_albedo, |m| &m.data),
             })
             .collect();
         let entries: Vec<wgpu::BindGroupEntry> = views
@@ -795,7 +803,9 @@ impl Renderer {
         let (bind_group, parameters) =
             material_bind_group(&self.device, &self.texture_layout, self.sampler_for(pixelated), &albedo, &self.flat, &self.rough, None);
         let clear_pixels = rgba.chunks(4).any(|p| p.get(3).is_some_and(|a| *a < 255));
-        self.materials.insert(name.to_string(), Material { bind_group, parameters, size: [w, h], albedo, pixelated, clear_pixels, see_through: clear_pixels });
+        let data = raw_view(&self.device, &albedo);
+        let material = Material { bind_group, parameters, size: [w, h], albedo, data, pixelated, clear_pixels, see_through: clear_pixels };
+        self.materials.insert(name.to_string(), material);
         true
     }
 
@@ -822,7 +832,8 @@ impl Renderer {
         let far = texture(&self.device, &self.queue, half, h, &layer(half), wgpu::TextureFormat::Rgba8UnormSrgb);
         let near = texture(&self.device, &self.queue, half, h, &layer(0), wgpu::TextureFormat::Rgba8UnormSrgb);
         let (bind_group, parameters) = material_bind_group(&self.device, &self.texture_layout, self.sampler_for(pixelated), &far, &near, &self.rough, None);
-        let material = Material { bind_group, parameters, size: [w, h], albedo: far, pixelated, clear_pixels: false, see_through: false };
+        let data = raw_view(&self.device, &far);
+        let material = Material { bind_group, parameters, size: [w, h], albedo: far, data, pixelated, clear_pixels: false, see_through: false };
         self.materials.insert(name.to_string(), material);
         self.skies.insert(name.to_string());
         true
@@ -1507,8 +1518,20 @@ fn mip_chain(w: u32, h: u32, rgba: &[u8], srgb: bool) -> (u32, Vec<u8>) {
     (levels, out)
 }
 
+/// Whether a texture can also be read without its sRGB decode, which OpenGL cannot do.
+fn reads_raw(device: &wgpu::Device) -> bool {
+    device.adapter_info().backend != wgpu::Backend::Gl
+}
+
+/// A view of the same texture without the sRGB decode; the view itself where the device cannot make one.
+fn raw_view(device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::TextureView {
+    let format = reads_raw(device).then(|| view.texture().format().remove_srgb_suffix());
+    view.texture().create_view(&wgpu::TextureViewDescriptor { format, ..Default::default() })
+}
+
 fn texture(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u32, rgba: &[u8], format: wgpu::TextureFormat) -> wgpu::TextureView {
     let (levels, data) = mip_chain(w, h, rgba, format.is_srgb());
+    let raw = [format.remove_srgb_suffix()];
     device
         .create_texture_with_data(
             queue,
@@ -1520,7 +1543,7 @@ fn texture(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u32, rgba: &[u
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
+                view_formats: if format.is_srgb() && reads_raw(device) { &raw } else { &[] },
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             &data,

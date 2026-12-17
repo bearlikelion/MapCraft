@@ -1,6 +1,6 @@
 //! Imports of real maps, when they are on this machine, and the brush and entity readers.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -14,6 +14,7 @@ use crate::bsp::{
 use crate::import::{Import, import};
 use crate::key_values::{key, parse_entities, rotation, vector};
 use crate::mapcraft::plugin::types::{Brush, Entity, Face, Group, Vec3};
+use crate::water;
 use crate::world::{Map, OPEN, label_playerclip, width, windings};
 
 const SURF: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/BSPs/surf_utopia_njv.bsp";
@@ -91,7 +92,7 @@ fn assert_closed(brush: &Brush) {
 }
 
 fn texinfo(material: &str) -> Texinfo {
-    Texinfo { material: material.into(), s: (DVec3::X * 0.25, 8.0), t: (DVec3::NEG_Z * 0.5, -3.0) }
+    Texinfo { material: material.into(), raw: material.into(), s: (DVec3::X * 0.25, 8.0), t: (DVec3::NEG_Z * 0.5, -3.0), attrs: Vec::new() }
 }
 
 #[test]
@@ -600,4 +601,114 @@ fn a_player_clip_compiled_to_nodraw_gets_its_name_back() {
     assert_eq!(cube(NODRAW), BTreeSet::from(["tools/toolsplayerclip".to_string()]));
     assert_eq!(cube("brick/wall"), BTreeSet::from(["brick/wall".to_string(), NODRAW.to_string()]), "a brush with a drawn face stays as it is");
     assert_eq!(cube("tools/toolstrigger").len(), 2, "and so does any other tool brush");
+}
+
+/// Game files held in memory, by lowercase path.
+struct Memory(HashMap<String, Vec<u8>>);
+
+impl Files for Memory {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        self.0.get(path).cloned()
+    }
+
+    fn read_range(&self, _path: &str, _offset: u64, _length: u64) -> Option<Vec<u8>> {
+        None
+    }
+}
+
+/// A version 7.2 RGBA8888 texture, `side` square, with `data` for its texels.
+fn vtf(side: u16, frames: u16, flags: u32, data: &[u8]) -> Vec<u8> {
+    let mut v = vec![0u8; 80];
+    v[..12].copy_from_slice(b"VTF\0\x07\0\0\0\x02\0\0\0");
+    v[12] = 80;
+    v[16..18].copy_from_slice(&side.to_le_bytes());
+    v[18..20].copy_from_slice(&side.to_le_bytes());
+    v[20..24].copy_from_slice(&flags.to_le_bytes());
+    v[24..26].copy_from_slice(&frames.to_le_bytes());
+    v[26..28].copy_from_slice(&[0xff, 0xff]);
+    v[56] = 1;
+    v[57..61].copy_from_slice(&u32::MAX.to_le_bytes());
+    v[63] = 1;
+    v.extend_from_slice(data);
+    v
+}
+
+#[test]
+fn water_faces_carry_the_shader_parameters_sourcegd_sets() {
+    // surf_ivory's water, its normal map measured in a smaller texture than pictures it.
+    let ivory = "\"Water\"\n{\n\t\"%tooltexture\" \"dev/water_normal\"\n\t\"$abovewater\" 1\n\t\"$reflectamount\" \".3\"\n\t\"Water_DX90\"\n\t{\n\t\t\"$reflecttexture\" \"_rt_WaterReflection\"\n\t\t\"$refractamount\" \"1\"\n\t}\n\t\"$bumpmap\" \"dev/water_dudv\"\n\t\"$normalmap\" \"dev/water_normal\"\n\t\"$envmap\" \"env_cubemap\"\n\t\"$fogcolor\" \"[.05 .05 0]\"\n\t\"$fogstart\" 0\n\t\"$fogend\" 400\n\t\"Proxies\"\n\t{\n\t\t\"AnimatedTexture\"\n\t\t{\n\t\t\t\"animatedtexturevar\" \"$normalmap\"\n\t\t\t\"animatedtextureframerate\" 16.00\n\t\t}\n\t\t\"TextureScroll\"\n\t\t{\n\t\t\t\"texturescrollvar\" \"$bumptransform\"\n\t\t\t\"texturescrollrate\" .01\n\t\t\t\"texturescrollangle\" 45\n\t\t}\n\t}\n}\n";
+    let patch = "patch { include \"materials/SURFIVORY/WATER_IVORY.vmt\" replace { \"$envmap\" \"maps/m/c1_2_3\" \"Proxies\" { } } }";
+    let still = "Water { $normalmap dev/water_normal $abovewater 0 $forcecheap 1 $reflecttexture _rt_WaterReflection $scroll1 \"[.01 .02 .03]\" $fogcolor \"{255 0 0}\" $bumptransform \"center .5 .5 scale 2 2 rotate 90 translate 0 0\" }";
+    let files = Memory(HashMap::from([
+        ("materials/surfivory/water_ivory.vmt".to_string(), ivory.as_bytes().to_vec()),
+        ("materials/maps/m/surfivory/water_ivory_1_2_3.vmt".to_string(), patch.as_bytes().to_vec()),
+        ("materials/nature/still.vmt".to_string(), still.as_bytes().to_vec()),
+        ("materials/brick/wall.vmt".to_string(), b"LightmappedGeneric { $basetexture brick/wall }".to_vec()),
+        ("materials/dev/water_normal.vtf".to_string(), vtf(256, 29, 0, &[])),
+        ("materials/dev/water_dudv.vtf".to_string(), vtf(128, 29, 0, &[])),
+        ("materials/maps/m/c1_2_3.vtf".to_string(), vtf(1, 1, 0x4000, &[200; 24])),
+    ]));
+    let library = valve::Library::new(&[], &files);
+    let patched = Texinfo { raw: "maps/m/surfivory/water_ivory_1_2_3".into(), ..texinfo("surfivory/water_ivory") };
+    let mut infos = vec![texinfo("brick/wall"), patched, texinfo("nature/still"), texinfo("nature/missing")];
+    let pictures = water::shade(&mut infos, &library);
+    assert_eq!(pictures.into_iter().collect::<Vec<_>>(), ["dev/water_normal_frames", "maps/m/c1_2_3_panorama"]);
+    assert!(infos[0].attrs.is_empty() && infos[3].attrs.is_empty(), "only water is shaded");
+    let text = |info: &Texinfo, key: &str| info.attrs.iter().find(|a| a.0 == key).map(|a| a.1.clone());
+    let numbers = |info: &Texinfo, key: &str| -> Vec<f64> {
+        text(info, key).unwrap_or_else(|| panic!("no {key}")).split(['[', ']', ',', ' ']).filter(|p| !p.is_empty()).map(|p| p.parse().unwrap()).collect()
+    };
+    let near = |info: &Texinfo, key: &str, want: &[f64]| {
+        let got = numbers(info, key);
+        assert!(got.len() == want.len() && got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6), "{key}: {got:?}, not {want:?}");
+    };
+    let ivory = &infos[1];
+    assert_eq!(ivory.attrs.first(), Some(&("shader".to_string(), water::SHADER.to_string())));
+    assert_eq!(text(ivory, "shader.normal_map").as_deref(), Some("\"dev/water_normal_frames\""));
+    assert_eq!(text(ivory, "shader.envmap_panorama").as_deref(), Some("\"maps/m/c1_2_3_panorama\""), "the patch's cubemap, not the material's");
+    for key in ["use_scroll", "reflect_scene", "above_water", "use_envmap", "envmap_srgb"] {
+        assert_eq!(text(ivory, &format!("shader.{key}")).as_deref(), Some("true"), "{key}");
+    }
+    assert_eq!(text(ivory, "shader.use_multitexture").as_deref(), Some("false"));
+    for (key, want) in [
+        ("frame_count", &[29.0][..]),
+        ("frame_columns", &[6.0]),
+        ("frame_rate", &[16.0]),
+        ("scroll_rate", &[0.01 * 0.5f64.sqrt(), 0.01 * 0.5f64.sqrt()]),
+        ("scroll_scale", &[1.0]),
+        ("base_transform_u", &[1.0, 0.0, 0.0]),
+        ("base_transform_v", &[0.0, 1.0, 0.0]),
+        ("refract_tint", &[1.0, 1.0, 1.0]),
+        ("refract_amount", &[1.0]),
+        ("reflect_amount", &[0.3]),
+        ("water_fog_color", &[0.003_935_9, 0.003_935_9, 0.0]),
+        ("fog_inv_range", &[39.37 / 400.0]),
+    ] {
+        near(ivory, &format!("shader.{key}"), want);
+    }
+    assert_eq!((ivory.s, ivory.t), ((DVec3::X * 0.5, 16.0), (DVec3::NEG_Z, -6.0)), "256 texels of picture cover what 128 of $bumpmap did");
+    let still = &infos[2];
+    for (key, want) in [("above_water", "false"), ("reflect_scene", "false"), ("use_multitexture", "true")] {
+        assert_eq!(text(still, &format!("shader.{key}")).as_deref(), Some(want), "{key}");
+    }
+    for (key, want) in [
+        ("frame_count", &[29.0][..]),
+        ("frame_rate", &[0.0]),
+        ("scroll1", &[0.01, 0.02]),
+        ("reflect_amount", &[0.8]),
+        ("refract_amount", &[0.0]),
+        ("water_fog_color", &[1.0, 0.0, 0.0]),
+        ("fog_inv_range", &[0.0]),
+        ("base_transform_u", &[0.0, -2.0, 1.5]),
+        ("base_transform_v", &[2.0, 0.0, -0.5]),
+    ] {
+        near(still, &format!("shader.{key}"), want);
+    }
+    assert!(
+        text(still, "shader.use_envmap").is_none() && text(still, "shader.use_scroll").is_none(),
+        "what the material leaves out stays at the shader's default"
+    );
+    assert_eq!(still.s, texinfo("nature/still").s, "a material with no picture keeps its axes");
+    assert_eq!(water::picture(&library, "maps/m/c1_2_3_panorama", 64).map(|p| (p.0.0, p.0.1, p.0.2[0])), Some((4, 2, 200)));
+    assert!(water::picture(&library, "brick/wall", 64).is_none() && water::picture(&library, "dev/missing_frames", 64).is_none());
 }

@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
-use crate::{lzma, u16_at, u32_at, vtf};
+use crate::{lzma, u16_at, u32_at, vmt, vtf};
 
 /// Game files the plugin may read: the host in the editor, the disk in tests.
 pub trait Files {
@@ -19,6 +19,10 @@ const MAX_INCLUDES: usize = 8;
 const HEADER: usize = 4096;
 /// A sky's six pictures, `skybox/<name><face>`, in the order of a cubemap's faces.
 const SKY_FACES: [&str; 6] = ["rt", "lf", "bk", "ft", "up", "dn"];
+/// The textures a material's coordinates may be measured in, in the order Source looks for one.
+const MAPPING_TEXTURES: [&str; 6] = ["$basetexture", "$flowmap", "$envmapmask", "$bumpmap", "$dudvmap", "$normalmap"];
+/// Largest cubemap face a panorama unrolls, for a panorama no wider than a SurfsUp map pack carries.
+const PANORAMA_FACE: usize = 1024;
 
 /// Where a file was found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -29,6 +33,11 @@ pub enum Origin {
 
 fn normalize(path: &str) -> String {
     pack_safe(path.trim().to_ascii_lowercase().replace('\\', "/").trim_start_matches('/'))
+}
+
+/// A texture as materials name it: lowercase, without `materials/` or `.vtf`.
+pub fn texture_name(texture: &str) -> String {
+    normalize(texture).trim_start_matches("materials/").trim_end_matches(".vtf").to_string()
 }
 
 /// The name with every character a SurfsUp pack refuses, such as a mangled `ü`, turned into `_`.
@@ -206,6 +215,111 @@ impl<'a> Library<'a> {
         packed.or_else(|| self.files.read(path)).or_else(|| self.files.read(&format!("download/{path}"))).map(|d| (Cow::Owned(d), Origin::Game))
     }
 
+    /// The material as the game draws it: its shader, parameters and proxies after patches and the DX9 block.
+    pub fn material(&self, name: &str) -> Option<vmt::Material> {
+        vmt::load(name, &|path| self.find(&normalize(path), usize::MAX).map(|(text, _)| String::from_utf8_lossy(&text).into_owned()))
+    }
+
+    /// A texture's full width and height, from its header.
+    pub fn texture_size(&self, texture: &str) -> Option<(u32, u32)> {
+        let (head, _) = self.find(&format!("materials/{}.vtf", texture_name(texture)), HEADER)?;
+        head.starts_with(b"VTF\0").then(|| vtf::full_size(&head))
+    }
+
+    /// The full size of the texture [`Self::picture`] shows a material by.
+    pub fn picture_size(&self, material: &str) -> Option<(u32, u32)> {
+        self.textures(material).iter().find_map(|t| self.texture_size(t))
+    }
+
+    /// The size a material's texture coordinates count texels of, as SourceGD's `material_info`: `$mappingwidth` by `$mappingheight`, else the first texture it names, else 32.
+    pub fn mapping_size(&self, material: &vmt::Material) -> (f64, f64) {
+        let (w, h) = (material.number("$mappingwidth"), material.number("$mappingheight"));
+        if w > 0.0 && h > 0.0 {
+            return (w, h);
+        }
+        let texture = MAPPING_TEXTURES.iter().find(|k| material.has(k)).and_then(|k| self.texture_size(material.param(k)));
+        texture.map_or((32.0, 32.0), |(w, h)| (f64::from(w), f64::from(h)))
+    }
+
+    /// How many frames a texture has and how many columns [`Self::frames`] lays them in.
+    pub fn frame_grid(&self, texture: &str) -> Option<(usize, usize)> {
+        let (head, _) = self.find(&format!("materials/{}.vtf", texture_name(texture)), HEADER)?;
+        let frames = head.starts_with(b"VTF\0").then(|| vtf::frames(&head))?;
+        Some((frames, (frames as f64).sqrt().ceil() as usize))
+    }
+
+    /// Every frame of a texture in one picture no wider or taller than `max`, with the texture's own alpha: a grid read left to right, then down, as SourceGD's `_frame_atlas`.
+    pub fn frames(&self, texture: &str, max: usize) -> Option<Found> {
+        let (frames, columns) = self.frame_grid(texture)?;
+        let (data, origin) = self.find(&format!("materials/{}.vtf", texture_name(texture)), usize::MAX)?;
+        let rows = frames.div_ceil(columns);
+        let (mut w, mut h) = vtf::full_size(&data);
+        if w == 0 || h == 0 {
+            return None;
+        }
+        while (w as usize).saturating_mul(columns) > max || (h as usize).saturating_mul(rows) > max {
+            if w.max(h) <= 1 {
+                return None;
+            }
+            (w, h) = ((w / 2).max(1), (h / 2).max(1));
+        }
+        let (w, h) = (w as usize, h as usize);
+        let mut atlas = vec![0u8; w * columns * h * rows * 4];
+        for frame in 0..frames {
+            let (frame_w, frame_h, rgba) = vtf::decode_frame(&data, w.max(h), frame).ok()?;
+            let (left, top) = (frame % columns * w, frame / columns * h);
+            for (y, row) in rgba.chunks_exact((frame_w as usize * 4).max(1)).take(h.min(frame_h as usize)).enumerate() {
+                let row = row.get(..w.min(frame_w as usize) * 4)?;
+                let at = ((top + y) * w * columns + left) * 4;
+                atlas.get_mut(at..at + row.len())?.copy_from_slice(row);
+            }
+        }
+        let size = ((w * columns) as u32, (h * rows) as u32);
+        Some(((size.0, size.1, atlas), origin, size))
+    }
+
+    /// The cubemap SourceGD reflects for an `$envmap`, by name: the map's default for `env_cubemap`, the HDR file when it holds light, else the LDR one.
+    fn cubemap_file(&self, envmap: &str) -> Option<(String, Cow<'a, [u8]>, Origin)> {
+        let name = if envmap.trim().eq_ignore_ascii_case("env_cubemap") {
+            self.pak_entries.keys().filter(|p| p.ends_with("/cubemapdefault.vtf")).min().map(|p| texture_name(p))?
+        } else {
+            texture_name(envmap.trim().trim_end_matches(".vmt"))
+        };
+        [".hdr.vtf", ".vtf"]
+            .iter()
+            .find_map(|suffix| {
+                let (data, origin) = self.find(&format!("materials/{name}{suffix}"), usize::MAX)?;
+                let whole = (0..SKY_FACES.len()).all(|f| vtf::needed(&data, usize::MAX, f).is_some_and(|n| n <= data.len()));
+                let light = (0..SKY_FACES.len()).map(|f| vtf::light(&data, f)).sum::<Option<f32>>();
+                (whole && light.is_some_and(|l| l > 0.0)).then_some((data, origin))
+            })
+            .map(|(data, origin)| (name, data, origin))
+    }
+
+    /// The name of the cubemap an `$envmap` reflects, when the game has one for it.
+    pub fn cubemap(&self, envmap: &str) -> Option<String> {
+        self.cubemap_file(envmap).map(|c| c.0)
+    }
+
+    /// A cubemap unrolled into a panorama four faces wide, as SourceGD's `SourceVTF::panorama`, in sRGB bytes.
+    pub fn panorama(&self, envmap: &str) -> Option<Found> {
+        let (_, data, origin) = self.cubemap_file(envmap)?;
+        let cube = (0..SKY_FACES.len()).map(|f| vtf::decode_face(&data, PANORAMA_FACE, f).ok()).collect::<Option<Vec<_>>>()?;
+        let side = cube.first().map_or(1, |f| f.0).max(1);
+        let (w, h) = (side * 4, side * 2);
+        let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
+        for y in 0..h {
+            let latitude = (0.5 - (y as f32 + 0.5) / h as f32) * std::f32::consts::PI;
+            for x in 0..w {
+                let longitude = (x as f32 + 0.5) / w as f32 * std::f32::consts::TAU;
+                // The shader's Godot direction (x, y, z) is Source's (x, -z, y).
+                let direction = [latitude.cos() * longitude.sin(), latitude.cos() * longitude.cos(), latitude.sin()];
+                rgba.extend_from_slice(&cube_blend(&cube, direction));
+            }
+        }
+        Some(((w, h, rgba), origin, (w, h)))
+    }
+
     /// The textures that picture the material, Hammer's `%tooltexture` last, following `include` through patch materials.
     fn textures(&self, material: &str) -> Vec<String> {
         let mut name = material.to_string();
@@ -375,8 +489,8 @@ fn sky_face(cube: &[vtf::Picture], face: usize) -> vtf::Picture {
     (side, side, rgba)
 }
 
-/// Source shaders look a cubemap up by the world direction itself, by Direct3D's face rules.
-fn cube_texel(cube: &[vtf::Picture], [x, y, z]: [f32; 3]) -> [u8; 4] {
+/// The face a direction looks at and where on it, from -1 to 1 each way: Source shaders look a cubemap up by the world direction itself, by Direct3D's face rules.
+fn cube_face([x, y, z]: [f32; 3]) -> (usize, f32, f32) {
     let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
     let (face, s, t, major) = if ax >= ay && ax >= az {
         if x > 0.0 { (0, -z, -y, ax) } else { (1, z, -y, ax) }
@@ -387,10 +501,33 @@ fn cube_texel(cube: &[vtf::Picture], [x, y, z]: [f32; 3]) -> [u8; 4] {
     } else {
         (5, -x, -y, az)
     };
+    (face, s / major, t / major)
+}
+
+fn cube_texel(cube: &[vtf::Picture], direction: [f32; 3]) -> [u8; 4] {
+    let (face, s, t) = cube_face(direction);
     let Some((w, h, pixels)) = cube.get(face) else { return [0, 0, 0, 255] };
-    let at = |c: f32, n: u32| (((c / major + 1.0) * 0.5 * n as f32) as u32).min(n.saturating_sub(1)) as usize;
+    let at = |c: f32, n: u32| (((c + 1.0) * 0.5 * n as f32) as u32).min(n.saturating_sub(1)) as usize;
     let i = (at(t, *h) * *w as usize + at(s, *w)) * 4;
     pixels.get(i..i + 4).and_then(|p| p.try_into().ok()).unwrap_or([0, 0, 0, 255])
+}
+
+/// [`cube_texel`] blended between the four texels around the direction, as SourceGD's `sample_cube`.
+fn cube_blend(cube: &[vtf::Picture], direction: [f32; 3]) -> [u8; 4] {
+    let (face, s, t) = cube_face(direction);
+    let Some((w, h, pixels)) = cube.get(face).filter(|f| f.0 > 0 && f.1 > 0) else { return [0, 0, 0, 255] };
+    let (w, h) = (*w as usize, *h as usize);
+    let (x, y) = ((s + 1.0) * 0.5 * w as f32 - 0.5, (t + 1.0) * 0.5 * h as f32 - 0.5);
+    let first = |c: f32, n: usize| (c.floor().max(0.0) as usize).min(n - 1);
+    let (x0, y0) = (first(x, w), first(y, h));
+    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+    let (tx, ty) = (x - x.floor(), y - y.floor());
+    let texel = |x: usize, y: usize, c: usize| f32::from(pixels.get((y * w + x) * 4 + c).copied().unwrap_or(0));
+    std::array::from_fn(|c| {
+        let top = texel(x0, y0, c) * (1.0 - tx) + texel(x1, y0, c) * tx;
+        let bottom = texel(x0, y1, c) * (1.0 - tx) + texel(x1, y1, c) * tx;
+        (top * (1.0 - ty) + bottom * ty).round() as u8
+    })
 }
 
 /// A cubemap's six faces, where it was found, and its full face size.
@@ -537,6 +674,45 @@ mod tests {
         assert_eq!(texels("bk"), Some([back[0], back[1], back[2], back[3]].concat()), "back reads +Y with Source's x to the right");
         assert_eq!(texels("up"), Some([a, c, b, d].concat()), "up turns the cube's +Z face as the sky shader looks up");
         assert_eq!(library.picture("cubemaps/red", 64), None, "only a sky's faces picture an envmap");
+    }
+
+    /// A 1x1 RGBA8888 texture with a frame for each color.
+    fn animated(frames: &[[u8; 4]]) -> Vec<u8> {
+        let mut v = cubemap([[[0; 4]; 4]; 6]);
+        v.truncate(80);
+        v[16..28].copy_from_slice(&[1, 0, 1, 0, 0, 0, 0, 0, frames.len() as u8, 0, 0, 0]);
+        v.extend(frames.iter().flatten());
+        v
+    }
+
+    #[test]
+    fn water_textures_come_laid_out_as_sourcegd_lays_them() {
+        let (a, b, c) = ([1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]);
+        let solid = |c: u8| [[c, c, c, 255]; 4];
+        let mut unbuilt = cubemap([[[0; 4]; 4]; 6]);
+        unbuilt[52..56].copy_from_slice(&24u32.to_le_bytes());
+        unbuilt.extend([0u8; 96]);
+        let files = Loose(HashMap::from([
+            ("materials/dev/ripple.vtf".to_string(), animated(&[a, b, c])),
+            ("materials/maps/m/c1_2_3.vtf".to_string(), cubemap([solid(10), solid(20), solid(30), solid(40), solid(50), solid(60)])),
+            ("materials/maps/m/c1_2_3.hdr.vtf".to_string(), unbuilt),
+            ("materials/nature/water.vmt".to_string(), b"Water { %tooltexture dev/ripple $normalmap dev/ripple }".to_vec()),
+        ]));
+        let library = Library::new(&[], &files);
+        assert_eq!(library.frame_grid("Dev\\Ripple.vtf"), Some((3, 2)));
+        let ((w, h, rgba), ..) = library.frames("dev/ripple", 4096).unwrap();
+        assert_eq!((w, h, rgba), (2, 2, [a, b, c, [0; 4]].concat()), "frames read left to right, then down, with their alpha");
+        assert_eq!(library.frames("dev/missing", 4096), None);
+        let water = library.material("nature/water").unwrap();
+        assert_eq!((water.shader.as_str(), library.mapping_size(&water), library.picture_size("nature/water")), ("water", (1.0, 1.0), Some((1, 1))));
+        assert_eq!(library.mapping_size(&vmt::Material::default()), (32.0, 32.0));
+        assert_eq!(library.cubemap("env_cubemap"), None, "this map has no default cubemap");
+        assert_eq!(library.cubemap("maps/m/c1_2_3.vtf"), Some("maps/m/c1_2_3".to_string()));
+        let ((w, h, rgba), ..) = library.panorama("maps/m/c1_2_3").unwrap();
+        let at = |x: usize, y: usize| rgba[(y * 8 + x) * 4];
+        assert_eq!((w, h), (8, 4));
+        assert_eq!([at(0, 0), at(0, 3)], [50, 60], "the top row looks up and the bottom row down");
+        assert_eq!([at(0, 1), at(2, 1), at(4, 1), at(6, 1)], [30, 10, 40, 20], "a row turns from Source's +Y through +X, an unbuilt HDR copy passed over");
     }
 
     #[test]

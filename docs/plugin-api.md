@@ -68,6 +68,7 @@ A `faces` face can also carry `attrs`, the game attributes MapCraft keeps per fa
 | `blend-material` | The second layer's material, when the face has one |
 
 The editor keeps at most 64 attributes a face, each key and value at most 1024 bytes.
+An importer's `shader` attribute, and each `shader.<uniform>` attribute holding that uniform's value as JSON, are not kept: the editor takes them off, and when the import converts the map to another SDK a face whose `shader` is `source_water` gives its brush SurfsUp's Source water shader with those values (see [Importing Source BSP](guide/importing-bsp.md#ported-maps-keep-their-own-textures-and-models)).
 A displacement whose power is not 1 to 4, whose heights, blend or offsets do not fill the grid, or that holds a height or offset that is not a number comes in flat, and the Output panel counts it.
 A displacement on a face without exactly four corners is kept but draws and exports flat.
 

@@ -77,6 +77,8 @@ pub enum TextureSource {
     Screen,
     /// The albedo of the material with this name.
     Material(String),
+    /// The same material's texels as stored, for a sampler without `source_color`.
+    Data(String),
 }
 
 /// A uniform as the shader declares it, for an inspector to edit.
@@ -338,7 +340,8 @@ pub fn translate(source: &str, params: &mapcraft_map::ShaderParams) -> Result<Tr
                     }
                     let binding = textures.len() * 2;
                     let material = params.get(name).and_then(|v| v.as_str()).filter(|m| !m.is_empty() && fallback != TextureSource::Screen);
-                    textures.push(material.map_or(fallback, |m| TextureSource::Material(m.to_string())));
+                    let named = |m: &str| if u.color { TextureSource::Material(m.to_string()) } else { TextureSource::Data(m.to_string()) };
+                    textures.push(material.map_or(fallback, named));
                     texture_decls.push_str(&format!(
                         "layout(set = 1, binding = {binding}) uniform texture2D mc_tex_{name}; layout(set = 1, binding = {}) uniform sampler mc_smp_{name};\n#define {name} sampler2D(mc_tex_{name}, mc_smp_{name})\n",
                         binding + 1
@@ -372,7 +375,7 @@ pub fn translate(source: &str, params: &mapcraft_map::ShaderParams) -> Result<Tr
         ShaderKind::Spatial => (SPATIAL, SPATIAL_MAIN, "fragment"),
         ShaderKind::Sky => (SKY, SKY_MAIN, "sky"),
     };
-    let prelude = format!("#version 450\n{GLOBALS}{inputs}{texture_decls}");
+    let prelude = format!("#version 450\n#define MAPCRAFT_PREVIEW\n{GLOBALS}{inputs}{texture_decls}");
     let mut main = String::from("void main() {\n");
     main.push_str(setup);
     for name in &colors {
@@ -390,6 +393,7 @@ pub fn translate(source: &str, params: &mapcraft_map::ShaderParams) -> Result<Tr
         main.push_str(&format!("\t{entry}();\n"));
     }
     main.push_str(match kind {
+        ShaderKind::Spatial if render_modes.iter().any(|m| m == "unshaded") => "\tmc_out = vec4(ALBEDO + EMISSION, ALPHA);\n}\n",
         ShaderKind::Spatial => {
             "\tfloat mc_shade = 0.6 + 0.4 * abs(dot(normalize(mc_normal), mc.light_dir.xyz));\n\tmc_out = vec4(ALBEDO * mc_shade + EMISSION, ALPHA);\n}\n"
         }
@@ -476,14 +480,26 @@ mod tests {
         ] {
             assert!(t.glsl.contains(line), "{line}");
         }
-        assert_eq!(t.textures, [TextureSource::Screen, TextureSource::Material("water/noise".into())]);
+        assert_eq!(t.textures, [TextureSource::Screen, TextureSource::Data("water/noise".into())], "a sampler without source_color reads data");
         assert!(super::compile(POND, &params).is_ok());
+        let color = POND.replace("uniform sampler2D ripple_noise;", "uniform sampler2D ripple_noise : source_color;");
+        assert_eq!(super::translate(&color, &params).unwrap().textures.get(1), Some(&TextureSource::Material("water/noise".into())));
     }
 
     #[test]
     fn a_sky_shader_with_hinted_multiline_uniforms_compiles() {
         let source = "shader_type sky;\n// note\ngroup_uniforms g;\ngroup_uniforms;\nuniform vec3 a : source_color =\n\tvec3(0.1, 0.2, 0.3);\nuniform float s : hint_range(0.0, 1.0) = 0.5;\n\nfloat h(float p) { p = fract(p * 0.1); return p; }\nvoid sky() {\n\tCOLOR = a * h(TIME) + EYEDIR * s;\n}\n";
         assert_eq!(compile(source).map(|(k, _, _)| k), Ok(ShaderKind::Sky));
+    }
+
+    #[test]
+    fn unshaded_shaders_skip_the_views_shading_and_can_tell_the_preview() {
+        let source = "shader_type spatial;\nrender_mode cull_back, unshaded;\nvoid fragment() {\n#ifdef MAPCRAFT_PREVIEW\n\tALBEDO = vec3(1.0);\n#else\n\tALBEDO = not_in_the_preview;\n#endif\n}\n";
+        assert!(translate(source).unwrap().glsl.contains("mc_out = vec4(ALBEDO + EMISSION, ALPHA);"));
+        assert!(translate(&source.replace(", unshaded", "")).unwrap().glsl.contains("ALBEDO * mc_shade"));
+        assert_eq!(compile(source).map(|(k, _, _)| k), Ok(ShaderKind::Spatial), "only the preview's branch compiles");
+        let error = compile(&source.replace("vec3(1.0)", "nope")).map(|_| ()).unwrap_err();
+        assert!(error.starts_with("Line 5: "), "{error}");
     }
 
     #[test]

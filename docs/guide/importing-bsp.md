@@ -53,6 +53,8 @@ Choose **File > Import > Source BSP** and pick a `.bsp` file.
   An `infodecal` with a name, which Source stamps only when told to, stays an `infodecal` entity, and so does one that lies on no world face.
 - **Materials:** faces keep their Source material names (lower case, without `materials/`), and patched cubemap copies go back to their base material.
   A texture's alpha shows through only when its material sets `$translucent`, `$alphatest` or an `$alpha` below 1; otherwise Source uses it as a shine mask, so it comes in opaque.
+- **Water:** a face whose material draws with Source's `Water` shader is read as the game reads it, through its patches, its `Water_DX90` block and its proxies.
+  A port turns that into a water shader on the brush (see [Ported maps keep their own textures and models](#ported-maps-keep-their-own-textures-and-models)); any other import leaves the face its material.
 - **Sky:** worldspawn's `skyname` is kept, and its six `skybox/<name>` faces come in as materials.
 - **Game mode:** a map named `surf_`, `bhop_`, `kz_`, `climb_`, `jump_` or `strafe_` gets the world's `game_mode` set to match, unless the open map's world already has one.
 
@@ -67,6 +69,10 @@ When the import converts the map to another SDK, such as a CS:S map imported int
 - Every texture the map uses, from its packed files or the game's packages, is saved there at full size as `<material>.png`.
 - Every prop model is saved there as `models/<path>.glb` with its textures inside, and the props point at it.
 - The world gets a sky shader that draws the six `skybox/<name>` faces as Source does.
+- Each water brush gets SurfsUp's Source water shader, set up as SurfsUp's SourceGD importer sets it up: the animated normal map and its scroll, the refraction and reflection amounts and tints, the fog color and range, and the cubemap.
+  The normal map's frames are saved as one picture named `<texture>_frames`, and the cubemap as `<cubemap>_panorama`.
+  In the game the water refracts and mirrors the scene and fogs with its depth; the 3D views have no depth to read, so there it is half its fog range deep everywhere and the cubemap stands in for the mirror.
+  The surface draws from above only, and the port adds no volume to swim in.
 - What the map's sky brushes hide is saved there as `sky.mcsky` (see [Sky](#sky)).
 - Saving and playing the map packs all of it into the map's `.mcpck`.
 

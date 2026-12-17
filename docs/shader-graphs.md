@@ -69,13 +69,15 @@ Embedded shaders draw live in the 3D views whether or not a shader workspace is 
 The World's `shader_type sky;` shader replaces the sky, with `EYEDIR`, `SKY_COORDS`, `TIME` and the first sun as `LIGHT0`, or the views' default light when the map has no sun.
 Shaders with `use_half_res_pass` or `use_quarter_res_pass` run those passes first at full resolution and read them back through `HALF_RES_COLOR` and `QUARTER_RES_COLOR`.
 Shader parameters replace the uniforms' defaults; textures sample the named material's albedo, and a missing material samples the magenta checker.
-A brush's `shader_type spatial;` shader runs its `fragment()` on all of that brush's faces, tool materials included.
+A brush's `shader_type spatial;` shader runs its `fragment()` on the faces the game draws, so tool faces beside them stay tool faces; a brush made only of tool materials shows it on every face.
 A sky shader on a brush or a spatial shader on the World is an error, and a brush whose shader does not compile draws its materials.
 Each distinct source and parameter set compiles once and is reused until it changes, so dragging a value recompiles it each step; up to 64 distinct ones draw at once and the rest report an error.
 Uniforms take their parameter or default values, and `source_color` values are converted to linear as Godot does.
 Positions and directions are in Godot's Y-up axes and meters; `VERTEX`, `NORMAL` and `VIEW` are relative to the camera in world orientation rather than view space.
-The preview draws `ALBEDO` with simple shading plus `EMISSION`, and ignores `vertex()`, `light()` and render modes.
+The preview draws `ALBEDO` with simple shading plus `EMISSION`, leaves the shading out for `render_mode unshaded`, and ignores `vertex()`, `light()` and the other render modes.
 Up to 8 `sampler2D` uniforms draw: with a material parameter, its albedo; without, Godot's unassigned default for their hint (white, black, transparent or a flat normal).
+A sampler with `source_color` reads the picture as a color, and any other reads its texels as stored, as Godot does; on OpenGL both read it as a color.
+The preview defines `MAPCRAFT_PREVIEW`, so a shader can stand in for what the views lack inside `#ifdef MAPCRAFT_PREVIEW`.
 `hint_screen_texture` samples the frame drawn before any shaded brush, so refraction and distortion shaders work, though shaded brushes do not see each other through it; `hint_depth_texture` reads black.
 Other sampler types, `#include`, `canvas_item` and `particles` shaders cannot be drawn yet.
 Duplicate, Paste Special and copy and paste keep a brush's shader and its parameters.

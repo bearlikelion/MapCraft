@@ -1,4 +1,4 @@
-//! Decodes one picture from a Valve texture (VTF): frame 0, one face, the largest mip that fits; and encodes a picture as one.
+//! Decodes one picture from a Valve texture (VTF): one frame, one face, the largest mip that fits; and encodes a picture as one.
 
 const RGBA8888: u32 = 0;
 const ABGR8888: u32 = 1;
@@ -144,7 +144,8 @@ fn half(bits: u16) -> f32 {
     let mantissa = f32::from(bits & 0x3ff);
     let magnitude = match exponent {
         0 => mantissa * 2f32.powi(-24),
-        31 => f32::INFINITY,
+        31 if mantissa == 0.0 => f32::INFINITY,
+        31 => f32::NAN,
         _ => (1.0 + mantissa / 1024.0) * 2f32.powi(exponent - 15),
     };
     if bits & 0x8000 != 0 { -magnitude } else { magnitude }
@@ -180,8 +181,8 @@ struct Layout {
     format: u32,
 }
 
-/// Frame 0, `face` of the largest mip no wider or taller than `max`, else of the smallest mip.
-fn layout(vtf: &[u8], max: usize, face: usize) -> Result<Layout, String> {
+/// `face` of `frame` in the largest mip no wider or taller than `max`, else in the smallest mip.
+fn layout(vtf: &[u8], max: usize, frame: usize, face: usize) -> Result<Layout, String> {
     if !vtf.starts_with(b"VTF\0") {
         return Err("not a VTF file".into());
     }
@@ -211,12 +212,13 @@ fn layout(vtf: &[u8], max: usize, face: usize) -> Result<Layout, String> {
     }
     let size = |m: usize| image_size(format, (width >> m).max(1), (height >> m).max(1));
     let len = size(mip).ok_or_else(|| format!("VTF image format {format} is not supported"))?;
-    if face >= faces {
-        return Err(format!("the VTF has no face {face}"));
+    if face >= faces || frame >= frames {
+        return Err(format!("the VTF has no face {face} of frame {frame}"));
     }
     let copies = frames.checked_mul(faces * depth).ok_or("bad VTF frame count")?;
     let skip = (mip + 1..mips).try_fold(0usize, |sum, m| size(m)?.checked_mul(copies)?.checked_add(sum)).ok_or("bad VTF mip sizes")?;
-    let at = len.checked_mul(face * depth).and_then(|f| start.checked_add(skip)?.checked_add(f)).ok_or("bad VTF offset")?;
+    let before = frame.checked_mul(faces).and_then(|f| f.checked_add(face)?.checked_mul(depth)).ok_or("bad VTF frame count")?;
+    let at = len.checked_mul(before).and_then(|f| start.checked_add(skip)?.checked_add(f)).ok_or("bad VTF offset")?;
     Ok(Layout { at, len, w, h, format })
 }
 
@@ -225,9 +227,14 @@ pub fn full_size(header: &[u8]) -> (u32, u32) {
     (u16_at(header, 16) as u32, u16_at(header, 18) as u32)
 }
 
+/// How many frames an animated texture's header gives; 1 for a still one.
+pub fn frames(header: &[u8]) -> usize {
+    u16_at(header, 24).max(1)
+}
+
 /// How many leading bytes of the file `decode_face` reads for `face`, worked out from its header.
 pub fn needed(header: &[u8], max: usize, face: usize) -> Option<usize> {
-    layout(header, max, face).ok().map(|l| l.at.saturating_add(l.len))
+    layout(header, max, 0, face).ok().map(|l| l.at.saturating_add(l.len))
 }
 
 /// Frame 0, face 0 of the largest mip no wider or taller than `max`, shrunk to fit when every mip is larger.
@@ -237,7 +244,24 @@ pub fn decode(vtf: &[u8], max: usize) -> Result<Picture, String> {
 
 /// Frame 0, `face` of an environment map (right, left, back, front, up, down), as [`decode`] reads face 0.
 pub fn decode_face(vtf: &[u8], max: usize, face: usize) -> Result<Picture, String> {
-    let Layout { at, len, w, h, format } = layout(vtf, max, face)?;
+    decode_at(vtf, max, 0, face)
+}
+
+/// Face 0 of `frame` of an animated texture, as [`decode`] reads frame 0.
+pub fn decode_frame(vtf: &[u8], max: usize, frame: usize) -> Result<Picture, String> {
+    decode_at(vtf, max, frame, 0)
+}
+
+/// The light in `face` of a half float texture, its colors summed; `None` when one is infinite or NaN, as an unbuilt HDR cubemap's are. Other formats count as 1.
+pub fn light(vtf: &[u8], face: usize) -> Option<f32> {
+    let Ok(Layout { at, len, format: RGBA16161616F, .. }) = layout(vtf, usize::MAX, 0, face) else { return Some(1.0) };
+    let texels = vtf.get(at..at.saturating_add(len)).unwrap_or_default().as_chunks::<8>().0;
+    let colors = texels.iter().flat_map(|p| [[p[0], p[1]], [p[2], p[3]], [p[4], p[5]]].map(|c| half(u16::from_le_bytes(c))));
+    colors.map(|c| c.is_finite().then_some(c)).sum()
+}
+
+fn decode_at(vtf: &[u8], max: usize, frame: usize, face: usize) -> Result<Picture, String> {
+    let Layout { at, len, w, h, format } = layout(vtf, max, frame, face)?;
     let data = vtf.get(at..at.saturating_add(len)).ok_or("the VTF is truncated")?;
     let rgba = match format {
         DXT1 | DXT1_ONEBITALPHA | DXT3 | DXT5 => decode_dxt(data, format, w, h),
@@ -380,6 +404,25 @@ mod tests {
         assert_eq!(decode_face(&file, 64, 2).unwrap(), (1, 1, vec![0, 188, 0, 255]), "linear 0.5 is sRGB 188");
         assert_eq!(needed(&file[..80], 64, 5), Some(80 + 6 * 8));
         assert!(decode_face(&file, 64, 6).is_err(), "a cube has six faces");
+        assert_eq!([0, 1, 2].map(|f| light(&file, f)), [Some(1.0), Some(0.0), Some(0.5)]);
+        file[80 + 8..80 + 10].copy_from_slice(&0x7e00u16.to_le_bytes());
+        assert_eq!(light(&file, 1), None, "a NaN is no light");
+        assert_eq!(decode_face(&file, 64, 1).unwrap().2[0], 0, "and reads as black");
+    }
+
+    #[test]
+    fn decodes_each_frame_of_an_animated_texture() {
+        // Three 2x1 BGRA frames with a 1x1 mip: the three small frames come first.
+        let mut data: Vec<u8> = (0..12).collect();
+        data.extend((0..24).map(|i| 100 + i as u8));
+        let mut file = vtf(2, 2, 1, 2, BGRA8888, &data);
+        file[24..26].copy_from_slice(&3u16.to_le_bytes());
+        assert_eq!(frames(&file), 3);
+        assert_eq!(decode_frame(&file, 64, 0).unwrap(), (2, 1, vec![102, 101, 100, 103, 106, 105, 104, 107]));
+        assert_eq!(decode_frame(&file, 64, 2).unwrap(), (2, 1, vec![118, 117, 116, 119, 122, 121, 120, 123]));
+        assert_eq!(decode_frame(&file, 1, 1).unwrap(), (1, 1, vec![6, 5, 4, 7]));
+        assert!(decode_frame(&file, 64, 3).is_err(), "there are three frames");
+        assert_eq!(light(&file, 0), Some(1.0), "only half floats are measured");
     }
 
     #[test]

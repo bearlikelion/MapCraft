@@ -339,6 +339,10 @@ impl MapCraftApp {
                 self.output.push(format!("Kept {saved} material pictures from {name} in {}", dir.display()));
             }
         }
+        let shaded = embed_shaders(&mut imported.nodes, port);
+        if shaded > 0 {
+            self.output.push(format!("{name}: {shaded} water brushes draw with SurfsUp's Source water shader"));
+        }
         match self.session.import_layer(&name, imported.nodes) {
             Ok(layer) => {
                 self.status = format!("Imported {name}");
@@ -721,6 +725,43 @@ fn fragment_edges(frags: &[mapcraft_format::Fragment]) -> Vec<[DVec3; 2]> {
     out
 }
 
+/// SurfsUp's Source water shader, with stand-ins under `MAPCRAFT_PREVIEW` for what the 3D views lack.
+const SOURCE_WATER: &str = include_str!("source_water.gdshader");
+/// The face attribute an importer names a brush's shader with; `shader.<uniform>` attributes hold its parameters as JSON.
+const SHADER_ATTR: &str = "shader";
+/// What the Source BSP importer names [`SOURCE_WATER`].
+const SOURCE_WATER_NAME: &str = "source_water";
+
+/// Takes the shader attributes an importer left on brush faces, and with `embed` gives each such brush the shader they name; returns how many it shaded.
+fn embed_shaders(nodes: &mut [mapcraft_format::Fragment], embed: bool) -> usize {
+    let mut shaded = 0;
+    let mut stack: Vec<&mut mapcraft_format::Fragment> = nodes.iter_mut().collect();
+    while let Some(mapcraft_format::Fragment { kind, children, shader, .. }) = stack.pop() {
+        stack.extend(children.iter_mut());
+        let NodeKind::Brush(brush) = kind else { continue };
+        let mut water = None;
+        for face in &mut brush.faces {
+            let named = face.attrs.remove(SHADER_ATTR);
+            let mut params = mapcraft_map::ShaderParams::new();
+            face.attrs.retain(|key, value| {
+                let Some(uniform) = key.strip_prefix(SHADER_ATTR).and_then(|k| k.strip_prefix('.')) else { return true };
+                if let Some(v) = serde_json::from_str(value).ok().filter(|v| mapcraft_map::valid_shader_param(uniform, v)) {
+                    params.insert(uniform.to_string(), v);
+                }
+                false
+            });
+            if named.as_deref() == Some(SOURCE_WATER_NAME) {
+                water.get_or_insert(params);
+            }
+        }
+        if let (true, Some(params)) = (embed && shader.is_none(), water) {
+            *shader = Some((SOURCE_WATER.to_string(), params));
+            shaded += 1;
+        }
+    }
+    shaded
+}
+
 /// Source's sky face suffixes, each the uniform holding that face.
 const SKY_FACES: [&str; 6] = ["rt", "bk", "lf", "ft", "up", "dn"];
 
@@ -786,6 +827,65 @@ mod tests {
     fn the_source_sky_takes_one_picture_per_face() {
         let names: Vec<String> = mapcraft_render::uniforms(SOURCE_SKY).into_iter().filter(|u| u.ty == "sampler2D").map(|u| u.name).collect();
         assert_eq!(names, SKY_FACES.map(String::from));
+    }
+
+    #[test]
+    fn a_ported_water_brush_embeds_the_source_water_shader() {
+        use mapcraft_format::Fragment;
+        let mut brush = mapcraft_map::Brush::cuboid(mapcraft_geom::Aabb::new(DVec3::ZERO, DVec3::splat(64.0)), &Default::default());
+        let attrs = [
+            ("shader", "source_water"),
+            ("shader.normal_map", "\"dev/water_normal_frames\""),
+            ("shader.frame_count", "29"),
+            ("shader.scroll_rate", "[0.007, 0.007]"),
+            ("shader.use_scroll", "true"),
+            ("shader.fog_inv_range", "inf"),
+            ("collision", "none"),
+        ];
+        brush.faces[0].attrs = attrs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let fragment = |kind| Fragment { kind, children: Vec::new(), hidden: false, shader: None };
+        let group = Fragment { children: vec![fragment(NodeKind::Brush(brush))], ..fragment(NodeKind::Group(Group::default())) };
+        let left = |nodes: &[Fragment]| match &nodes[0].children[0].kind {
+            NodeKind::Brush(b) => b.faces[0].attrs.keys().cloned().collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        let mut plain = vec![group.clone()];
+        assert_eq!((embed_shaders(&mut plain, false), &plain[0].children[0].shader, left(&plain)), (0, &None, vec!["collision".to_string()]));
+        let mut port = vec![group];
+        assert_eq!((embed_shaders(&mut port, true), left(&port)), (1, vec!["collision".to_string()]));
+        let (source, params) = port[0].children[0].shader.clone().unwrap();
+        assert_eq!(source, SOURCE_WATER);
+        let wanted = json!({"normal_map": "dev/water_normal_frames", "frame_count": 29, "scroll_rate": [0.007, 0.007], "use_scroll": true});
+        assert_eq!(json!(params), wanted, "a value that is not JSON is left at the shader's default");
+        let uniforms: Vec<String> = mapcraft_render::uniforms(SOURCE_WATER).into_iter().map(|u| u.name).collect();
+        for name in [
+            "normal_map",
+            "base_transform_u",
+            "base_transform_v",
+            "use_scroll",
+            "scroll_rate",
+            "scroll_scale",
+            "frame_count",
+            "frame_columns",
+            "frame_rate",
+            "use_multitexture",
+            "scroll1",
+            "scroll2",
+            "refract_tint",
+            "refract_amount",
+            "reflect_tint",
+            "reflect_amount",
+            "reflect_scene",
+            "envmap_panorama",
+            "use_envmap",
+            "envmap_srgb",
+            "water_fog_color",
+            "fog_inv_range",
+            "above_water",
+        ] {
+            assert!(uniforms.iter().any(|u| u == name), "the importer sets {name}");
+        }
+        assert_eq!(mapcraft_render::shader_preview_error(SOURCE_WATER, &params), None, "the 3D views draw it");
     }
 
     #[test]
