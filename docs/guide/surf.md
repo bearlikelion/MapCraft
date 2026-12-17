@@ -189,6 +189,7 @@ A few rules keep them working:
 
 A yellow line joins the selected zone to its destination.
 Point each destination the way the stage continues, so players arrive facing forward.
+For a teleport players should not notice, set the zone's **Offset from** to an entity standing where the destination stands on the far side: the player lands as far from the destination as they were from that entity, with their view and speed kept.
 
 ![A teleport_zone selected, with a yellow line to its destination and Destination set to stage2 in the inspector](img/surf-teleport.webp)
 
