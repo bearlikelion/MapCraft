@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use mapcraft_geom::Aabb;
 
@@ -238,10 +238,11 @@ impl Map {
 
 fn subtree<'a>(get: impl Fn(NodeId) -> Option<&'a Node>, id: NodeId) -> Vec<NodeId> {
     let mut out = Vec::new();
+    let mut seen = HashSet::new();
     let mut stack = vec![(id, 0usize)];
     while let Some((i, depth)) = stack.pop() {
         let Some(n) = get(i) else { continue };
-        if depth > MAX_DEPTH || out.contains(&i) {
+        if depth > MAX_DEPTH || !seen.insert(i) {
             continue;
         }
         out.push(i);

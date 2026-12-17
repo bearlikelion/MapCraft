@@ -161,8 +161,7 @@ fn anti_tile_of(value: &str) -> AntiTile {
 }
 
 /// The Anti-tiling row for these faces; returns the mode picked.
-fn anti_tile_row<'f>(ui: &mut egui::Ui, id: &str, faces: impl Iterator<Item = &'f Face>, pixelated: bool) -> Option<AntiTile> {
-    let modes: BTreeSet<AntiTile> = faces.map(Face::anti_tile).collect();
+fn anti_tile_row(ui: &mut egui::Ui, id: &str, modes: &BTreeSet<AntiTile>, pixelated: bool) -> Option<AntiTile> {
     let mixed = modes.len() > 1;
     let mut value = anti_tile_value(modes.first().copied().unwrap_or_default()).to_string();
     let prop = Prop { label: "Anti-tiling", key: "anti_tile", tip: ANTI_TILE_TIP, val: mixed_val(mixed), ..Default::default() };
@@ -2029,17 +2028,17 @@ impl MapCraftApp {
 
     /// Type, material and texture rows for every selected brush, entity and group brushes included.
     fn brushes_section(&mut self, ui: &mut egui::Ui, closed: bool) {
-        let ids = self.session.selected_brushes();
+        let ids = self.selected_brushes();
         if ids.is_empty() {
             return;
         }
         if !self.section(ui, &Section { key: "brushes", title: "Brushes", badge: ids.len().to_string(), closed, ..Default::default() }) {
             return;
         }
-        let map = &self.session.map;
+        let sum = self.selected(|s| &mut s.faces, || std::rc::Rc::new(FaceSummary::of(&self.session.map, &ids)));
         let classes: Vec<&'static str> =
             ["func_detail", "func_illusionary", "func_wall"].into_iter().filter(|c| self.project.game.class(c).is_some_and(|d| d.kind.is_solid())).collect();
-        let owners: BTreeSet<Option<String>> = ids.iter().map(|id| owner_class(map, *id)).collect();
+        let owners = &sum.owners;
         let current: Option<Option<&'static str>> = match owners.iter().next() {
             Some(None) if owners.len() == 1 => Some(None),
             Some(Some(c)) if owners.len() == 1 => classes.iter().find(|x| x.eq_ignore_ascii_case(c)).map(|x| Some(*x)),
@@ -2050,11 +2049,9 @@ impl MapCraftApp {
         for (c, tip) in classes.iter().zip(&tips) {
             options.push((Some(Some(*c)), c.strip_prefix("func_").unwrap_or(c), tip.as_str()));
         }
-        let faces: Vec<&Face> = ids.iter().filter_map(|id| map.get(*id)?.kind.brush()).flat_map(|b| &b.faces).collect();
-        let materials = face_materials(faces.iter().copied());
+        let materials: BTreeMap<&str, usize> = sum.materials.iter().map(|(m, n)| (m.as_str(), *n)).collect();
         let mixed_material = materials.len() != 1;
-        let first_scale = faces.first().map_or(1.0, |f| f.u.scale.abs());
-        let mixed_scale = faces.iter().any(|f| f.u.scale.abs() != first_scale || f.v.scale.abs() != first_scale);
+        let (first_scale, mixed_scale) = (sum.scale, sum.mixed_scale);
 
         let mut pick = current;
         let mut retyped = false;
@@ -2098,7 +2095,8 @@ impl MapCraftApp {
         inspect::row(ui, &Prop { label: "Align", key: "align", ..Default::default() }, |ui| {
             ui.scope(|ui| align = inspect::icons(ui, &[("globe", "Align to world", "Align to world"), ("face", "Align to face", "Align to face")])).response
         });
-        let anti_tile = anti_tile_row(ui, "brushes-anti-tile", faces.iter().copied(), faces.iter().any(|f| self.project.pixel_face(f)));
+        let pixelated = self.project.pixelated() || sum.shown.keys().any(|m| self.project.material(m).is_some_and(|m| m.pixelated));
+        let anti_tile = anti_tile_row(ui, "brushes-anti-tile", &sum.anti_tile, pixelated);
         let one = (!mixed_material).then(|| materials.keys().next().map(|m| m.to_string())).flatten();
         self.inspect_material_button(ui, one.as_deref());
         self.shader_actions(ui, &ids);
@@ -2648,7 +2646,8 @@ impl MapCraftApp {
                 ..Default::default()
             };
             let lm = inspect::row(ui, &lm_prop, |ui| inspect::num(ui, &mut lightmap, 1..=65536, 1.0, "", shown));
-            let anti_tile = anti_tile_row(ui, "face-anti-tile", faces.iter().map(|(_, f)| f), faces.iter().any(|(_, f)| self.project.pixel_face(f)));
+            let modes = faces.iter().map(|(_, f)| f.anti_tile()).collect();
+            let anti_tile = anti_tile_row(ui, "face-anti-tile", &modes, faces.iter().any(|(_, f)| self.project.pixel_face(f)));
 
             for (axis, dragged, new, old, key, is_scale) in [
                 (moved, moved_drag, offset, shown_offset, ["face-offset-u", "face-offset-v"], false),
@@ -3078,6 +3077,32 @@ fn mixed_val(mixed: bool) -> Val {
 }
 
 /// How many of `faces` show each material.
+/// What the Brushes section shows of the selected brushes, which walking every face each frame made slow on a big selection.
+pub(crate) struct FaceSummary {
+    owners: BTreeSet<Option<String>>,
+    materials: BTreeMap<String, usize>,
+    shown: BTreeMap<String, usize>,
+    scale: f64,
+    mixed_scale: bool,
+    anti_tile: BTreeSet<AntiTile>,
+}
+
+impl FaceSummary {
+    fn of(map: &mapcraft_map::Map, ids: &[NodeId]) -> Self {
+        let brushes = || ids.iter().filter_map(|id| map.get(*id)?.kind.brush());
+        let faces = || brushes().flat_map(|b| &b.faces);
+        let scale = faces().next().map_or(1.0, |f| f.u.scale.abs());
+        Self {
+            owners: ids.iter().map(|id| owner_class(map, *id)).collect(),
+            materials: face_materials(faces()).into_iter().map(|(m, n)| (m.to_string(), n)).collect(),
+            shown: count_materials(brushes()),
+            scale,
+            mixed_scale: faces().any(|f| f.u.scale.abs() != scale || f.v.scale.abs() != scale),
+            anti_tile: faces().map(Face::anti_tile).collect(),
+        }
+    }
+}
+
 fn face_materials<'a>(faces: impl Iterator<Item = &'a Face>) -> BTreeMap<&'a str, usize> {
     let mut out = BTreeMap::new();
     for f in faces {

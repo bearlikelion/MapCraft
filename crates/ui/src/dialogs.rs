@@ -583,7 +583,7 @@ impl MapCraftApp {
     fn array_dialog(&mut self, ctx: &egui::Context) {
         let mut open = self.dialogs.array.open;
         let mut apply = false;
-        let center = self.session.selection_center();
+        let center = open.then(|| self.session.selection_center()).flatten();
         egui::Window::new("Array").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
             let d = &mut self.dialogs.array;
             egui::Grid::new("array-grid").num_columns(4).show(ui, |ui| {

@@ -248,6 +248,7 @@ pub struct MapCraftApp {
     pub(crate) targets: std::cell::OnceCell<std::rc::Rc<Vec<(String, String)>>>,
     /// Bounds of every brush and point entity the views show, until the map changes, so a pick passes by what its ray misses.
     pub(crate) boxes: std::cell::OnceCell<BTreeMap<NodeId, mapcraft_geom::Aabb>>,
+    pub(crate) selected: std::cell::Cell<Selected>,
     /// How many faces of the map show each material, kept until the map changes.
     pub(crate) used_materials: std::cell::OnceCell<std::rc::Rc<BTreeMap<String, usize>>>,
     /// The view and point a drag or a placing tool would snap to, and whether a corner caught it.
@@ -306,6 +307,16 @@ pub struct MapCraftApp {
     pub(crate) fly_speed_changed: Option<(usize, Instant)>,
     /// An autosave opened from the recovery dialog, deleted once the map is saved.
     pub(crate) recovered: Option<PathBuf>,
+}
+
+/// What a frame asks about the selection over and over, measured once for `of` and kept until the map changes.
+#[derive(Default)]
+pub(crate) struct Selected {
+    pub(crate) of: BTreeSet<NodeId>,
+    pub(crate) bounds: Option<Option<Aabb>>,
+    pub(crate) brushes: Option<std::rc::Rc<Vec<NodeId>>>,
+    pub(crate) brush_entities: Option<std::rc::Rc<Vec<NodeId>>>,
+    pub(crate) faces: Option<std::rc::Rc<crate::panels::FaceSummary>>,
 }
 
 impl MapCraftApp {
@@ -433,6 +444,7 @@ impl MapCraftApp {
             snap_stale: BTreeSet::new(),
             targets: Default::default(),
             boxes: Default::default(),
+            selected: Default::default(),
             used_materials: Default::default(),
             snap_mark: None,
             hovered_pane: None,
@@ -811,6 +823,7 @@ impl MapCraftApp {
         self.bake.changed();
         self.targets.take();
         self.boxes.take();
+        self.selected.take();
         self.used_materials.take();
         if let Some(notice) = self.session.notice.take() {
             self.status = notice;
@@ -971,6 +984,7 @@ impl MapCraftApp {
     pub(crate) fn rebuild_scene(&mut self) {
         self.targets.take();
         self.boxes.take();
+        self.selected.take();
         self.used_materials.take();
         self.update_display();
         let picked = self.shown_faces();

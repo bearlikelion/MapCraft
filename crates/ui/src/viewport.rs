@@ -261,7 +261,34 @@ impl MapCraftApp {
         {
             return Some(b);
         }
-        self.session.selection.iter().filter_map(|id| self.node_bounds(*id)).reduce(|a, b| a.union(&b))
+        self.selected(|s| &mut s.bounds, || self.session.selection.iter().filter_map(|id| self.node_bounds(*id)).reduce(|a, b| a.union(&b)))
+    }
+
+    /// The value `slot` holds for the selection as it is now, measured when it holds none.
+    pub(crate) fn selected<T: Clone>(&self, slot: fn(&mut crate::app::Selected) -> &mut Option<T>, measure: impl FnOnce() -> T) -> T {
+        let mut s = self.selected.take();
+        if s.of != self.session.selection {
+            s = crate::app::Selected { of: self.session.selection.clone(), ..Default::default() };
+        }
+        let known = slot(&mut s).clone();
+        self.selected.set(s);
+        known.unwrap_or_else(|| {
+            let value = measure();
+            let mut s = self.selected.take();
+            *slot(&mut s) = Some(value.clone());
+            self.selected.set(s);
+            value
+        })
+    }
+
+    /// [`mapcraft_engine::Session::selected_brushes`], listed once for the selection.
+    pub(crate) fn selected_brushes(&self) -> std::rc::Rc<Vec<NodeId>> {
+        self.selected(|s| &mut s.brushes, || std::rc::Rc::new(self.session.selected_brushes()))
+    }
+
+    /// [`mapcraft_engine::Session::selected_brush_entities`], listed once for the selection.
+    pub(crate) fn selected_brush_entities(&self) -> std::rc::Rc<Vec<NodeId>> {
+        self.selected(|s| &mut s.brush_entities, || std::rc::Rc::new(self.session.selected_brush_entities()))
     }
 
     /// Visible brushes and point entities on the ray, nearest first, as the nodes of the real map
@@ -535,7 +562,7 @@ impl MapCraftApp {
         let Some(plane) = self.clip_plane() else { return };
         let volume = |b: Option<mapcraft_map::Brush>| b.and_then(|b| b.solid().ok()).map_or(0.0, |s| s.volume());
         let (mut front, mut back) = (0.0, 0.0);
-        for id in self.session.selected_brushes().into_iter().take(64) {
+        for id in self.selected_brushes().iter().copied().take(64) {
             let Some(b) = self.session.map.get(id).and_then(|n| n.kind.brush()) else { continue };
             let Ok((f, k)) = b.split(plane, &self.session.tex) else { continue };
             front += volume(f);
@@ -659,7 +686,7 @@ impl MapCraftApp {
             && let Some(plane) = self.clip_plane()
         {
             use mapcraft_engine::ClipKeep as K;
-            for id in self.session.selected_brushes().into_iter().take(64) {
+            for id in self.selected_brushes().iter().copied().take(64) {
                 let Some(brush) = self.session.map.get(id).and_then(|n| n.kind.brush()) else { continue };
                 let Ok((front, back)) = brush.split(plane, &self.session.tex) else { continue };
                 for (part, kept) in [(front, self.clip_keep != K::Back), (back, self.clip_keep != K::Front)] {
@@ -1080,12 +1107,11 @@ impl MapCraftApp {
     fn origin_handles(&self, index: usize, rect: Rect) -> Vec<(NodeId, Pos2)> {
         let Some(cam) = self.panes.get(index).map(|p| p.camera).filter(|c| c.is_2d()) else { return Vec::new() };
         let size = dvec(rect.size());
-        self.session
-            .selected_brush_entities()
-            .into_iter()
+        self.selected_brush_entities()
+            .iter()
             .filter_map(|id| {
-                let q = cam.project(self.session.map.get(id)?.kind.entity()?.origin()?, size)?;
-                Some((id, rect.min + Vec2::new(q.x as f32, q.y as f32)))
+                let q = cam.project(self.session.map.get(*id)?.kind.entity()?.origin()?, size)?;
+                Some((*id, rect.min + Vec2::new(q.x as f32, q.y as f32)))
             })
             .collect()
     }

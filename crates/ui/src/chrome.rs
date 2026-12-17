@@ -183,7 +183,7 @@ impl MapCraftApp {
                 "Click in a view to place {}; in the 3D view it rests on the face under the pointer; pick the class in the Entities tab",
                 self.entity_class
             ),
-            Tool::Clip if self.session.selected_brushes().is_empty() => "Select the brushes to clip first".into(),
+            Tool::Clip if self.selected_brushes().is_empty() => "Select the brushes to clip first".into(),
             Tool::Clip if self.clip_points.len() == 2 => format!(
                 "Enter clips, Esc or Delete takes back a point; yellow stays, red goes; {} picks the side to keep; drag a point to move it, or click a third in another view to tilt the cut",
                 self.chord("clip.next_side")
