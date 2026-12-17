@@ -627,7 +627,13 @@ impl MapCraftApp {
                     continue;
                 }
                 let font = egui::TextStyle::Body.resolve(ui.style());
-                let job = highlight(&label, if hit.is_some() { &query } else { "" }, font, color);
+                let mut job = highlight(&label, if hit.is_some() { &query } else { "" }, font.clone(), color);
+                // A brush has no name, so the material most of its faces show tells it apart.
+                if let (NodeKind::Brush(b), None) = (&n.kind, hit) {
+                    let most = b.faces.iter().max_by_key(|f| b.faces.iter().filter(|o| o.material == f.material).count());
+                    let name = most.and_then(|f| f.material.rsplit('/').next()).unwrap_or_default();
+                    job.append(name, 8.0, egui::TextFormat::simple(font, color.gamma_multiply(0.7)));
+                }
                 let galley = ui.fonts_mut(|f| f.layout_job(job));
                 ui.painter_at(text_area).galley(egui::pos2(text_area.left(), text_area.center().y - galley.size().y / 2.0), galley, color);
 

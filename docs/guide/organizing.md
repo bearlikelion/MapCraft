@@ -104,6 +104,7 @@ They cannot be nested.
 
 The **Scene** tab (`Ctrl+1`) shows the whole map.
 Each row has a fold arrow, an icon (entities in their class color), a name and an eye.
+A brush's row also shows the material most of its faces use, which tells one **Brush** from the next.
 Entities with a `targetname` show as `name (class)`.
 
 - Click a row to select it; `Ctrl+Click` adds it or takes it out.
