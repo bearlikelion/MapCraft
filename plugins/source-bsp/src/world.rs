@@ -24,8 +24,10 @@ pub(crate) const MIN_RAMP_AREA: f64 = 64.0 * 64.0;
 const SKYBOX_WALL: f64 = 256.0;
 /// Brushes with these contents are ladders, which SourceGD keeps in their own collision body.
 pub(crate) const CONTENTS_LADDER: i32 = 0x2000_0000;
+pub(crate) const CONTENTS_PLAYERCLIP: i32 = 0x1_0000;
 /// Contents a player collides with: solid, window, grate, moveable and player clip.
-pub(crate) const MASK_PLAYERSOLID: i32 = 0x1 | 0x2 | 0x8 | 0x4000 | 0x1_0000;
+pub(crate) const MASK_PLAYERSOLID: i32 = 0x1 | 0x2 | 0x8 | 0x4000 | CONTENTS_PLAYERCLIP;
+const PLAYERCLIP: &str = "tools/toolsplayerclip";
 
 /// Marks every face of a brush Source lets players through, such as water or a vis hint, so it never collides.
 pub(crate) fn pass_through(brush: &mut Brush) {
@@ -42,8 +44,18 @@ pub(crate) fn unclip(brush: &mut Brush) {
     if !faces.iter().any(|f| !tool(&f.material)) {
         return;
     }
-    for f in faces.iter_mut().filter(|f| ["tools/toolsclip", "tools/toolsplayerclip"].iter().any(|c| f.material.eq_ignore_ascii_case(c))) {
+    for f in faces.iter_mut().filter(|f| ["tools/toolsclip", PLAYERCLIP].iter().any(|c| f.material.eq_ignore_ascii_case(c))) {
         f.material = NODRAW.into();
+    }
+}
+
+/// Names a player clip brush for what it is, since VBSP compiles every side of one to nodraw.
+pub(crate) fn label_playerclip(brush: &mut Brush) {
+    let Brush::Faces(faces) = brush else { return };
+    if faces.iter().all(|f| f.material.eq_ignore_ascii_case(NODRAW)) {
+        for f in faces {
+            f.material = PLAYERCLIP.into();
+        }
     }
 }
 

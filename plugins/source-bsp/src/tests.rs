@@ -1,5 +1,6 @@
 //! Imports of real maps, when they are on this machine, and the brush and entity readers.
 
+use std::collections::BTreeSet;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -13,7 +14,7 @@ use crate::bsp::{
 use crate::import::{Import, import};
 use crate::key_values::{key, parse_entities, rotation, vector};
 use crate::mapcraft::plugin::types::{Brush, Entity, Face, Group, Vec3};
-use crate::world::{Map, OPEN, width, windings};
+use crate::world::{Map, OPEN, label_playerclip, width, windings};
 
 const SURF: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/BSPs/surf_utopia_njv.bsp";
 const LZMA: &str = "/mnt/Storage/Gamedev/SurfsUp/SurfMaps/BSPs/surf_fiellu_ksf.bsp";
@@ -583,4 +584,20 @@ fn a_port_brings_its_overlays_and_static_decals() {
         assert!(decal.classname == "decal" && k("uv") == "0 0 1 1" && k("width").parse::<f64>().unwrap() >= 192.0, "{:?}", decal.properties);
         assert!(map.output.materials.iter().any(|m| m.name == k("material")), "{} comes with the map's materials", k("material"));
     }
+}
+
+#[test]
+fn a_player_clip_compiled_to_nodraw_gets_its_name_back() {
+    let cube = |top: &str| {
+        let planes = [DVec3::X, DVec3::NEG_X, DVec3::Y, DVec3::NEG_Y, DVec3::NEG_Z, DVec3::Z].map(|n| (n, 64.0)).to_vec();
+        let sides = (0..6).map(|p| (p, i16::from(p == 5), false)).collect();
+        let map = Map { planes, texinfos: vec![texinfo(NODRAW), texinfo(top)], brushes: vec![(0, 6)], sides };
+        let mut brush = map.brush(0, DMat3::IDENTITY, DVec3::ZERO).unwrap().0;
+        label_playerclip(&mut brush);
+        let Brush::Faces(faces) = brush else { panic!() };
+        faces.into_iter().map(|f| f.material).collect::<BTreeSet<_>>()
+    };
+    assert_eq!(cube(NODRAW), BTreeSet::from(["tools/toolsplayerclip".to_string()]));
+    assert_eq!(cube("brick/wall"), BTreeSet::from(["brick/wall".to_string(), NODRAW.to_string()]), "a brush with a drawn face stays as it is");
+    assert_eq!(cube("tools/toolstrigger").len(), 2, "and so does any other tool brush");
 }

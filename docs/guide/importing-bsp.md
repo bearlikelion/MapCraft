@@ -91,6 +91,7 @@ It stands where SurfsUp spawns the player: the teleport destination named like t
 Faces of visible brushes that the game never draws are often `tools/toolsnodraw`, which walls off the inside of a compiled map.
 Turn off **View > Show > Nodraw** to see past them.
 A drawn brush's clip sides, such as the player clip under a surf ramp, come in as nodraw, since one clip face would hide the whole brush.
+A brush that is player clip on every side comes in as `tools/toolsplayerclip` (`tools/clip` in a SurfsUp port) though VBSP compiled its sides to nodraw, so the map's invisible walls read as clips and collide as they did in Source.
 
 ### Lighting
 

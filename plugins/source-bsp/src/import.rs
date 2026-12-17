@@ -17,7 +17,9 @@ use crate::material::materials;
 use crate::model::static_props;
 use crate::overlay;
 use crate::sky;
-use crate::world::{Bounds, CONTENTS_LADDER, MASK_PLAYERSOLID, Map, owners, pass_through, skybox_bounds, skybox_leaves, unclip, within};
+use crate::world::{
+    Bounds, CONTENTS_LADDER, CONTENTS_PLAYERCLIP, MASK_PLAYERSOLID, Map, label_playerclip, owners, pass_through, skybox_bounds, skybox_leaves, unclip, within,
+};
 
 /// Groups in SourceGD's order, and whether each starts hidden like its collision bodies.
 const GROUPS: [(&str, bool); 8] = [
@@ -138,7 +140,11 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
             .filter_map(|&b| map.brush(b, rotation, origin).map(|(brush, surf, bounds)| (b, brush, surf, bounds)))
             .map(|(b, mut brush, surf, bounds)| {
                 unclip(&mut brush);
-                if contents.get(b).is_some_and(|c| c & MASK_PLAYERSOLID == 0) {
+                let contents = contents.get(b).copied().unwrap_or(0);
+                if contents & CONTENTS_PLAYERCLIP != 0 {
+                    label_playerclip(&mut brush);
+                }
+                if contents & MASK_PLAYERSOLID == 0 {
                     pass_through(&mut brush);
                 }
                 (b, brush, surf, bounds)
