@@ -112,6 +112,7 @@ Entities with a `targetname` show as `name (class)`.
 - Double click a row to select it and focus the views on it.
 - Right click a row for **New objects go here** and **Delete**.
 - Click the eye to hide or show a node and everything in it.
+  With several nodes selected, the eye of any one of them hides or shows them all.
 
 Selecting something in a view unfolds the tree down to it and scrolls to it.
 

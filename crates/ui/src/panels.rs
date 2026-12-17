@@ -577,6 +577,7 @@ impl MapCraftApp {
                 let eye = Rect::from_min_size(egui::pos2(row.right() - 24.0, row.top()), egui::vec2(20.0, ROW));
                 if id != ROOT {
                     let r = ui.interact(eye, ui.id().with(("tree-eye", id.0)), egui::Sense::click());
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, if n.hidden { "Show node" } else { "Hide node" }));
                     let c = if r.hovered() {
                         crate::chrome::TEXT
                     } else if n.hidden {
@@ -734,7 +735,9 @@ impl MapCraftApp {
             }
             "visibility" => {
                 let hidden = self.session.map.get(id).is_some_and(|n| n.hidden);
-                if let Err(e) = self.session.set_hidden(&[id], !hidden) {
+                let selected = &self.session.selection;
+                let ids: Vec<NodeId> = if selected.contains(&id) { selected.iter().copied().collect() } else { vec![id] };
+                if let Err(e) = self.session.set_hidden(&ids, !hidden) {
                     self.status = e.to_string();
                 }
             }

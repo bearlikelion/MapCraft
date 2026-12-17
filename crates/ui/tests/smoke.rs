@@ -719,6 +719,34 @@ fn scene_tree_search_filters_and_steps_through_matches() {
 }
 
 #[test]
+fn the_eye_of_a_selected_row_hides_the_whole_selection() {
+    use mapcraft_geom::{Aabb, DVec3};
+    let (mut h, _settings) = editor();
+    let ids: Vec<_> = (0..3)
+        .map(|i| h.state_mut().session_for_test().create_brush(Aabb::new(DVec3::splat(f64::from(i) * 64.0), DVec3::splat(f64::from(i) * 64.0 + 32.0))).unwrap())
+        .collect();
+    h.state_mut().session_for_test().selection = ids[..2].iter().copied().collect();
+    h.run_steps(3);
+    let hidden = |h: &mut Harness<MapCraftApp>| -> Vec<bool> {
+        let s = h.state_mut().session_for_test();
+        ids.iter().map(|id| s.map.get(*id).unwrap().hidden).collect()
+    };
+    let eye_of = |h: &Harness<MapCraftApp>, row: usize, label: &str| -> Pos2 {
+        let rows: Vec<egui::Rect> = h.get_all_by_label("Brush").map(|n| n.rect()).collect();
+        let eye = h.get_all_by_label(label).map(|n| n.rect()).find(|r| r.y_range().contains(rows[row].center().y));
+        eye.unwrap().center()
+    };
+    let at = eye_of(&h, 0, "Hide node");
+    click(&mut h, at);
+    assert_eq!(hidden(&mut h), [true, true, false], "the eye of one selected row hides every selected one");
+    assert_eq!(h.state_mut().session_for_test().undo_label(), Some("Hide"), "in one step");
+
+    let at = eye_of(&h, 2, "Hide node");
+    click(&mut h, at);
+    assert_eq!(hidden(&mut h), [true, true, true], "the eye of a row outside the selection acts on that row alone");
+}
+
+#[test]
 fn tag_eye_hides_and_shows_what_it_tags() {
     use mapcraft_geom::{Aabb, DVec3};
     let (mut h, _settings) = editor();
