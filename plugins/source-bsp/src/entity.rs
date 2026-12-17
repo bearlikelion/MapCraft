@@ -113,6 +113,7 @@ pub(crate) fn environment(keys: &mut Vec<(String, String)>, fog: Option<&[(Strin
     set("ambient_energy", "0.3".into());
     // The sun only fills what the lightmaps do not light, so a bright one must not take over.
     set("sun_energy", number((sun.get(3).copied().unwrap_or(200.0) / 100.0).clamp(0.1, 0.6)));
+    set("shadows", "0".into());
     set("shadow_distance", "400".into());
     set("auto_exposure", "1".into());
     if lighting.hdr {
@@ -238,6 +239,7 @@ mod tests {
         let got = |name: &str| key(&sun, name).map(str::to_string);
         assert_eq!(got("ambient_color").as_deref(), Some("255 128 64"), "the lightmaps' hue, not _ambient's");
         assert_eq!((got("sun_energy").as_deref(), got("tonemap_mode").as_deref(), got("glow_enabled")), (Some("0.6"), Some("reinhardt"), None));
+        assert_eq!(got("shadows").as_deref(), Some("0"), "the sun's shadows start off");
         assert_eq!((got("fog_depth_begin").as_deref(), got("fog_depth_end").as_deref()), (Some("10"), Some("100")));
         let mut dark = vec![("_ambient".to_string(), "10 20 30 5".to_string())];
         environment(&mut dark, None, &Lighting::default());

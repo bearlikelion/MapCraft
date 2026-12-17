@@ -96,7 +96,7 @@ The port is lit the way SurfsUp's SourceGD importer lights a map, so it looks th
 
 - A map without HDR lighting has its luxels run through the curve Source shows them by, which lifts the dark end and caps the bright one.
 - The world gets `lightmap_mode` set to `unshaded` and `lightmap_gain` set to `2`: the game draws lightmapped faces unlit, as their texture times twice their lightmap, with no `LightmapGI`.
-- The `light_environment` gets the look as keys: Reinhard tonemapping at exposure 1.35 and white 4, saturation 1.1, an ambient color in the hue of the lightmaps at energy 0.3, a sun energy of a hundredth of the `_light` brightness kept between 0.1 and 0.6, shadows out to 400 meters, auto exposure, and glow when the map has HDR lighting.
+- The `light_environment` gets the look as keys: Reinhard tonemapping at exposure 1.35 and white 4, saturation 1.1, an ambient color in the hue of the lightmaps at energy 0.3, a sun energy of a hundredth of the `_light` brightness kept between 0.1 and 0.6, sun shadows off (turn on **Shadows** in its inspector to get them, out to 400 meters), auto exposure, and glow when the map has HDR lighting.
   An `env_fog_controller` with fog enabled adds depth fog with its color, start, end and density.
 - A static prop keeps the color VRAD gave each of its vertices (the map's `sp_<n>.vhv` files), and the game draws it unlit by them.
   Materials that are unlit, self-illuminated, additive or fogless, cutouts that draw one side and translucent ones that draw both keep the scene's light instead.
