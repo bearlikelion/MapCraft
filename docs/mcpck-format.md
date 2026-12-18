@@ -80,7 +80,7 @@ A damaged entry is reported and left out: the map still builds, without its sky 
 ## Self-contained maps (version 3)
 
 The writer selects version 3 only when `map.mcmap` is present, and versions 1 and 2 refuse that entry.
-The map entry has the same 64 MiB cap as any entry, and MapCraft refuses one that is not JSON with `"format": "mapcraft.map"`.
+The map entry has the same 128 MiB cap as any entry, and MapCraft refuses one that is not JSON with `"format": "mapcraft.map"`.
 The Godot addon builds a pack's map when it is given the `.mcpck` itself: `load("<name>.mcpck")` or a `MapCraftMap` node whose `map_file` is the pack.
 It parses the map like a `.mcmap` read from a file, never through `ResourceLoader`, and that map takes pictures and models from the same pack instead of looking for a pack beside it.
 A pack without a map, opened this way, builds nothing and logs that it holds no map.
@@ -190,7 +190,7 @@ Its JSON:
 | Pack size | 1 GiB |
 | Entries | 1024 |
 | Name length | 255 bytes |
-| Entry size | 64 MiB |
+| Entry size | 128 MiB |
 | Picture width and height | 4096 |
 | Pixels decoded per map | 268,435,456 |
 | JPEG scans | 64 |
@@ -212,6 +212,8 @@ Its JSON:
 | Elements per accessor | 4,194,304 |
 | Mesh values per model | 16,777,216 |
 | Animation values per model | 16,777,216 |
+
+An entry could hold 64 MiB before MapCraft 0.8.0, so an older addon refuses a pack with a larger one.
 
 ## Reading a pack
 

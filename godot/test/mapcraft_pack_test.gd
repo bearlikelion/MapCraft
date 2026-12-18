@@ -215,11 +215,11 @@ func _check_containers() -> void:
 	_expect_refused("an offset that overflows", _patched64(good, second_offset, -5), \
 			"does not start where")
 	_expect_refused("a length that overflows", _patched64(good, second_offset + 8, -1), \
-			"empty or larger than 64 MiB")
+			"empty or larger than 128 MiB")
 	_expect_refused("a length past the end", _patched64(good, second_offset + 8, \
 			_picture.size() + 1), "runs past the end")
 	_expect_refused("an empty entry", _patched64(good, first_offset + 8, 0), \
-			"empty or larger than 64 MiB")
+			"empty or larger than 128 MiB")
 
 
 func _check_names() -> void:

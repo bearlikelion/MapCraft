@@ -28,7 +28,7 @@ const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 pub const MAX_PACK_SIZE: u64 = 1 << 30;
 pub const MAX_ENTRIES: u32 = 1024;
 pub const MAX_NAME_LEN: usize = 255;
-pub const MAX_ENTRY_SIZE: u64 = 64 << 20;
+pub const MAX_ENTRY_SIZE: u64 = 128 << 20;
 pub const MAX_IMAGE_SIZE: u32 = 4096;
 pub const MAX_TOTAL_PIXELS: u64 = 256 << 20;
 pub const MAX_JPEG_SCANS: u32 = 64;
@@ -514,7 +514,7 @@ fn check(name: &str, data: &[u8], pixels: &mut u64, shared: &mut Vec<(String, Ki
 /// Checks a standalone picture against the pack's decoder limits.
 pub fn validate_picture(data: &[u8]) -> Result<(), String> {
     if data.len() as u64 > MAX_ENTRY_SIZE {
-        return Err("picture exceeds 64 MiB".into());
+        return Err(format!("picture exceeds {} MiB", MAX_ENTRY_SIZE >> 20));
     }
     let kind = image_header(data)?.0;
     image(data, kind, &mut 0)
@@ -1162,10 +1162,10 @@ mod tests {
         assert!(layout(start, n, start, n).contains("does not start where"));
         assert!(layout(start, n, start + n - 4, n).contains("does not start where"));
         assert!(layout(start + 1, n, start + n, n).contains("does not start where"));
-        assert!(layout(start, n, start + n, u64::MAX - start - n + 1).contains("larger than 64 MiB"));
+        assert!(layout(start, n, start + n, u64::MAX - start - n + 1).contains("larger than 128 MiB"));
         assert!(layout(start, 0, start, n).contains("empty"));
         let single = toc_len(&[a]);
-        assert!(reason(read(&raw(&[(a, single, u64::MAX)], 1, &[]))).contains("larger than 64 MiB"));
+        assert!(reason(read(&raw(&[(a, single, u64::MAX)], 1, &[]))).contains("larger than 128 MiB"));
         let huge = MAX_ENTRY_SIZE;
         assert!(reason(read(&raw(&[(a, u64::MAX - 4, huge)], 1, &[]))).contains("does not start where"));
         assert!(reason(read(&raw(&[(a, single, huge)], 1, &[]))).contains("past the end"));
@@ -1587,7 +1587,7 @@ mod tests {
     #[test]
     fn oversized_packs_are_refused_before_building() {
         let big = vec![0u8; (MAX_ENTRY_SIZE + 1) as usize];
-        assert!(write_err("materials/a.png", big).contains("larger than 64 MiB"));
+        assert!(write_err("materials/a.png", big).contains("larger than 128 MiB"));
         let many: Vec<_> = (0..=MAX_ENTRIES).map(|i| entry(&format!("materials/{i}.png"), png(1, 1))).collect();
         assert!(reason(write(&many)).contains("at most 1024"));
     }

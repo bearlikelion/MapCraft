@@ -18,7 +18,7 @@ namespace {
 const int64_t MAX_PACK_SIZE = int64_t(1) << 30;
 const uint32_t MAX_ENTRIES = 1024;
 const int64_t MAX_NAME_LEN = 255;
-const uint64_t MAX_ENTRY_SIZE = uint64_t(64) << 20;
+const uint64_t MAX_ENTRY_SIZE = uint64_t(128) << 20;
 const int64_t MAX_IMAGE_SIZE = 4096;
 const int64_t MAX_TOTAL_PIXELS = int64_t(256) << 20;
 const int64_t MAX_JPEG_SCANS = 64;
@@ -973,7 +973,7 @@ Error MapCraftPack::parse(const PackedByteArray &p_data, String &r_error) {
 			return ERR_FILE_CORRUPT;
 		}
 		if (raw.length < 1 || raw.length > MAX_ENTRY_SIZE) {
-			r_error = raw.name + String(" is empty or larger than 64 MiB");
+			r_error = raw.name + vformat(" is empty or larger than %d MiB", MAX_ENTRY_SIZE >> 20);
 			return ERR_FILE_CORRUPT;
 		}
 		if (raw.offset != uint64_t(at)) {
