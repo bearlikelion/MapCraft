@@ -839,7 +839,7 @@ impl MapCraftApp {
     }
 
     /// Rereads the SDK's entity definitions, materials, models and prefabs, keeping the map, undo and current material.
-    fn reload_assets(&mut self) {
+    pub(crate) fn reload_assets(&mut self) {
         let tex = self.session.tex.clone();
         self.status = "Reloaded entity definitions, materials, models and prefabs".into();
         self.load_project(self.session.sdk.clone());
@@ -1413,6 +1413,7 @@ impl MapCraftApp {
                 None => self.status = "This map has never been saved, so there is nothing to revert to".into(),
             },
             "file.reload_assets" => self.reload_assets(),
+            "file.refresh_port" => self.refresh_port_dialog(),
             "file.export_gltf" => self.export_gltf_dialog(),
             "file.export_asset_pack" => self.export_asset_pack(),
             "file.add_material" => self.add_assets(crate::new_asset::AssetKind::Material),

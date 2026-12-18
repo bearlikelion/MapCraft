@@ -161,7 +161,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "tools.randomize" => "dice",
         "file.revert" | "material.revert" => "recover",
         "material.inspect" => "sliders",
-        "file.reload_assets" => "arrows_clockwise",
+        "file.reload_assets" | "file.refresh_port" => "arrows_clockwise",
         "view.slope" => "angle",
         "run.load_pointfile" => "footsteps",
         "run.unload_pointfile" => "cross_in_square",

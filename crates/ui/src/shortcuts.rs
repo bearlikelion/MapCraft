@@ -102,6 +102,7 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("material.inspect", "Inspect Material", ""),
     ("material.revert", "Revert Material", ""),
     ("file.reload_assets", "Reload Assets", "F5"),
+    ("file.refresh_port", "Refresh Port", ""),
     ("run.bake_lighting", "Bake Lighting", ""),
     ("run.auto_bake", "Automatic Light Bake", ""),
     ("edit.search", "Search Commands", "F3"),

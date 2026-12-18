@@ -206,6 +206,7 @@ impl MapCraftApp {
                 !self.session.selection.is_empty()
             }
             "file.revert" => self.session.path.is_some(),
+            "file.refresh_port" => self.project.plugins.iter().flat_map(|p| &p.manifest.importers).any(|i| self.ports(i)),
             "run.bake_lighting" => !self.baking(),
             "run.again" => !running && self.project.sdk.as_ref().is_some_and(|s| !s.manifest.compile.is_empty()),
             "run.cancel" => running || self.baking(),

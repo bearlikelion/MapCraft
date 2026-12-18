@@ -121,6 +121,20 @@ The port is lit the way SurfsUp's SourceGD importer lights a map, so it looks th
 - The [Lit view](views.md#lit) draws the port the same way: faces as their texture times twice their lightmap, and props by their vertex colors or their own look.
 - Prop materials have no specular shine.
 
+## Refresh a port
+
+A port keeps what MapCraft read from the `.bsp` at the time, and a newer MapCraft may read the same file better, such as lighting a prop an older version left dark.
+**File > Import > Refresh Port…** reads the `.bsp` again for the map that is open and leaves your edits alone:
+
+1. Pick the `.bsp` the map was ported from; it must still lie beside the port's asset folder.
+2. Its pictures, models, lightmaps and sky are written over the ones in the asset folder.
+3. Each prop takes the vertex light the fresh read gives the prop in its place, and a prop you moved keeps the light it had.
+
+Brushes, entities and everything else you changed stay as they are.
+
+> [!NOTE]
+> Undo puts the props' `vertex_light` keys back but not the files, so refresh again rather than undoing one.
+
 ## Limits
 
 - Brushes with no volume, and brushes with more than 2048 sides, are dropped.

@@ -135,6 +135,10 @@ impl MapCraftApp {
                     self.import_file(&plugin, &importer);
                 }
             }
+            if self.action_enabled("file.refresh_port") {
+                ui.separator();
+                self.action_item(ui, "file.refresh_port", "Refresh Port…");
+            }
         });
     }
 
@@ -294,45 +298,130 @@ impl MapCraftApp {
         })
     }
 
-    /// Reads `path` with `importer` into a new layer.
-    pub(crate) fn import_path(&mut self, plugin: &str, importer: &mapcraft_plugin_host::ImporterSpec, path: &std::path::Path) {
+    /// What `importer` reads from the file at `path`, with the file's name; `None` once the status says why not.
+    fn read_import(
+        &mut self,
+        plugin: &str,
+        importer: &mapcraft_plugin_host::ImporterSpec,
+        path: &std::path::Path,
+    ) -> Option<(String, mapcraft_plugin_host::Imported)> {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let data = match std::fs::read(path) {
             Ok(d) => d,
             Err(e) => {
                 self.status = format!("cannot read {}: {e}", path.display());
-                return;
+                return None;
             }
         };
         let ctx = self.plugin_context();
-        let Some(p) = self.project.plugin(plugin) else { return };
+        let p = self.project.plugin(plugin)?;
         let result = p.import(&importer.id, &name, &data, &ctx).map_err(|e| e.to_string());
         self.output.extend(p.take_log());
-        let imported = match result {
-            Ok(i) => i,
+        match result {
+            Ok(imported) => Some((name, imported)),
             Err(e) => {
                 self.output.push(format!("Cannot import {name}: {e}"));
                 self.show_bottom = true;
                 self.status = e;
-                return;
+                None
             }
+        }
+    }
+
+    /// Whether the map's SDK converts what `importer` reads, which makes an import a port with an asset folder.
+    pub(crate) fn ports(&self, importer: &mapcraft_plugin_host::ImporterSpec) -> bool {
+        importer.sdk.as_deref().zip(self.project.sdk.as_ref()).is_some_and(|(from, sdk)| sdk.conversion_from(from).is_some())
+    }
+
+    /// Keeps a port's pictures, models, lightmaps and sky in its asset folder.
+    fn keep_port(&mut self, plugin: &str, name: &str, assets: &std::path::Path, imported: &mut mapcraft_plugin_host::Imported) {
+        let (pictures, models) = self.save_port_assets(plugin, assets, imported);
+        self.output.push(format!("Kept {pictures} pictures and {models} models from {name} in {}", assets.display()));
+        let (light, sky) = mapcraft_light::vrad::split_sky(&imported.lighting);
+        for (file, bytes, what) in [(crate::bake::VRAD_FILE, light, "lightmaps"), (mapcraft_format::pack::SKY_ENTRY, sky, "sky")] {
+            let file = assets.join(file);
+            if bytes.is_empty() {
+                continue;
+            }
+            if let Err(e) = std::fs::create_dir_all(assets).and_then(|()| std::fs::write(&file, bytes)) {
+                self.output.push(format!("Cannot keep {name}'s {what} in {}: {e}", file.display()));
+            }
+        }
+    }
+
+    /// File > Import > Refresh Port: asks for the file the map was ported from.
+    pub(crate) fn refresh_port_dialog(&mut self) {
+        let extensions: Vec<String> =
+            self.project.plugins.iter().flat_map(|p| &p.manifest.importers).filter(|i| self.ports(i)).flat_map(|i| i.extensions.clone()).collect();
+        let path = match self.new_assets.picks.pop() {
+            Some(path) => Some(path),
+            None => rfd::FileDialog::new().set_title("The file this map was ported from").add_filter("Ported maps", &extensions).pick_file(),
         };
-        let mut imported = imported;
-        let port = importer.sdk.as_deref().zip(self.project.sdk.as_ref()).is_some_and(|(from, sdk)| sdk.conversion_from(from).is_some());
+        let Some(path) = path else { return };
+        match self.importer_for(&path) {
+            Some((plugin, importer)) => self.refresh_port(&plugin, &importer, &path),
+            None => self.status = format!("No plugin reads {}", path.display()),
+        }
+    }
+
+    /// Reads the file a port came from again: its pictures, models and lighting replace the asset folder's, and each prop takes the vertex light of the prop in its place.
+    pub(crate) fn refresh_port(&mut self, plugin: &str, importer: &mapcraft_plugin_host::ImporterSpec, path: &std::path::Path) {
+        use mapcraft_light::vrad::{Vrad, split_sky};
+        let assets = path.with_extension("");
+        if !self.ports(importer) || !crate::assets::folders(&self.session.view).contains(&assets) {
+            self.status = format!("This map keeps no assets of {}, so there is nothing to refresh", path.display());
+            return;
+        }
+        let vertex_light = |bytes: &[u8]| Vrad::read(bytes).map(|v| v.vertex_light).unwrap_or_default();
+        let old = std::fs::read(assets.join(crate::bake::VRAD_FILE)).map(|b| vertex_light(&b)).unwrap_or_default();
+        let Some((name, mut imported)) = self.read_import(plugin, importer, path) else { return };
+        self.keep_port(plugin, &name, &assets, &mut imported);
+        let new = vertex_light(split_sky(&imported.lighting).0);
+        let key = self.project.models.key.clone();
+        let mut fresh = FreshLight::new();
+        for e in imported.nodes.iter_mut().flat_map(fragment_entities) {
+            if let Some(place) = prop_place(e, &key) {
+                fresh.entry(place).or_default().push_back(e.get(VERTEX_LIGHT).map(String::from));
+            }
+        }
+        let mut relit = Vec::new();
+        for (id, node) in self.session.map.nodes() {
+            let NodeKind::Entity(e) = &node.kind else { continue };
+            let Some(place) = prop_place(e, &key) else { continue };
+            let had = e.get(VERTEX_LIGHT);
+            let light = fresh_light(&place, had, &mut fresh, &old, &new);
+            if light.as_deref() != had {
+                let mut e = e.clone();
+                match light {
+                    Some(light) => e.set(VERTEX_LIGHT, light),
+                    None => drop(e.remove(VERTEX_LIGHT)),
+                }
+                relit.push((id, e));
+            }
+        }
+        let count = relit.len();
+        let mut edit = self.session.map.edit();
+        let set = relit.into_iter().try_for_each(|(id, e)| edit.set_kind(id, NodeKind::Entity(e)));
+        let changes = edit.finish();
+        if let Err(e) = set {
+            self.status = e.to_string();
+            return;
+        }
+        if count > 0 {
+            self.session.apply(&format!("Refresh from {name}"), changes);
+            self.mark_changed();
+        }
+        self.reload_assets();
+        self.status = format!("Read {name}'s pictures, models and lighting again; {count} props took other vertex light");
+    }
+
+    /// Reads `path` with `importer` into a new layer.
+    pub(crate) fn import_path(&mut self, plugin: &str, importer: &mapcraft_plugin_host::ImporterSpec, path: &std::path::Path) {
+        let Some((name, mut imported)) = self.read_import(plugin, importer, path) else { return };
+        let port = self.ports(importer);
         let assets = path.with_extension("");
         if port {
-            let (pictures, models) = self.save_port_assets(plugin, &assets, &mut imported);
-            self.output.push(format!("Kept {pictures} pictures and {models} models from {name} in {}", assets.display()));
-            let (light, sky) = mapcraft_light::vrad::split_sky(&imported.lighting);
-            for (file, bytes, what) in [(crate::bake::VRAD_FILE, light, "lightmaps"), (mapcraft_format::pack::SKY_ENTRY, sky, "sky")] {
-                let file = assets.join(file);
-                if bytes.is_empty() {
-                    continue;
-                }
-                if let Err(e) = std::fs::create_dir_all(&assets).and_then(|()| std::fs::write(&file, bytes)) {
-                    self.output.push(format!("Cannot keep {name}'s {what} in {}: {e}", file.display()));
-                }
-            }
+            self.keep_port(plugin, &name, &assets, &mut imported);
         } else if let Some(dir) = self.material_cache() {
             let saved = self.project.cache_materials(&dir, &imported.materials);
             if saved > 0 {
@@ -796,6 +885,26 @@ void sky() {
 const PICTURES_AT_ONCE: usize = 8;
 
 /// Where `name` goes under `dir` with `extension`; `None` for a name that would leave `dir`.
+/// The key naming an entity's entry in the map's vertex light.
+const VERTEX_LIGHT: &str = "vertex_light";
+
+/// The `vertex_light` keys of a fresh read's props by where they stand, in the file's order.
+type FreshLight = std::collections::HashMap<[String; 3], std::collections::VecDeque<Option<String>>>;
+
+/// The `vertex_light` key a prop at `place` takes from a fresh read: the next fresh prop's there, or for a prop that moved, the entry of `new` holding the light its key `had` named in `old`.
+fn fresh_light(place: &[String; 3], had: Option<&str>, fresh: &mut FreshLight, old: &[Vec<DVec3>], new: &[Vec<DVec3>]) -> Option<String> {
+    match fresh.get_mut(place).and_then(|props| props.pop_front()) {
+        Some(light) => light,
+        None => had.and_then(|k| old.get(k.trim().parse::<usize>().ok()?)).and_then(|o| new.iter().position(|n| n == o)).map(|n| n.to_string()),
+    }
+}
+
+/// Where a model stands, as its entity's keys spell it: what a refreshed port matches its props by.
+fn prop_place(e: &mapcraft_map::Entity, model_key: &str) -> Option<[String; 3]> {
+    let model = e.get(model_key)?.trim().replace('\\', "/").to_ascii_lowercase();
+    Some([model, e.get("origin")?.trim().to_string(), e.get("angles").unwrap_or_default().trim().to_string()])
+}
+
 fn asset_file(dir: &std::path::Path, name: &str, extension: &str) -> Option<std::path::PathBuf> {
     let parts: Vec<&str> = name.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
     if parts.is_empty() || parts.iter().any(|c| *c == ".." || c.contains(['\\', ':'])) {
@@ -806,6 +915,7 @@ fn asset_file(dir: &std::path::Path, name: &str, extension: &str) -> Option<std:
     Some(file)
 }
 
+/// The entities of a fragment in the order they come in, which a refreshed port matches props standing in one place by.
 fn fragment_entities(f: &mut mapcraft_format::Fragment) -> Vec<&mut mapcraft_map::Entity> {
     let mut out = Vec::new();
     let mut stack = vec![f];
@@ -814,7 +924,7 @@ fn fragment_entities(f: &mut mapcraft_format::Fragment) -> Vec<&mut mapcraft_map
         if let mapcraft_map::NodeKind::Entity(e) = kind {
             out.push(e);
         }
-        stack.extend(children.iter_mut());
+        stack.extend(children.iter_mut().rev());
     }
     out
 }
@@ -886,6 +996,35 @@ mod tests {
             assert!(uniforms.iter().any(|u| u == name), "the importer sets {name}");
         }
         assert_eq!(mapcraft_render::shader_preview_error(SOURCE_WATER, &params), None, "the 3D views draw it");
+    }
+
+    #[test]
+    fn a_refreshed_ports_props_take_the_fresh_reads_light() {
+        let mut prop = mapcraft_map::Entity::new("prop_static");
+        prop.set("model", " Models\\Ramp.glb");
+        assert_eq!(prop_place(&prop, "model"), None, "a prop with no origin stands nowhere");
+        prop.set("origin", "0 0 64");
+        let ramp = prop_place(&prop, "model").unwrap();
+        assert_eq!(ramp, ["models/ramp.glb".to_string(), "0 0 64".into(), String::new()]);
+        let moved = ["models/ramp.glb".to_string(), "512 0 64".into(), String::new()];
+        let sky = ["models/sky.glb".to_string(), "0 0 0".into(), String::new()];
+        let mut fresh = FreshLight::from([(ramp.clone(), [Some("1".to_string()), Some("2".into())].into()), (sky.clone(), [None].into())]);
+        let (dim, bright, lost) = (vec![DVec3::splat(0.25)], vec![DVec3::ONE], vec![DVec3::X]);
+        let (old, new) = ([dim.clone(), lost], [bright, dim.clone(), dim]);
+        let mut light = |place: &[String; 3], had: Option<&str>| fresh_light(place, had, &mut fresh, &old, &new);
+        assert_eq!(light(&ramp, Some("0")), Some("1".into()), "the first prop in a place takes the first fresh prop's light");
+        assert_eq!(light(&ramp, None), Some("2".into()), "and one that had none gains it");
+        assert_eq!(light(&ramp, Some("0")), Some("1".into()), "a copy left in place keeps the light it had, where the fresh read has the same");
+        assert_eq!(light(&sky, Some("0")), None, "a prop the fresh read leaves unlit loses its light");
+        assert_eq!(light(&moved, Some("0")), Some("1".into()), "a moved prop keeps its light");
+        assert_eq!(light(&moved, Some("1")), None, "unless the fresh read no longer has it");
+        assert_eq!(light(&moved, Some("x")), None);
+
+        let leaf = |kind| mapcraft_format::Fragment { kind, children: Vec::new(), hidden: false, shader: None };
+        let named = |name: &str| leaf(NodeKind::Entity(mapcraft_map::Entity::new(name)));
+        let mut tree = mapcraft_format::Fragment { children: vec![named("a"), named("b"), named("c")], ..leaf(NodeKind::Group(Group::default())) };
+        let order: Vec<String> = fragment_entities(&mut tree).iter().map(|e| e.classname.clone()).collect();
+        assert_eq!(order, ["a", "b", "c"], "props in one place are matched in the file's order");
     }
 
     #[test]
