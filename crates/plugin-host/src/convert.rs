@@ -465,6 +465,11 @@ pub(crate) fn model(m: t::Model) -> crate::PluginModel {
                 material: p.material.filter(|m| !m.is_empty() && m.len() <= 256),
                 lightmap: lightmap.map(|l| l as usize),
                 lightmap_uvs: if p.lightmap_uvs.len() == p.positions.len() { p.lightmap_uvs.into_iter().map(finite).collect() } else { Vec::new() },
+                shading: match p.shading {
+                    t::Shading::Lit => crate::Shading::Lit,
+                    t::Shading::Unlit => crate::Shading::Unlit,
+                    t::Shading::Glow => crate::Shading::Glow,
+                },
             }
         })
         .collect();

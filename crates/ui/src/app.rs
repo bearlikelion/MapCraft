@@ -562,7 +562,10 @@ impl MapCraftApp {
             self.session.nodraw = s.manifest.textures.nodraw.clone().unwrap_or_else(|| mapcraft_engine::NODRAW.into());
         }
         let user_plugins = self.data_dir.as_ref().map(|d| d.join("plugins"));
+        // The shown bake outlives the project, so its props stay lit until the next bake shows.
+        let vertex_light = std::mem::take(&mut self.project.vertex_light);
         self.project = Project::load(sdk, vars, self.plugin_host.as_ref(), user_plugins.as_deref());
+        self.project.vertex_light = vertex_light;
         self.bake.material_changed(None);
         self.project.lit = sdk_id.as_ref().and_then(|id| self.prefs.get().material_lit.get(id).cloned()).unwrap_or_default();
         let skies = self.project.sdk.iter().flat_map(|s| &s.manifest.textures.sky).filter(|p| !p.is_empty());

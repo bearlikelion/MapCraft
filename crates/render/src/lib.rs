@@ -24,8 +24,8 @@ pub use environment::EnvironmentEffects;
 pub use gltf_map::{ImportedGltf, export_glb, import_gltf, model_glb};
 pub use godot_shader::{ShaderKind, TextureSource, Uniform, uniforms};
 pub use model::{
-    MAX_MODEL_BYTES, MeshPart, Model, ModelNode, ModelPart, Picture, edited_model, entity_transform, load_gltf, mesh_matrices, mesh_model, placed_bounds,
-    to_glb,
+    MAX_MODEL_BYTES, MeshPart, Model, ModelNode, ModelPart, Picture, Shading, edited_model, entity_transform, load_gltf, mesh_matrices, mesh_model,
+    placed_bounds, to_glb,
 };
 pub use scene::{
     BatchKey, EntityStyle, Light, LineVertex, MeshVertex, NoStyle, SELECTED_EDGE, SceneData, Sky, Slope, WORLD_EDGE, box_lines, build_scene, build_scene_part,
@@ -92,6 +92,8 @@ struct Globals {
     minlight: [f32; 4],
     /// x is how strongly displaced vertices wash toward cyan by their blend weight; y is Godot shader seconds; zw is the target size.
     paint: [f32; 4],
+    /// x is how many times their lightmap a bake's faces draw at, unshaded.
+    baked: [f32; 4],
     lights: [Light; MAX_LIGHTS],
 }
 
@@ -192,6 +194,10 @@ pub struct Bake {
     pub lightmaps: Vec<Picture>,
     /// The lightmaps hold linear light as RGB9E5 texels, as MapCraft's baker makes them, rather than Quake's bytes.
     pub linear: bool,
+    /// How many times their lightmap linear faces draw at, unshaded, as a game draws a map whose `lightmap_mode` is `unshaded`; `None` shades them as Godot's lightmaps do.
+    pub unshaded: Option<f32>,
+    /// The linear light of each vertex of the models whose entity's `vertex_light` key names the entry, gain included.
+    pub vertex_light: Vec<std::sync::Arc<Vec<[f32; 3]>>>,
 }
 
 #[repr(C)]
@@ -262,6 +268,7 @@ pub struct Renderer {
     baked_sky_pipeline: wgpu::RenderPipeline,
     bake: Vec<BakedBatch>,
     bake_linear: bool,
+    bake_unshaded: Option<f32>,
     lightmaps: Vec<wgpu::BindGroup>,
     /// The brushes changed since the bake, so Lit draws them live until the next one lands.
     bake_stale: bool,
@@ -511,7 +518,13 @@ impl Renderer {
         let baked_buffers = [Some(vertex_layout(std::mem::size_of::<BakedVertex>(), &baked_attrs))];
         let triangles = wgpu::PrimitiveTopology::TriangleList;
         let mut baked_pipelines = HashMap::new();
-        for (fs, layout, most) in [("fs_baked", &baked_layout, 2), ("fs_baked_linear", &baked_layout, 2), ("fs_baked_unlit", &plain_layout, 1)] {
+        let baked = [
+            ("fs_baked", &baked_layout, 2),
+            ("fs_baked_linear", &baked_layout, 2),
+            ("fs_baked_prelit", &baked_layout, 2),
+            ("fs_baked_unlit", &plain_layout, 1),
+        ];
+        for (fs, layout, most) in baked {
             for (mode, layers) in [AntiTile::Off, AntiTile::Macro, AntiTile::Hex].into_iter().flat_map(|m| (1..=most).map(move |l| (m, l))) {
                 let constants = [("LAYERS", f64::from(layers)), ("ANTI_TILE", f64::from(mode as u32))];
                 let make = || pipeline(fs, layout, "vs_baked", fs, &baked_buffers, triangles, (true, true), none, &constants);
@@ -566,6 +579,7 @@ impl Renderer {
             baked_sky_pipeline,
             bake: Vec::new(),
             bake_linear: false,
+            bake_unshaded: None,
             lightmaps: Vec::new(),
             bake_stale: false,
             materials: HashMap::new(),
@@ -610,7 +624,7 @@ impl Renderer {
             let mut batches = std::collections::BTreeMap::new();
             for (p, _, last) in &self.playing {
                 let pose = p.model.rig.as_ref().and_then(|r| r.pose(p.clip, last.unwrap_or(0.0)));
-                scene::push_model(&mut batches, &mut Default::default(), &p.model, &p.at, pose.as_deref(), true, SELECTED_EDGE);
+                scene::push_model(&mut batches, &mut Default::default(), &p.model, &p.at, pose.as_deref(), true, SELECTED_EDGE, None);
             }
             // ponytail: fresh buffers per posed frame; reuse them if many models play at once.
             self.posed = (batches.into_iter().filter(|(_, v)| !v.is_empty()))
@@ -1004,7 +1018,7 @@ impl Renderer {
     pub fn set_bake(&mut self, bake: Option<&Bake>) {
         (self.bake, self.lightmaps) = (Vec::new(), Vec::new());
         let Some(bake) = bake else { return };
-        self.bake_linear = bake.linear;
+        (self.bake_linear, self.bake_unshaded) = (bake.linear, bake.unshaded.filter(|_| bake.linear));
         let format = if bake.linear { wgpu::TextureFormat::Rgb9e5Ufloat } else { wgpu::TextureFormat::Rgba8Unorm };
         let black = Picture { width: 1, height: 1, rgba: vec![0, 0, 0, 255] };
         for p in &bake.lightmaps {
@@ -1154,6 +1168,7 @@ impl Renderer {
         let blends = self.bake.iter().any(|b| !b.blend.is_empty());
         let sky = self.sky.filter(|_| lit && !camera.is_2d());
         let mut globals = Globals::unlit(camera, size, self.weight_overlay);
+        globals.baked = [self.bake_unshaded.unwrap_or(0.0), 0.0, 0.0, 0.0];
         (globals.paint[1], globals.paint[2], globals.paint[3]) = (self.time, size.x as f32, size.y as f32);
         if lit && self.lights.is_empty() {
             for (l, (dir, [r, g, b])) in globals.lights.iter_mut().zip(RIG_SUNS) {
@@ -1297,6 +1312,7 @@ impl Renderer {
                 let lightmap = batch.lightmap.and_then(|l| self.lightmaps.get(l));
                 let pipeline = match lightmap {
                     _ if self.skies.contains(&batch.material) => Some(&self.baked_sky_pipeline),
+                    Some(_) if self.bake_unshaded.is_some() => self.baked_pipeline("fs_baked_prelit", batch),
                     Some(_) if self.bake_linear => self.baked_pipeline("fs_baked_linear", batch),
                     Some(_) => self.baked_pipeline("fs_baked", batch),
                     None => self.baked_pipeline("fs_baked_unlit", batch),
@@ -1372,7 +1388,7 @@ impl Renderer {
         let size = DVec2::new(f64::from(target.size[0]), f64::from(target.size[1]));
         self.queue.write_buffer(&target.globals, 0, bytemuck::bytes_of(&Globals::unlit(&camera, size, 0.0)));
         let mut batches = std::collections::BTreeMap::new();
-        scene::push_model(&mut batches, &mut Default::default(), model, &DMat4::IDENTITY, None, false, WORLD_EDGE);
+        scene::push_model(&mut batches, &mut Default::default(), model, &DMat4::IDENTITY, None, false, WORLD_EDGE, None);
         let textures: HashMap<String, wgpu::BindGroup> = (model.textures.iter().enumerate())
             .filter(|(_, p)| self.fits(p.width, p.height, &p.rgba))
             .map(|(i, p)| {
@@ -1433,6 +1449,7 @@ impl Globals {
             sky_shape: [0.15, 0.02, 1.0, 1.0],
             minlight: [0.0; 4],
             paint: [paint, 0.0, 0.0, 0.0],
+            baked: [0.0; 4],
             lights: [Light::default(); MAX_LIGHTS],
         }
     }
@@ -1828,7 +1845,12 @@ mod tests {
             indices: vec![0, 1, 2, 0, 2, 3],
             ..BakePart::default()
         };
-        r.set_bake(Some(&Bake { parts: vec![quad], lightmaps: vec![Picture { width: 1, height: 1, rgba: vec![64, 128, 255, 255] }], linear: false }));
+        r.set_bake(Some(&Bake {
+            parts: vec![quad],
+            lightmaps: vec![Picture { width: 1, height: 1, rgba: vec![64, 128, 255, 255] }],
+            linear: false,
+            ..Bake::default()
+        }));
         let target = r.target([4, 4]);
         let camera = Camera { position: DVec3::new(0.0, 0.0, 100.0), pitch: -89.0, ..Camera::new(View::Perspective) };
         r.render(&target, &camera, RenderMode::Lit, None, &[]);
@@ -1862,7 +1884,12 @@ mod tests {
                 indices: vec![0, 1, 2, 0, 2, 3],
                 ..BakePart::default()
             };
-            r.set_bake(Some(&Bake { parts: vec![quad], lightmaps: vec![Picture { width: 1, height: 1, rgba: vec![128; 4] }], linear: false }));
+            r.set_bake(Some(&Bake {
+                parts: vec![quad],
+                lightmaps: vec![Picture { width: 1, height: 1, rgba: vec![128; 4] }],
+                linear: false,
+                ..Bake::default()
+            }));
             r.render(&target, &camera, RenderMode::Lit, None, &[]);
             r.read_rgba(&target).unwrap()
         };
@@ -1895,7 +1922,7 @@ mod tests {
             vec![quad("front", vec![0, 1, 2, 0, 2, 3]), quad("back", vec![0, 2, 1, 0, 3, 2])],
         ] {
             let lightmap = Picture { width: 1, height: 1, rgba: vec![128; 4] };
-            r.set_bake(Some(&Bake { parts, lightmaps: vec![lightmap], linear: false }));
+            r.set_bake(Some(&Bake { parts, lightmaps: vec![lightmap], linear: false, ..Bake::default() }));
             r.render(&target, &camera, RenderMode::Lit, None, &[]);
             let rgba = r.read_rgba(&target).unwrap();
             let px = &rgba[(2 * 4 + 2) * 4..(2 * 4 + 2) * 4 + 3];
@@ -1922,18 +1949,24 @@ mod tests {
         };
         let quarter: u32 = 256 | 256 << 9 | 256 << 18 | 14 << 27;
         let lightmap = Picture { width: 1, height: 1, rgba: quarter.to_le_bytes().to_vec() };
-        r.set_bake(Some(&Bake { parts: vec![quad], lightmaps: vec![lightmap], linear: true }));
+        let bake = Bake { parts: vec![quad], lightmaps: vec![lightmap], linear: true, ..Bake::default() };
+        r.set_bake(Some(&bake));
         let target = r.target([4, 4]);
         let camera = Camera { position: DVec3::new(0.0, 0.0, 100.0), pitch: -89.0, ..Camera::new(View::Perspective) };
-        let mut shade = |normal: [u8; 4]| {
+        fn shade(r: &mut Renderer, target: &Target, camera: &Camera, normal: [u8; 4]) -> Vec<u8> {
             r.upload_material("m", 1, 1, &[200; 4]);
             assert!(r.set_material_maps("m", (1, 1, &normal), (1, 1, &[255, 255, 0, 255])));
-            r.render(&target, &camera, RenderMode::Lit, None, &[]);
-            r.read_rgba(&target).unwrap()[(2 * 4 + 2) * 4..(2 * 4 + 2) * 4 + 3].to_vec()
-        };
-        let flat = shade([128, 128, 255, 255]);
-        let toward_key_sun = shade([180, 56, 220, 255]);
-        let away = shade([76, 200, 220, 255]);
+            r.render(target, camera, RenderMode::Lit, None, &[]);
+            r.read_rgba(target).unwrap()[(2 * 4 + 2) * 4..(2 * 4 + 2) * 4 + 3].to_vec()
+        }
+        let [flat, toward_key_sun, away] = [[128, 128, 255, 255], [180, 56, 220, 255], [76, 200, 220, 255]].map(|n| shade(&mut r, &target, &camera, n));
         assert!(toward_key_sun[0] > flat[0] && flat[0] > away[0], "the normal map shades the baked face: {away:?} {flat:?} {toward_key_sun:?}");
+
+        r.set_bake(Some(&Bake { unshaded: Some(2.0), ..bake }));
+        let [flat, tilted] = [[128, 128, 255, 255], [180, 56, 220, 255]].map(|n| shade(&mut r, &target, &camera, n));
+        assert!(
+            flat == tilted && flat.iter().all(|c| c.abs_diff(146) <= 2),
+            "sRGB 200 times a quarter light twice over, and nothing else: {flat:?} {tilted:?}"
+        );
     }
 }

@@ -133,6 +133,8 @@ Faces take light from the map's lights, spotlights and sun, with normal maps and
 - Quake lights shade the way the game's compiled lighting looks, with bright pools near lights and darker corners.
 - A `light_environment` with the Godot sky keys draws the same sky and sun the MapCraft Godot addon builds, so you can tune them in the inspector.
 - Nothing casts shadows, and fog is not shown.
+- A map whose world sets `lightmap_mode` to `unshaded`, as a ported Source map does, draws its baked faces as the game does: the texture times `lightmap_gain` times the lightmap, and nothing else.
+- A model part whose material is unlit shows its texture as it is, and a prop with baked vertex light is drawn by that light alone.
 
 A material's normal, roughness, metallic and occlusion maps are found from their file names, such as `Bricks_NormalGL.png` or Poly Haven's `bricks_rough_1k.jpg` beside `bricks_diff_1k.jpg`, and they are not listed as materials of their own.
 To change them, pick the material and open **Lit maps** in the Materials panel:

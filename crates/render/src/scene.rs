@@ -6,7 +6,7 @@ pub use mapcraft_map::is_tool_material;
 use mapcraft_map::{AntiTile, Decal, Entity, Face, FaceId, Map, NodeId, NodeKind, Operation, TexAxis, decal};
 
 use crate::animation::{Playing, Pose, Repeat, playing_clip};
-use crate::model::{Model, entity_transform, placed_bounds};
+use crate::model::{Model, ModelPart, Shading, entity_transform, placed_bounds};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -19,7 +19,7 @@ pub struct MeshVertex {
     pub tangent: [f32; 4],
     /// Texture coordinates of a blended displacement's second layer.
     pub blend_uv: [f32; 2],
-    /// Second layer share at a displaced vertex; 0 elsewhere.
+    /// Second layer share at a displaced vertex, 0 elsewhere; on a model, -1 glows by its texture and `-2 - blue` draws it by one light alone, whose red and green ride in `blend_uv`.
     pub blend: f32,
 }
 
@@ -80,6 +80,10 @@ pub trait EntityStyle {
     fn size(&self, classname: &str) -> Option<(DVec3, DVec3)>;
     /// The loaded model a point entity shows in place of its box.
     fn model(&self, _: &Entity) -> Option<Arc<Model>> {
+        None
+    }
+    /// The linear light a bake holds for each vertex of a point entity's model, which the model's second UV set counts into.
+    fn vertex_light(&self, _: &Entity) -> Option<Arc<Vec<[f32; 3]>>> {
         None
     }
 }
@@ -458,7 +462,8 @@ fn build(
                         let clip = selected.then(|| playing_clip(&model, e)).flatten();
                         let mut posed = BTreeMap::new();
                         let points = if clip.is_some() { &mut posed } else { &mut scene.points };
-                        push_model(points, &mut scene.wire, &model, &at, None, selected, edge);
+                        let light = style.vertex_light(e);
+                        push_model(points, &mut scene.wire, &model, &at, None, selected, edge, light.as_ref().map(|l| l.as_slice()));
                         if let Some(clip) = clip {
                             scene.playing.push(Playing { id, model: model.clone(), at, clip, repeat: Repeat::of(e) });
                         }
@@ -698,8 +703,12 @@ pub(crate) fn push_model(
     pose: Option<&[Pose]>,
     selected: bool,
     edge: [f32; 4],
+    light: Option<&[[f32; 3]]>,
 ) {
     let turn = DMat3::from_mat4(*at);
+    // As the Godot addon does, a model that counts past its light draws by the scene's lights, and so does a part with no second UV set.
+    let in_reach = |p: &ModelPart| p.uv2.iter().all(|id| light.is_some_and(|l| ((id[0] + 0.5) as usize) < l.len()));
+    let light = light.filter(|_| model.parts.iter().all(in_reach));
     for (k, part) in model.parts.iter().enumerate() {
         let tint = if selected { std::array::from_fn(|i| part.color[i] * SELECTED_TINT[i]) } else { part.color };
         let (positions, normals) = pose.and_then(|p| p.get(k)).map_or((&part.positions, &part.normals), |(p, n)| (p, n));
@@ -708,6 +717,14 @@ pub(crate) fn push_model(
         verts.extend(part.indices.iter().filter_map(|i| {
             let i = *i as usize;
             let n = (turn * DVec3::from_array(normals.get(i)?.map(f64::from))).normalize_or(DVec3::Z);
+            let own = light.filter(|_| part.uv2.len() == part.positions.len());
+            let baked = own.and_then(|l| l.get((part.uv2.get(i)?[0] + 0.5) as usize)).copied();
+            let ([r, g], blend) = match (part.shading, baked) {
+                (Shading::Unlit, _) => ([1.0; 2], -3.0),
+                (Shading::Glow, _) => ([0.0; 2], -1.0),
+                (Shading::Lit, Some([r, g, b])) => ([r, g], -2.0 - b),
+                (Shading::Lit, None) => ([0.0; 2], 0.0),
+            };
             Some(MeshVertex {
                 pos: world.get(i)?.as_vec3().to_array(),
                 normal: n.as_vec3().to_array(),
@@ -715,8 +732,8 @@ pub(crate) fn push_model(
                 tint,
                 // Any tangent across the normal does, since model textures carry no normal maps.
                 tangent: n.any_orthonormal_vector().as_vec3().extend(1.0).to_array(),
-                blend_uv: [0.0; 2],
-                blend: 0.0,
+                blend_uv: [r, g],
+                blend,
             })
         }));
         let Ok(first) = u32::try_from(wire.points.len()) else { continue };
@@ -1232,5 +1249,48 @@ mod tests {
 
         let scene = build_scene(&map, &BTreeSet::from([id]), &BTreeSet::new(), &|_| None, &style, false, None);
         assert_eq!(scene.selected_edges.len(), 24, "a selected model is boxed");
+    }
+
+    #[test]
+    fn a_props_baked_light_rides_in_its_vertices() {
+        struct Lit(Arc<Model>, Arc<Vec<[f32; 3]>>);
+        impl EntityStyle for Lit {
+            fn color(&self, _: &str) -> Option<[u8; 3]> {
+                None
+            }
+
+            fn size(&self, _: &str) -> Option<(DVec3, DVec3)> {
+                None
+            }
+
+            fn model(&self, _: &Entity) -> Option<Arc<Model>> {
+                Some(self.0.clone())
+            }
+
+            fn vertex_light(&self, _: &Entity) -> Option<Arc<Vec<[f32; 3]>>> {
+                Some(self.1.clone())
+            }
+        }
+        let mut quad = crate::model::load_gltf("quad.glb", &crate::model::tests::quad_glb(), &|_| None, 10.0).unwrap();
+        quad.parts[0].uv2 = (0..quad.parts[0].positions.len()).map(|i| [i as f32, 0.0]).collect();
+        let mut map = Map::new();
+        let mut e = map.edit();
+        e.insert(ROOT, NodeKind::Entity(Entity::new("prop_static"))).unwrap();
+        map.apply(e.finish());
+        let build = |light: Vec<[f32; 3]>| {
+            let style = Lit(Arc::new(quad.clone()), Arc::new(light));
+            build_scene(&map, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &style, false, None).points[&BatchKey::from("quad.glb#0")].clone()
+        };
+        let lit = build(vec![[0.5, 0.25, 2.0]; 4]);
+        assert!(lit.iter().all(|v| v.blend_uv == [0.5, 0.25] && v.blend == -4.0), "red and green beside the blend weight, blue below zero in it");
+        assert!(build(vec![[1.0; 3]; 3]).iter().all(|v| v.blend == 0.0), "a model with a vertex past the light draws by the scene's lights");
+        quad.parts[0].uv2.clear();
+        for (shading, blend, blend_uv) in [(Shading::Lit, 0.0, [0.0; 2]), (Shading::Glow, -1.0, [0.0; 2]), (Shading::Unlit, -3.0, [1.0; 2])] {
+            quad.parts[0].shading = shading;
+            let style = Lit(Arc::new(quad.clone()), Arc::new(vec![[1.0; 3]; 4]));
+            let plain = build_scene(&map, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &style, false, None);
+            let drawn = &plain.points[&BatchKey::from("quad.glb#0")];
+            assert!(drawn.iter().all(|v| v.blend == blend && v.blend_uv == blend_uv), "a part with no second UV set draws as its material is lit: {shading:?}");
+        }
     }
 }

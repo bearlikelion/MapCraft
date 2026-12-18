@@ -105,7 +105,7 @@ impl Guest for Quake {
     }
 
     fn load_model(path: String) -> Result<Model, String> {
-        use mapcraft::plugin::types::{ModelPart, Vec3};
+        use mapcraft::plugin::types::{ModelPart, Shading, Vec3};
         let m = model::load(&HostFiles, &path)?;
         let textures = m.textures.into_iter().map(|p| Image { width: p.width, height: p.height, rgba: p.rgba }).collect();
         let parts = m
@@ -119,6 +119,7 @@ impl Guest for Quake {
                 material: p.material,
                 lightmap: p.lightmap.map(|l| l as u32),
                 lightmap_uvs: p.lightmap_uvs.into_iter().map(|[u, v]| (u, v)).collect(),
+                shading: Shading::Lit,
             })
             .collect();
         Ok(Model { parts, textures, hulls: None })

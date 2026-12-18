@@ -24,6 +24,8 @@ struct Globals {
     sky_shape: vec4<f32>,
     minlight: vec4<f32>,
     paint: vec4<f32>,
+    // x is how many times their lightmap a bake's faces draw at, unshaded.
+    baked: vec4<f32>,
     lights: array<Light, 64>,
 };
 
@@ -269,7 +271,7 @@ fn albedo(i: MeshOut) -> Albedo {
 
 // The weight overlay goes on last, so it reads the same in every render mode.
 fn paint_overlay(c: vec3<f32>, i: MeshOut) -> vec3<f32> {
-    return mix(c, PAINT_TINT, i.blend * globals.paint.x);
+    return mix(c, PAINT_TINT, max(i.blend, 0.0) * globals.paint.x);
 }
 
 @vertex
@@ -347,6 +349,10 @@ fn fs_lit(i: MeshOut) -> @location(0) vec4<f32> {
     }
     let a = albedo(i);
     let c = a.color;
+    // A model part a game draws unshaded by one light, which rides below zero where a blend weight would.
+    if i.blend < -1.5 {
+        return vec4<f32>(environment_color(c.rgb * vec3<f32>(i.blend_uv, -2.0 - i.blend), i.world), c.a);
+    }
     let maps = adjusted(layer_maps(normal_map, orm_map, samp, i.uv, a.hex_a), material.surface);
     var orm = maps.orm;
     var bump = maps.bump;
@@ -399,6 +405,10 @@ fn fs_lit(i: MeshOut) -> @location(0) vec4<f32> {
     var emitted = (layer(emission_map, samp, i.uv).color.rgb + material.emission.rgb) * material.emission.a;
     if LAYERS == 2u {
         emitted = mix(emitted, (layer(emission_b, samp_b, i.blend_uv).color.rgb + material_b.emission.rgb) * material_b.emission.a, a.share);
+    }
+    // A model part at -1 glows by its own texture.
+    if i.blend < -0.5 {
+        emitted += c.rgb;
     }
     let color = max(sum, vec3<f32>(0.0)) + lightmapped + ambient + emitted;
     return vec4<f32>(paint_overlay(environment_color(color, i.world), i), c.a);
@@ -603,6 +613,17 @@ fn fs_baked_linear(i: BakedOut) -> @location(0) vec4<f32> {
     let shine = env_brdf(f0, rough, max(dot(s.n, v), 1e-4)) * hemisphere(r);
     let emitted = (layer(emission_map, samp, i.uv).color.rgb + material.emission.rgb) * material.emission.a;
     return vec4<f32>(environment_color((c.rgb * (1.0 - s.orm.b) * light + shine) * s.orm.r + emitted, i.world), 1.0);
+}
+
+// A game draws a map whose `lightmap_mode` is `unshaded` as the albedo times so many times its lightmap, and nothing else.
+@fragment
+fn fs_baked_prelit(i: BakedOut) -> @location(0) vec4<f32> {
+    let c = varied(baked_layers(i).color, i.world);
+    if c.a < 0.5 {
+        discard;
+    }
+    let light = textureSample(lightmap_tex, lightmap_samp, i.lightmap).rgb * globals.baked.x;
+    return vec4<f32>(environment_color(c.rgb * light, i.world), 1.0);
 }
 
 @fragment

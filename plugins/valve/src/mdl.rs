@@ -45,6 +45,16 @@ pub struct Part {
     pub material: String,
     pub picture: Option<usize>,
     pub mesh: Mesh,
+    pub shading: Shading,
+}
+
+/// How a game lights a part: by the scene or its vertex light, not at all, or by the scene with its texture glowing on top.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shading {
+    #[default]
+    Lit,
+    Unlit,
+    Glow,
 }
 
 pub struct Model {
@@ -357,7 +367,8 @@ pub fn load(library: &Library, path: &str, max: usize) -> Result<Model, String> 
             if !library.takes_vertex_light(&material) {
                 mesh.light.clear();
             }
-            Part { material, picture, mesh }
+            let shading = library.shading(&material);
+            Part { material, picture, mesh, shading }
         })
         .collect();
     let hulls = library.read(&format!("{stem}.phy")).map(|phy| hulls(&phy)).unwrap_or_default();

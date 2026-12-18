@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::image::decode;
-use crate::mapcraft::plugin::types::{Image, Model, ModelPart, Vec3};
+use crate::mapcraft::plugin::types::{Image, Model, ModelPart, Shading, Vec3};
 use crate::pfs::Archive;
 use crate::wld::{ACTOR_DEF, Wld};
 
@@ -49,6 +49,7 @@ pub fn load(archive_name: &str, data: &[u8], actor: &str) -> Result<Model, Strin
             material: None,
             lightmap: None,
             lightmap_uvs: Vec::new(),
+            shading: Shading::Lit,
         });
         // Clockwise in EverQuest, counter-clockwise here.
         for &i in &[t.corners[0], t.corners[2], t.corners[1]] {

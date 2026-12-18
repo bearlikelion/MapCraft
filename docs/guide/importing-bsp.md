@@ -114,7 +114,11 @@ The port is lit the way SurfsUp's SourceGD importer lights a map, so it looks th
 - The `light_environment` gets the look as keys: Reinhard tonemapping at exposure 1.35 and white 4, saturation 1.1, an ambient color in the hue of the lightmaps at energy 0.3, a sun energy of a hundredth of the `_light` brightness kept between 0.1 and 0.6, sun shadows off (turn on **Shadows** in its inspector to get them, out to 400 meters), auto exposure, and glow when the map has HDR lighting.
   An `env_fog_controller` with fog enabled adds depth fog with its color, start, end and density.
 - A static prop keeps the color VRAD gave each of its vertices (the map's `sp_<n>.vhv` files), and the game draws it unlit by them.
-  Materials that are unlit, self-illuminated, additive or fogless, cutouts that draw one side and translucent ones that draw both keep the scene's light instead.
+  A prop whose flags turn that light off keeps the scene's light.
+- An `UnlitGeneric` prop material, such as the colored face of a surf ramp, shows its texture as it is, with no light at all.
+  A `$selfillum` one keeps the scene's light and glows by its texture on top.
+  Materials that are additive or fogless, cutouts that draw one side and translucent ones that draw both keep the scene's light.
+- The [Lit view](views.md#lit) draws the port the same way: faces as their texture times twice their lightmap, and props by their vertex colors or their own look.
 - Prop materials have no specular shine.
 
 ## Limits

@@ -1,4 +1,4 @@
-package mapcraft:plugin@0.6.0;
+package mapcraft:plugin@0.7.0;
 
 /// Plain data shared by the host and plugins. Lengths are map units (1 unit = 1 inch), Z is up.
 interface types {
@@ -240,6 +240,16 @@ interface types {
         node: option<u32>,
     }
 
+    /// How a game lights a model's part.
+    enum shading {
+        /// By the scene's lights, or by an entity's vertex light.
+        lit,
+        /// Not at all: it shows its texture as it is.
+        unlit,
+        /// By the scene's lights, with its texture glowing on top.
+        glow,
+    }
+
     /// Triangles sharing one of the model's textures.
     record model-part {
         /// Index into `model.textures`; none draws the part plain white.
@@ -255,6 +265,7 @@ interface types {
         lightmap: option<u32>,
         /// Coordinates into the lightmap per position, 0 to 1 with V down. Without a lightmap they are empty, or a second UV set the model's `.glb` keeps, such as each vertex's place in an entity's vertex light as U.
         lightmap-uvs: list<tuple<f32, f32>>,
+        shading: shading,
     }
 
     /// A static model a point entity shows, in map units around the entity's origin, facing +X.

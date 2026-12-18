@@ -91,7 +91,14 @@ pub(crate) fn render_model(path: &str, m: mapcraft_plugin_host::PluginModel) -> 
     let parts = m
         .parts
         .into_iter()
-        .map(|p| mapcraft_render::MeshPart { texture: p.texture, positions: p.positions, uvs: p.uvs, uv2: p.lightmap_uvs, indices: p.indices })
+        .map(|p| {
+            let shading = match p.shading {
+                mapcraft_plugin_host::Shading::Lit => mapcraft_render::Shading::Lit,
+                mapcraft_plugin_host::Shading::Unlit => mapcraft_render::Shading::Unlit,
+                mapcraft_plugin_host::Shading::Glow => mapcraft_render::Shading::Glow,
+            };
+            mapcraft_render::MeshPart { texture: p.texture, positions: p.positions, uvs: p.uvs, uv2: p.lightmap_uvs, indices: p.indices, shading }
+        })
         .collect();
     let hulls = m.hulls;
     mapcraft_render::mesh_model(path, parts, textures).map(|model| Model { hulls, ..model })

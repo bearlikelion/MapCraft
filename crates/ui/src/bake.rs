@@ -587,6 +587,10 @@ impl MapCraftApp {
     }
 
     fn show_bake(&mut self, bake: Option<&Bake>) {
+        let light = bake.map(|b| b.vertex_light.clone()).unwrap_or_default();
+        if light != self.project.vertex_light {
+            (self.project.vertex_light, self.scene_dirty) = (light, true);
+        }
         let Some(gpu) = &mut self.gpu else { return };
         if let Some(b) = bake {
             self.project.upload_materials(&mut gpu.renderer, b.parts.iter().flat_map(|p| [p.material.as_str(), p.blend.as_str()]));
@@ -621,7 +625,7 @@ impl MapCraftApp {
         if parts.is_empty() {
             return Err(format!("{file} has no faces"));
         }
-        Ok(Bake { parts, lightmaps, linear: false })
+        Ok(Bake { parts, lightmaps, ..Bake::default() })
     }
 }
 
@@ -678,12 +682,48 @@ fn native_parts(map: &Map, lm: &mapcraft_light::Lightmap, sizes: &std::collectio
         .into_iter()
         .map(|texels| Picture { width: lm.size, height: lm.size, rgba: texels.iter().flat_map(|t| t.to_le_bytes()).collect() })
         .collect();
-    Bake { parts: parts.into_values().collect(), lightmaps, linear: true }
+    let gain = prelit_gain(map);
+    let light =
+        |c: &u32| (mapcraft_light::rgbe::decode(*c).min(mapcraft_geom::DVec3::splat(VERTEX_LIGHT_PEAK)) * f64::from(gain.unwrap_or(1.0))).as_vec3().to_array();
+    let vertex_light = lm.vertex_light.iter().map(|l| Arc::new(l.iter().map(light).collect())).collect();
+    Bake { parts: parts.into_values().collect(), lightmaps, linear: true, unshaded: gain, vertex_light }
+}
+
+/// The most light a prop's vertex shows before the gain, as the Godot addon's `VERTEX_LIGHT_PEAK`.
+const VERTEX_LIGHT_PEAK: f64 = 8.0;
+
+/// How many times its lightmap a game draws the map's faces at, unshaded: the world's `lightmap_gain` when its `lightmap_mode` is `unshaded`, as the Godot addon reads them.
+fn prelit_gain(map: &Map) -> Option<f32> {
+    let key = |k: &str| map.world().get(k).map(|v| v.trim().to_ascii_lowercase());
+    let gain = key("lightmap_gain").and_then(|g| g.parse::<f32>().ok()).filter(|g| g.is_finite());
+    (key("lightmap_mode").as_deref() == Some("unshaded")).then(|| gain.map_or(1.0, |g| g.clamp(0.01, 64.0)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unshaded_map_draws_its_bake_at_its_gain() {
+        let mut map = Map::new();
+        let world = |map: &mut Map, key: &str, value: &str| {
+            let mut w = map.world().clone();
+            w.set(key, value);
+            let mut e = map.edit();
+            e.set_kind(mapcraft_map::ROOT, mapcraft_map::NodeKind::World(w)).unwrap();
+            map.apply(e.finish());
+        };
+        assert_eq!(prelit_gain(&map), None, "Godot's lightmaps shade the faces");
+        world(&mut map, "lightmap_mode", "Unshaded");
+        assert_eq!(prelit_gain(&map), Some(1.0));
+        world(&mut map, "lightmap_gain", "2");
+        assert_eq!(prelit_gain(&map), Some(2.0));
+        let light = mapcraft_light::rgbe::encode(mapcraft_geom::DVec3::new(0.5, 1.0, 100.0));
+        let lm = mapcraft_light::Lightmap { fingerprint: 0, size: 1, slices: Vec::new(), faces: Vec::new(), vertex_light: vec![vec![light]] };
+        let bake = native_parts(&map, &lm, &Default::default());
+        assert_eq!(bake.unshaded, Some(2.0));
+        assert_eq!(bake.vertex_light[0].as_slice(), [[1.0, 2.0, 16.0]], "a prop's light tops out at 8 and takes the gain too");
+    }
 
     #[test]
     fn a_changed_material_is_read_again_by_the_next_bake() {

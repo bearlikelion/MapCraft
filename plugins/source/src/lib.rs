@@ -131,7 +131,7 @@ impl Guest for Source {
     }
 
     fn load_model(path: String) -> Result<Model, String> {
-        use mapcraft::plugin::types::{ModelPart, Vec3};
+        use mapcraft::plugin::types::{ModelPart, Shading, Vec3};
         let model = LIBRARY.with(|library| {
             let model = valve::mdl::load(library, &path, MODEL_PICTURE);
             library.forget_pictures();
@@ -149,6 +149,11 @@ impl Guest for Source {
                 material: Some(p.material),
                 lightmap: None,
                 lightmap_uvs: p.mesh.light.iter().map(|i| (*i as f32, 0.0)).collect(),
+                shading: match p.shading {
+                    valve::mdl::Shading::Lit => Shading::Lit,
+                    valve::mdl::Shading::Unlit => Shading::Unlit,
+                    valve::mdl::Shading::Glow => Shading::Glow,
+                },
             })
             .collect();
         let hulls = model.hulls.into_iter().map(|h| h.into_iter().map(|[x, y, z]| Vec3 { x, y, z }).collect()).collect();

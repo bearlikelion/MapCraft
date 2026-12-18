@@ -168,7 +168,9 @@ The model comes back as parts, each a list of positions in map units around the 
 The editor works out the normals and places the model by the entity's `origin`, `angles` or `angle`, and `scale`.
 A model's `hulls` are the convex pieces a player collides with in place of its triangles, each a list of corners, as a Source `.phy` keeps them: an empty list collides with nothing, and `none` leaves the triangles to collide.
 A part's `lightmap-uvs` without a `lightmap` are a second UV set.
+A part's `shading` says how a game lights it: `lit` by the scene, `unlit` not at all, so it shows its texture as it is, or `glow` by the scene with its texture glowing on top.
 When the editor saves the model as a `.glb` for a game, such as a ported map's props, the hulls go in its root `extras` as `mapcraft_hulls`, the second UV set in `TEXCOORD_1`, and every material's `extras` set `mapcraft_specular` to 0, since a model that is only pictures has no shine.
+An `unlit` part's material carries the `KHR_materials_unlit` extension, and a `glow` part's names its texture as its `emissiveTexture` too.
 A model that fails to load shows as the entity's box, with the plugin's message in the Output panel.
 A plugin that reads no models leaves `models` empty and returns an error from `load-model`.
 The Models tab lists the glTF files in the SDK's model folders and the paths `list-models` returns, such as models packed in a game's archives; a plugin with none returns an empty list.
@@ -247,7 +249,7 @@ A Python plugin carries its own interpreter, so it is about 18 MB and takes a co
 
 ## Versioning
 
-The WIT package is `mapcraft:plugin@0.6.0`.
+The WIT package is `mapcraft:plugin@0.7.0`.
 Until 1.0 the API may change between releases, and a plugin built for another API version is not loaded and the Output panel asks for it to be rebuilt.
 Version 0.2.0 added face `attrs` and `disp` and material `uv-scale`, `pixelated` and `blend`, so a plugin built for 0.1, in an SDK or in the user's plugins folder, is not loaded and the Output panel asks for it to be rebuilt against 0.2.
 Version 0.3.0 added material `folder`, so a plugin built for 0.2 is not loaded until it is rebuilt against 0.3; a plugin that does not group its materials sets it to `none`.
@@ -256,3 +258,4 @@ The `embed` interface and the `embedding-plugin` world are an optional part of 0
 Version 0.4.0 added `list-models` and `compile-issues`, so a plugin built for 0.3 is not loaded until it is rebuilt against 0.4; a plugin with no packaged models or compile messages returns empty lists.
 Version 0.5.0 added group `hidden` and importer `sdk`, so a plugin built for 0.4 is not loaded until it is rebuilt against 0.5; a plugin whose groups all start visible sets `hidden` to `false`, and an importer whose files belong to no particular SDK sets `sdk` to `none`.
 Version 0.6.0 added displacement `offsets`, output `lighting` and model `hulls`, so a plugin built for 0.5 is not loaded until it is rebuilt against 0.6; a plugin with none of them sets `offsets` and `lighting` to empty lists and `hulls` to `none`.
+Version 0.7.0 added model part `shading`, so a plugin built for 0.6 is not loaded until it is rebuilt against 0.7; a plugin whose models are all lit by the scene sets it to `lit`.

@@ -28,6 +28,15 @@ pub struct Picture {
     pub rgba: Vec<u8>,
 }
 
+/// How a game lights a model's part: by the scene, not at all, or by the scene with its texture glowing on top.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shading {
+    #[default]
+    Lit,
+    Unlit,
+    Glow,
+}
+
 /// Triangles sharing one texture and color.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelPart {
@@ -46,6 +55,7 @@ pub struct ModelPart {
     pub edges: Vec<[u32; 2]>,
     /// Index into `Model::nodes` of the glTF node it hangs from.
     pub node: Option<usize>,
+    pub shading: Shading,
 }
 
 /// A glTF node of a model, which a prop's `mesh.<name>.` keys move, hide or collide differently.
@@ -414,6 +424,10 @@ pub fn load_gltf(name: &str, bytes: &[u8], read: &dyn Fn(&str) -> Option<Vec<u8>
             let base = pbr.and_then(|p| p.base_color_texture.as_ref());
             let image = base.and_then(|t| doc.root.get(t.index)).map(|t| t.source.value());
             let uvs = attr(json::mesh::Semantic::TexCoords(base.map_or(0, |t| t.tex_coord))).and_then(|a| doc.read(a, 2));
+            let uv2 = attr(json::mesh::Semantic::TexCoords(1)).and_then(|a| doc.read(a, 2)).filter(|v| v.len() == 2 * n);
+            let unlit = material.and_then(|m| m.extensions.as_ref()).is_some_and(|e| e.unlit.is_some());
+            // Only the base texture as its own glow: another emissive map lights just the texels it covers.
+            let glows = material.and_then(|m| m.emissive_texture.as_ref()).zip(base).is_some_and(|(e, b)| e.index == b.index);
             let normals = attr(json::mesh::Semantic::Normals).and_then(|a| doc.read(a, 3)).filter(|v| v.len() == 3 * n);
             triangles += tris.len();
             if triangles > MAX_TRIANGLES {
@@ -443,10 +457,17 @@ pub fn load_gltf(name: &str, bytes: &[u8], read: &dyn Fn(&str) -> Option<Vec<u8>
                     || pos.iter().map(|p| [p.x as f32, p.y as f32]).collect(),
                     |v| v.as_chunks::<2>().0.iter().map(|c| c.map(|x| x as f32)).collect(),
                 ),
-                uv2: Vec::new(),
+                uv2: uv2.map_or_else(Vec::new, |v| v.as_chunks::<2>().0.iter().map(|c| c.map(|x| x as f32)).collect()),
                 indices: tris.into_iter().flatten().collect(),
                 edges,
                 node: slot(node),
+                shading: if unlit {
+                    Shading::Unlit
+                } else if glows {
+                    Shading::Glow
+                } else {
+                    Shading::Lit
+                },
             });
         }
     }
@@ -547,6 +568,7 @@ pub struct MeshPart {
     /// A second UV set, one per position or none.
     pub uv2: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
+    pub shading: Shading,
 }
 
 /// A model from triangles a plugin read. Corners in the same place share their normal where the
@@ -582,6 +604,7 @@ pub fn mesh_model(name: &str, parts: Vec<MeshPart>, mut textures: Vec<Picture>) 
             uv2: if p.uv2.len() == n { p.uv2 } else { Vec::new() },
             indices: tris.into_iter().flatten().collect(),
             edges,
+            shading: p.shading,
         });
     }
     model.textures = Arc::new(textures);

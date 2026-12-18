@@ -174,6 +174,8 @@ pub struct Project {
     /// The mapper's Lit maps and values, by material name.
     pub lit: BTreeMap<String, LitMaps>,
     descriptors: BTreeMap<String, Material>,
+    /// The shown bake's light for each vertex of the props whose `vertex_light` key names the entry.
+    pub(crate) vertex_light: Vec<std::sync::Arc<Vec<[f32; 3]>>>,
 }
 
 /// Materials plugins listed on a worker thread, and what they logged.
@@ -821,6 +823,10 @@ impl EntityStyle for Project {
     fn model(&self, e: &mapcraft_map::Entity) -> Option<std::sync::Arc<mapcraft_render::Model>> {
         // ponytail: edits are applied on every call; cache by the prop's mesh keys if large edited props get slow.
         self.models.get(&self.model_path(e)?).map(|m| mapcraft_render::edited_model(&m, e))
+    }
+
+    fn vertex_light(&self, e: &mapcraft_map::Entity) -> Option<std::sync::Arc<Vec<[f32; 3]>>> {
+        self.vertex_light.get(e.get("vertex_light")?.trim().parse::<usize>().ok()?).cloned()
     }
 }
 

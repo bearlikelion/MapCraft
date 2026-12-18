@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
+use crate::mdl::Shading;
 use crate::{lzma, u16_at, u32_at, vmt, vtf};
 
 /// Game files the plugin may read: the host in the editor, the disk in tests.
@@ -411,11 +412,22 @@ impl<'a> Library<'a> {
     /// Whether SourceGD lights a prop's material by VRAD's vertex colors: not an unlit, glowing, additive or fogless one, a cutout only when it draws both sides and a blended one only when it does not.
     pub fn takes_vertex_light(&self, material: &str) -> bool {
         let set = |key: &str| self.any_vmt(material, &|t| on(t, key));
-        let unlit = self.any_vmt(material, &|t| matches!(t.first(), Some(Token::Text(s)) if s.eq_ignore_ascii_case("unlitgeneric")));
-        if unlit || set("$selfillum") || set("$additive") || set("$nofog") {
+        if self.shading(material) != Shading::Lit || set("$additive") || set("$nofog") {
             return false;
         }
         if set("$alphatest") { set("$nocull") } else { !((set("$translucent") || self.any_vmt(material, &faint)) && set("$nocull")) }
+    }
+
+    /// How SourceGD's material for a prop is lit: an `UnlitGeneric` one not at all, a `$selfillum` one with its texture glowing on top.
+    pub fn shading(&self, material: &str) -> Shading {
+        let unlit = self.any_vmt(material, &|t| matches!(t.first(), Some(Token::Text(s)) if s.eq_ignore_ascii_case("unlitgeneric")));
+        if unlit {
+            Shading::Unlit
+        } else if self.any_vmt(material, &|t| on(t, "$selfillum")) {
+            Shading::Glow
+        } else {
+            Shading::Lit
+        }
     }
 
     /// Whether a `.vmt` of the material passes `test`: its own, or one a patch includes.
@@ -752,6 +764,8 @@ mod tests {
         let lit = |m: &str| library.takes_vertex_light(m);
         assert!(lit("models/crate") && lit("models/leaf") && lit("models/missing"));
         assert!(!lit("models/squirrel") && !lit("models/glass") && !lit("models/neon") && !lit("models/lamp"));
+        let shading = ["models/crate", "models/missing", "models/neon", "models/lamp"].map(|m| library.shading(m));
+        assert_eq!(shading, [Shading::Lit, Shading::Lit, Shading::Unlit, Shading::Glow]);
     }
 
     #[test]

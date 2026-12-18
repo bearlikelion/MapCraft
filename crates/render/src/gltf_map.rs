@@ -150,7 +150,7 @@ pub fn export_glb(
     if objects.is_empty() {
         return Err("nothing visible to export".into());
     }
-    write_glb(&objects, picture, units_per_meter, None, false)
+    write_glb(&objects, picture, &|_| crate::Shading::Lit, units_per_meter, None, false)
 }
 
 fn fan(corners: usize) -> Vec<[usize; 3]> {
@@ -205,7 +205,8 @@ pub fn model_glb(model: &crate::Model, units_per_meter: f64) -> Result<Vec<u8>, 
     }
     let object = Object { name: model.name.clone(), parent: None, parts };
     let picture = |name: &str| (0..model.textures.len()).find(|&i| model.texture_name(i) == name).and_then(|i| model.textures.get(i).cloned());
-    write_glb(&[object], &picture, units_per_meter, model.hulls.as_deref(), true)
+    let shading = |name: &str| model.parts.iter().find(|p| model.texture_name(p.texture) == name).map_or(crate::Shading::Lit, |p| p.shading);
+    write_glb(&[object], &picture, &shading, units_per_meter, model.hulls.as_deref(), true)
 }
 
 fn png(p: &Picture) -> Option<Vec<u8>> {
@@ -219,6 +220,7 @@ fn png(p: &Picture) -> Option<Vec<u8>> {
 fn write_glb(
     objects: &[Object],
     picture: &dyn Fn(&str) -> Option<Picture>,
+    shading: &dyn Fn(&str) -> crate::Shading,
     units_per_meter: f64,
     hulls: Option<&[Vec<DVec3>]>,
     matte: bool,
@@ -226,6 +228,7 @@ fn write_glb(
     let mut buf = Buffer::default();
     let (mut materials, mut images, mut textures) = (Vec::new(), Vec::new(), Vec::new());
     let mut material_of: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut unlit = false;
     let names: BTreeSet<&str> = objects.iter().flat_map(|o| o.parts.keys().map(String::as_str)).collect();
     for name in names {
         let mut pbr = json!({ "metallicFactor": 0.0, "roughnessFactor": 1.0 });
@@ -240,6 +243,18 @@ fn write_glb(
                 textures.push(json!({ "source": images.len() - 1 }));
                 pbr["baseColorTexture"] = json!({ "index": textures.len() - 1 });
             }
+        }
+        match shading(name) {
+            crate::Shading::Unlit => {
+                material["extensions"] = json!({ "KHR_materials_unlit": {} });
+                unlit = true;
+            }
+            // Godot shows an emissive texture as it is, and glTF as the factor times it.
+            crate::Shading::Glow if !pbr["baseColorTexture"].is_null() => {
+                material["emissiveTexture"] = pbr["baseColorTexture"].clone();
+                material["emissiveFactor"] = json!([1.0, 1.0, 1.0]);
+            }
+            _ => {}
         }
         material["pbrMetallicRoughness"] = pbr;
         if matte {
@@ -303,6 +318,9 @@ fn write_glb(
     if !images.is_empty() {
         root["images"] = json!(images);
         root["textures"] = json!(textures);
+    }
+    if unlit {
+        root["extensionsUsed"] = json!(["KHR_materials_unlit"]);
     }
     // The Godot addon collides a model with these, each a flat list of corners, in place of its meshes.
     if let Some(hulls) = hulls {
@@ -593,6 +611,7 @@ mod tests {
             uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
             uv2: Vec::new(),
             indices: vec![0, 1, 2],
+            shading: crate::Shading::Lit,
         };
         let mut model = crate::mesh_model("props/crate.mdl", vec![part], vec![red.clone()]).unwrap();
         let glb = model_glb(&model, UPM).unwrap();
@@ -600,7 +619,17 @@ mod tests {
         assert!(!glb.windows(10).any(|w| w == b"TEXCOORD_1"));
         assert!(glb.windows(23).any(|w| w == b"\"mapcraft_specular\":0.0"), "a model of pictures has no shine");
         model.parts[0].uv2 = vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]];
-        assert!(model_glb(&model, UPM).unwrap().windows(10).any(|w| w == b"TEXCOORD_1"), "a second UV set is kept");
+        let lit = model_glb(&model, UPM).unwrap();
+        assert!(lit.windows(10).any(|w| w == b"TEXCOORD_1"), "a second UV set is kept");
+        assert_eq!(crate::load_gltf("props/crate.glb", &lit, &|_| None, UPM).unwrap().parts[0].uv2, model.parts[0].uv2, "and loads back");
+        for shading in [crate::Shading::Unlit, crate::Shading::Glow, crate::Shading::Lit] {
+            model.parts[0].shading = shading;
+            let glb = model_glb(&model, UPM).unwrap();
+            let has = |text: &[u8]| glb.windows(text.len()).any(|w| w == text);
+            assert_eq!(has(b"\"extensionsUsed\":[\"KHR_materials_unlit\"]"), shading == crate::Shading::Unlit);
+            assert_eq!(has(b"\"emissiveTexture\":{\"index\":0}"), shading == crate::Shading::Glow);
+            assert_eq!(crate::load_gltf("props/crate.glb", &glb, &|_| None, UPM).unwrap().parts[0].shading, shading, "how a part is lit survives the trip");
+        }
         model.parts[0].uv2.clear();
         let hulled = crate::Model { hulls: Some(vec![vec![DVec3::ZERO, DVec3::X * UPM, DVec3::Y * UPM, DVec3::Z * UPM]]), ..model.clone() };
         let json = String::from_utf8_lossy(&model_glb(&hulled, UPM).unwrap()).replace("-0.0", "0.0");
@@ -621,6 +650,7 @@ mod tests {
             uvs: vec![[0.0; 2]; 3],
             uv2: Vec::new(),
             indices: vec![0, 1, 2],
+            shading: crate::Shading::Lit,
         };
         let glb = model_glb(&crate::mesh_model("leaf.mdl", vec![part], vec![leaf]).unwrap(), UPM).unwrap();
         assert!(glb.windows(6).any(|w| w == b"\"MASK\""), "see-through textures cut out");
@@ -670,7 +700,7 @@ mod tests {
             part.indices.chunks_mut(3).for_each(|t| t.swap(1, 2));
         }
         let object = Object { name: "Blockout".into(), parent: None, parts: BTreeMap::from([("dev/a".to_string(), part)]) };
-        write_glb(&[object], &|_| None, UPM, None, false).unwrap()
+        write_glb(&[object], &|_| None, &|_| crate::Shading::Lit, UPM, None, false).unwrap()
     }
 
     #[test]

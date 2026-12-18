@@ -21,7 +21,7 @@ mod world;
 use std::cell::RefCell;
 
 use mapcraft::plugin::host;
-use mapcraft::plugin::types::{ImporterSpec, ModelPart, Vec3};
+use mapcraft::plugin::types::{ImporterSpec, ModelPart, Shading, Vec3};
 
 wit_bindgen::generate!({ path: "../../wit", world: "plugin" });
 
@@ -137,6 +137,11 @@ impl Guest for SourceBsp {
                 material: Some(p.material),
                 lightmap: None,
                 lightmap_uvs: p.mesh.light.iter().map(|i| (*i as f32, 0.0)).collect(),
+                shading: match p.shading {
+                    valve::mdl::Shading::Lit => Shading::Lit,
+                    valve::mdl::Shading::Unlit => Shading::Unlit,
+                    valve::mdl::Shading::Glow => Shading::Glow,
+                },
             })
             .collect();
         let hulls = model.hulls.into_iter().map(|h| h.into_iter().map(|[x, y, z]| Vec3 { x, y, z }).collect()).collect();

@@ -105,6 +105,16 @@ pub struct PluginModelPart {
     pub lightmap: Option<usize>,
     /// One coordinate per position or none; without a `lightmap` they are the model's second UV set.
     pub lightmap_uvs: Vec<[f32; 2]>,
+    pub shading: Shading,
+}
+
+/// How a game lights a model's part: by the scene, not at all, or by the scene with its texture glowing on top.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shading {
+    #[default]
+    Lit,
+    Unlit,
+    Glow,
 }
 
 mod bindings {
@@ -112,7 +122,7 @@ mod bindings {
 }
 
 /// The `wit/plugin.wit` package version plugins must import.
-pub const API: &str = "0.6.0";
+pub const API: &str = "0.7.0";
 
 use bindings::Plugin as Bindings;
 use bindings::mapcraft::plugin::{host, types};
