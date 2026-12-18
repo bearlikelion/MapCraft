@@ -35,7 +35,7 @@ const GROUPS: [(&str, bool); 8] = [
 ];
 
 /// What an import produced, with counts for the log.
-pub struct Import {
+pub struct Import<'a> {
     pub output: Output,
     pub world_brushes: usize,
     pub ramps: usize,
@@ -51,8 +51,8 @@ pub struct Import {
     /// Materials whose texture came from the map's pakfile, from the game's files, or from neither.
     pub textures: (usize, usize, usize),
     pub game_files: bool,
-    /// The map's embedded files, a zip, for the full-size pictures and models asked for after the import.
-    pub pak: Vec<u8>,
+    /// The map's embedded files, a zip, for the full-size pictures and models asked for after the import; part of the file unless it packs them.
+    pub pak: Cow<'a, [u8]>,
     pub warnings: Vec<String>,
     /// Worldspawn's key values, as the map's compiler left them.
     pub world: Vec<(String, String)>,
@@ -104,7 +104,7 @@ fn is_tool(brush: &Brush) -> bool {
     faces.iter().all(|f| f.material.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("tools/")))
 }
 
-pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
+pub(crate) fn import<'a>(file: &'a [u8], files: &dyn Files) -> Result<Import<'a>, String> {
     let bsp = Bsp::open(file)?;
     let (mut texinfos, texdata) = texinfos(&bsp)?;
     let mut warnings = Vec::new();
@@ -332,7 +332,7 @@ pub(crate) fn import(file: &[u8], files: &dyn Files) -> Result<Import, String> {
         dropped_brushes: dropped,
         textures,
         game_files: library.has_game_files(),
-        pak: pak.to_vec(),
+        pak,
         warnings,
         world: world_keys,
     })

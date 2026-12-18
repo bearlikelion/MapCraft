@@ -58,11 +58,11 @@ fn group<'a>(import: &'a Import, name: &str) -> Option<&'a Group> {
     import.output.groups.iter().find(|g| g.name == name)
 }
 
-fn world(import: &Import) -> Vec<&Brush> {
+fn world<'a>(import: &'a Import) -> Vec<&'a Brush> {
     ["World", "Skybox3D", "BrushCollision", "LadderCollision"].iter().filter_map(|n| group(import, n)).flat_map(|g| &g.brushes).collect()
 }
 
-fn entities(import: &Import) -> Vec<&Entity> {
+fn entities<'a>(import: &'a Import) -> Vec<&'a Entity> {
     import.output.groups.iter().flat_map(|g| &g.entities).collect()
 }
 

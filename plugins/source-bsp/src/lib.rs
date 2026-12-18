@@ -18,6 +18,7 @@ mod tests;
 mod water;
 mod world;
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 
 use mapcraft::plugin::host;
@@ -71,12 +72,11 @@ impl Guest for SourceBsp {
         Err(format!("unknown command {id}"))
     }
 
-    fn import_file(importer: String, name: String, data: Vec<u8>, _context: Context) -> Result<Output, String> {
+    fn import_file(importer: String, name: String, mut data: Vec<u8>, _context: Context) -> Result<Output, String> {
         if importer != "bsp" {
             return Err(format!("unknown importer {importer}"));
         }
         let mut map = import::import(&data, &HostFiles).map_err(|e| format!("{name}: {e}"))?;
-        PAK.set(std::mem::take(&mut map.pak));
         map.output.entities.push(import::world_entity(&map.world, &name));
         for warning in &map.warnings {
             host::log(&format!("{name}: {warning}"));
@@ -99,7 +99,20 @@ impl Guest for SourceBsp {
         if !map.game_files && missing > 0 {
             host::log(&format!("{name}: set the SDK's Counter-Strike: Source folder to load the game's own textures"));
         }
-        Ok(map.output)
+        let output = map.output;
+        let pak = match map.pak {
+            Cow::Owned(unpacked) => unpacked,
+            Cow::Borrowed(pak) => {
+                let at = data.subslice_range(pak).unwrap_or_default();
+                // Cut in place: a copy of a big map's files does not fit in the plugin's memory beside the file.
+                data.truncate(at.end);
+                data.drain(..at.start);
+                data.shrink_to_fit();
+                data
+            }
+        };
+        PAK.set(pak);
+        Ok(output)
     }
 
     fn list_materials() -> Result<Vec<MaterialInfo>, String> {

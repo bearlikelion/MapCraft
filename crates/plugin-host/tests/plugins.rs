@@ -451,3 +451,20 @@ fn source_embeds_pictures_in_a_bsp() {
     );
     assert!(p.embed("nope", vec![], vec![]).is_err());
 }
+
+/// A map that is mostly embedded files imports within the memory an import gets, where a copy of them does not fit beside the file, and again while the plugin holds the first one's.
+#[test]
+fn a_bsp_of_mostly_embedded_files_imports_twice() {
+    let host = Host::new().unwrap();
+    let Some(mut p) = load(&host, "source-bsp", Vfs::default()) else { return };
+    let (header, pak) = (8 + 64 * 16 + 4, 272usize << 20);
+    let mut bsp = vec![0u8; header + pak];
+    bsp[..4].copy_from_slice(b"VBSP");
+    bsp[4] = 20;
+    let lump = 8 + 40 * 16;
+    bsp[lump..lump + 4].copy_from_slice(&(header as u32).to_le_bytes());
+    bsp[lump + 4..lump + 8].copy_from_slice(&(pak as u32).to_le_bytes());
+    for _ in 0..2 {
+        p.import("bsp", "big.bsp", &bsp, &ctx()).unwrap();
+    }
+}

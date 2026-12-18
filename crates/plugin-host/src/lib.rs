@@ -12,7 +12,7 @@ use std::path::Path;
 
 use mapcraft_sdk::Vfs;
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable, TypedFunc};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime::{Config, Engine, ResourceLimiter, Store};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 pub use convert::{CommandSpec, Context, ImporterSpec, Manifest, ParamKind, ParamSpec};
@@ -198,9 +198,33 @@ fn wasm_err(e: impl std::fmt::Display) -> PluginError {
 struct State {
     wasi: WasiCtx,
     table: ResourceTable,
-    limits: StoreLimits,
+    limits: Limits,
     vfs: Vfs,
     log: Vec<String>,
+}
+
+/// A plugin's memory cap, and the most memory it has taken so far.
+struct Limits {
+    cap: usize,
+    held: usize,
+}
+
+impl ResourceLimiter for Limits {
+    fn memory_growing(&mut self, _current: usize, desired: usize, _maximum: Option<usize>) -> wasmtime::Result<bool> {
+        let allow = desired <= self.cap;
+        if allow {
+            self.held = self.held.max(desired);
+        }
+        Ok(allow)
+    }
+
+    fn table_growing(&mut self, _current: usize, _desired: usize, _maximum: Option<usize>) -> wasmtime::Result<bool> {
+        Ok(true)
+    }
+
+    fn instances(&self) -> usize {
+        16
+    }
 }
 
 impl WasiView for State {
@@ -280,13 +304,7 @@ impl Host {
         if let Some(v) = versions.find(|v| v != API) {
             return Err(PluginError::OldApi(v));
         }
-        let state = State {
-            wasi: WasiCtx::builder().build(),
-            table: ResourceTable::new(),
-            limits: StoreLimitsBuilder::new().memory_size(MEMORY).instances(16).build(),
-            vfs,
-            log: Vec::new(),
-        };
+        let state = State { wasi: WasiCtx::builder().build(), table: ResourceTable::new(), limits: Limits { cap: MEMORY, held: 0 }, vfs, log: Vec::new() };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
         store.set_fuel(FUEL).map_err(wasm_err)?;
@@ -400,7 +418,7 @@ impl Plugin {
         let size = data.len() + pictures.iter().map(|(_, p)| p.rgba.len()).sum::<usize>();
         // The plugin holds the file and every picture, and writes a bigger copy.
         let cap = size.saturating_mul(3).saturating_add(IMPORT_HEADROOM).clamp(MEMORY, 4 << 30);
-        self.store.data_mut().limits = StoreLimitsBuilder::new().memory_size(cap).instances(16).build();
+        self.store.data_mut().limits.cap = cap;
         self.begin()?;
         self.store.set_fuel(IMPORT_FUEL.max(self.fuel)).map_err(wasm_err)?;
         let pictures = pictures.into_iter().map(|(name, p)| (name, types::Image { width: p.width, height: p.height, rgba: p.rgba })).collect();
@@ -417,9 +435,9 @@ impl Plugin {
             return Err(PluginError::UnknownCommand(self.manifest.id.clone(), importer.into()));
         }
         let wit_ctx = types::Context { grid: ctx.grid, material: ctx.material.clone(), game: ctx.game.clone() };
-        // The plugin holds the whole file, so big maps need more than the usual cap; wasm32 tops out at 4 GiB.
-        let cap = data.len().saturating_add(IMPORT_HEADROOM).clamp(MEMORY, 4 << 30);
-        self.store.data_mut().limits = StoreLimitsBuilder::new().memory_size(cap).instances(16).build();
+        // The plugin holds the whole file beside what it kept of the last one, so big maps need more than the usual cap; wasm32 tops out at 4 GiB.
+        let cap = self.store.data().limits.held.saturating_add(data.len()).saturating_add(IMPORT_HEADROOM).clamp(MEMORY, 4 << 30);
+        self.store.data_mut().limits.cap = cap;
         self.begin()?;
         self.store.set_fuel(IMPORT_FUEL.max(self.fuel)).map_err(wasm_err)?;
         // A big import's brushes can pass wasmtime's default 128 MiB per call; the memory cap still bounds them.
