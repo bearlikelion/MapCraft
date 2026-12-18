@@ -12,7 +12,12 @@ use crate::light::exp32;
 use crate::mapcraft::plugin::types::Entity;
 
 /// The flag that keeps VRAD's vertex lighting off a static prop.
-const NO_VERTEX_LIGHTING: u8 = 0x40;
+const NO_VERTEX_LIGHTING: u32 = 0x40;
+
+/// A prop's flags: the 2013 SDK's 72 byte version 10 keeps them as a word after the fade fields and pads the byte after `solid`, where every other layout keeps them.
+fn prop_flags(r: &[u8], version: u16) -> u32 {
+    if version == 10 && (72..76).contains(&r.len()) { u32_at(r, 64) } else { u32::from(r.get(31).copied().unwrap_or(0)) }
+}
 
 /// A prop's `.vhv` as ColorRGBExp32 light: VRAD's color per vertex of its finest level of detail, in the file's order; `None` for a file that is not one.
 fn vertex_light(vhv: &[u8]) -> Option<Vec<u8>> {
@@ -39,14 +44,14 @@ pub(crate) type Place = (DVec3, Vec<usize>);
 /// `prop_static` entities, the vertex light their `vertex_light` keys count into, and each prop's place.
 pub(crate) type Props = (Vec<Entity>, Vec<Vec<u8>>, Vec<Place>);
 
-/// The props of the `sprp` game lump; every version keeps the fields read here at the same offsets. `read` finds a file the map embeds.
+/// The props of the `sprp` game lump; every version keeps the fields read here at the same offsets, but for its flags. `read` finds a file the map embeds.
 pub(crate) fn static_props(bsp: &Bsp, hdr: bool, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Props, String> {
     let dir = bsp.lump(GAME_LUMP)?;
     let count = index(i32_at(&dir, 0));
     let Some(entry) = dir.get(4..).unwrap_or_default().as_chunks::<16>().0.iter().take(count).find(|e| u32_at(*e, 0) == STATIC_PROPS) else {
         return Ok(Default::default());
     };
-    let (flags, offset, length) = (u16_at(entry, 4), index(i32_at(entry, 8)), index(i32_at(entry, 12)));
+    let (flags, version, offset, length) = (u16_at(entry, 4), u16_at(entry, 6), index(i32_at(entry, 8)), index(i32_at(entry, 12)));
     let raw = bsp.file.get(offset..).unwrap_or_default();
     let body: Cow<[u8]> = if flags & 1 != 0 && raw.starts_with(b"LZMA") {
         Cow::Owned(unlzma(raw).map_err(|e| format!("static props: {e}"))?)
@@ -97,7 +102,7 @@ pub(crate) fn static_props(bsp: &Bsp, hdr: bool, read: &dyn Fn(&str) -> Option<V
                 properties.push(("collision".into(), "none".into()));
             }
             let files = if hdr { [format!("sp_hdr_{n}.vhv"), format!("sp_{n}.vhv")] } else { [format!("sp_{n}.vhv"), format!("sp_hdr_{n}.vhv")] };
-            let lit = r.get(31).is_some_and(|flags| flags & NO_VERTEX_LIGHTING == 0);
+            let lit = prop_flags(r, version) & NO_VERTEX_LIGHTING == 0;
             if let Some(light) = files.iter().filter(|_| lit).find_map(|f| read(f)).and_then(|vhv| vertex_light(&vhv)) {
                 properties.push(("vertex_light".into(), lights.len().to_string()));
                 lights.push(light);
@@ -134,5 +139,17 @@ mod tests {
             vertex_light(&vhv[..cut]);
         }
         assert_eq!(vertex_light(&[0; 64]), None);
+    }
+
+    #[test]
+    fn version_10_keeps_its_flags_after_the_fade_fields() {
+        let mut r = [0u8; 72];
+        r[31] = NO_VERTEX_LIGHTING as u8;
+        assert_eq!(prop_flags(&r, 10) & NO_VERTEX_LIGHTING, 0, "the byte after solid is padding there");
+        r[64] = NO_VERTEX_LIGHTING as u8;
+        assert_ne!(prop_flags(&r, 10) & NO_VERTEX_LIGHTING, 0);
+        r[64] = 0;
+        assert_ne!(prop_flags(&r[..64], 6) & NO_VERTEX_LIGHTING, 0, "older versions keep them in that byte");
+        assert_ne!(prop_flags(&[&r[..], &[0; 4]].concat(), 10) & NO_VERTEX_LIGHTING, 0, "and so does CS:GO's wider version 10");
     }
 }
