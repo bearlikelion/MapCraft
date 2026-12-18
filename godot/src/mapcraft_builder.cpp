@@ -36,6 +36,7 @@
 #include <godot_cpp/classes/packed_scene.hpp>
 #include <godot_cpp/classes/procedural_sky_material.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
+#include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/shader.hpp>
 #include <godot_cpp/classes/shader_material.hpp>
 #include <godot_cpp/classes/sky.hpp>
@@ -50,6 +51,8 @@
 
 #include "mapcraft_pack.h"
 #include "mapcraft_sky_view.h"
+
+#include <cstring>
 
 namespace godot {
 
@@ -176,6 +179,13 @@ double number_key(const Dictionary &p_properties, const String &p_key, double p_
 
 // Map units across one mesh chunk, so the camera culls the world piece by piece.
 const double CHUNK_SIZE = 2048.0;
+// A world in more chunks than this doubles their size until it fits, since each chunk is a draw call per material.
+const int MAX_CHUNKS = 32;
+// Texels across the texture of every prop's baked vertex light, and the most rows it grows to.
+const int VERTEX_LIGHT_WIDTH = 2048;
+const int VERTEX_LIGHT_ROWS = 16384;
+// Godot keeps 16 entries of its global shader buffer for each instance with an instance uniform; 32 leaves the game half.
+const int BUFFER_ENTRIES_PER_INSTANCE = 32;
 // Map units a decal sits above its face, as SourceGD lifts overlays so they never flicker.
 const double DECAL_LIFT = 0.1;
 const int MAX_DECAL_ORDER = 3;
@@ -1107,7 +1117,12 @@ class Builder {
 	bool linear_blend = false;
 	HashMap<uint64_t, Ref<Material>> prelit_materials;
 	HashMap<uint64_t, Ref<Material>> vertex_lit_materials;
-	HashMap<uint64_t, Array> model_arrays;
+	HashMap<String, Ref<Shader>> vertex_lit_shaders;
+	// The largest vertex light id each model surface counts to, or -1 for a surface with none.
+	HashMap<uint64_t, int64_t> model_light_ids;
+	Vector<int64_t> vertex_light_starts;
+	int64_t vertex_lit_slots = 0;
+	Ref<ImageTexture> vertex_light_texture;
 	HashMap<int, Ref<Texture2D>> prelit_pages;
 	bool warned_missing_shaders = false;
 	// The layer or group being built and its brushes; trimesh triangles stay the root's so ramps meet without seams.
@@ -1122,6 +1137,8 @@ class Builder {
 	HashSet<uint64_t> twins;
 	// The chunk of the brush being added, appended to its surface keys.
 	String chunk;
+	String sorted_chunk;
+	double chunk_size = CHUNK_SIZE;
 	PackedVector3Array occluder_points;
 	PackedInt32Array occluder_indices;
 	int brush_count = 0;
@@ -1171,9 +1188,14 @@ class Builder {
 	Ref<Material> variant(const String &p_a, const String &p_b, AntiTile p_mode, Vector2 &r_size);
 	Ref<Material> prelit_material(const Ref<Material> &p_base, int p_slice);
 	void apply_vertex_light(Node3D *p_model, const Dictionary &p_properties);
+	int64_t vertex_light_start(int64_t p_entry);
+	Ref<Material> vertex_lit_material(const Ref<Material> &p_material, int64_t p_offset);
 	bool add_brush(const Dictionary &p_brush, Surfaces *p_surfaces, Vector<Shape> *p_hulls, bool p_world = false, bool p_occluder = false, bool p_solid = true);
 	void gather_solids(const Dictionary &p_node, Vector<Solid> &r_solids, int p_depth) const;
 	void find_twins(const Dictionary &p_world);
+	void gather_brush_corners(const Dictionary &p_node, PackedVector3Array &r_corners, int p_depth) const;
+	void size_chunks(const Dictionary &p_world);
+	void set_chunk(const Vector3 &p_center);
 	void add_displacement(const Dictionary &p_face, const Array &p_grid, Surfaces *p_surfaces, PackedVector3Array &r_triangles, uint64_t p_node, int p_index);
 	Ref<SurfaceTool> surface_for(Surfaces &p_surfaces, const String &p_key, const Ref<Material> &p_material);
 	Ref<ShaderMaterial> embedded_shader(const Dictionary &p_node, Shader::Mode p_mode);
@@ -1502,15 +1524,133 @@ Ref<BaseMaterial3D> unlit_copy(const Ref<Material> &p_base, const Vector3 &p_lig
 	return unlit;
 }
 
+// Where an entry of the map's vertex light starts in the texture every vertex-lit material reads, or -1 for one past its last row.
+int64_t Builder::vertex_light_start(int64_t p_entry) {
+	if (vertex_light_starts.is_empty()) {
+		vertex_lit_slots = int64_t(ProjectSettings::get_singleton()->get_setting("rendering/limits/global_shader_variables/buffer_size", 65536)) / BUFFER_ENTRIES_PER_INSTANCE;
+		PackedByteArray texels;
+		for (const PackedByteArray &light : lighting.vertex_light) {
+			const int64_t at = texels.size() / 4;
+			const bool fits = at + light.size() / 4 <= int64_t(VERTEX_LIGHT_WIDTH) * VERTEX_LIGHT_ROWS;
+			vertex_light_starts.push_back(fits ? at : -1);
+			if (fits) {
+				texels.append_array(light.slice(0, light.size() / 4 * 4));
+			}
+		}
+		const int64_t filled = texels.size();
+		const int64_t rows = (filled / 4 + VERTEX_LIGHT_WIDTH - 1) / VERTEX_LIGHT_WIDTH;
+		texels.resize(rows * VERTEX_LIGHT_WIDTH * 4);
+		if (texels.size() > filled) {
+			memset(texels.ptrw() + filled, 0, texels.size() - filled);
+		}
+		if (rows > 0) {
+			vertex_light_texture = ImageTexture::create_from_image(Image::create_from_data(VERTEX_LIGHT_WIDTH, int32_t(rows), false, Image::FORMAT_RGBE9995, texels));
+		}
+	}
+	return vertex_light_texture.is_valid() ? vertex_light_starts[p_entry] : -1;
+}
+
+const char *VERTEX_LIT_SHADER = R"(shader_type spatial;
+render_mode $modes;
+
+const int LIGHT_WIDTH = $width;
+
+group_uniforms surface;
+uniform vec4 albedo : source_color = vec4(1.0);
+uniform sampler2D albedo_texture : source_color, hint_default_white, $filter, $repeat;
+uniform vec3 uv1_scale = vec3(1.0);
+uniform vec3 uv1_offset = vec3(0.0);
+uniform float alpha_scissor_threshold : hint_range(0.0, 1.0) = 0.5;
+
+group_uniforms light;
+uniform sampler2D light_texture : hint_default_white, filter_nearest, repeat_disable;
+uniform float light_peak = 8.0;
+uniform float light_gain = 1.0;
+group_uniforms;
+$offset int light_offset = 0;
+
+varying vec3 baked_light;
+
+
+void vertex() {
+	UV = UV * uv1_scale.xy + uv1_offset.xy;
+	int at = light_offset + int(UV2.x + 0.5);
+	vec3 light = texelFetch(light_texture, ivec2(at % LIGHT_WIDTH, at / LIGHT_WIDTH), 0).rgb;
+	baked_light = min(light, vec3(light_peak)) * light_gain;
+}
+
+
+void fragment() {
+	vec4 color = albedo * texture(albedo_texture, UV);
+	ALBEDO = color.rgb * baked_light;
+$alpha}
+)";
+
+// A material drawn unlit by the baked light UV2 counts to from the instance's light_offset, or from p_offset in a material of its own.
+Ref<Material> Builder::vertex_lit_material(const Ref<Material> &p_material, int64_t p_offset) {
+	const uint64_t id = p_material->get_instance_id();
+	if (p_offset < 0 && vertex_lit_materials.has(id)) {
+		return vertex_lit_materials[id];
+	}
+	const BaseMaterial3D *base = Object::cast_to<BaseMaterial3D>(p_material.ptr());
+	static const char *const CULL[] = { "cull_back", "cull_front", "cull_disabled" };
+	static const char *const BLEND[] = { "blend_mix", "blend_add", "blend_sub", "blend_mul", "blend_premul_alpha" };
+	static const char *const FILTER[] = { "filter_nearest", "filter_linear", "filter_nearest_mipmap", "filter_linear_mipmap", "filter_nearest_mipmap_anisotropic", "filter_linear_mipmap_anisotropic" };
+	const BaseMaterial3D::Transparency transparency = base->get_transparency();
+	String modes = String("unshaded, ") + CULL[CLAMP(int(base->get_cull_mode()), 0, 2)] + ", " + BLEND[CLAMP(int(base->get_blend_mode()), 0, 4)];
+	if (transparency == BaseMaterial3D::TRANSPARENCY_ALPHA_DEPTH_PRE_PASS) {
+		modes += ", depth_prepass_alpha";
+	}
+	if (base->get_flag(BaseMaterial3D::FLAG_DISABLE_FOG)) {
+		modes += ", fog_disabled";
+	}
+	String alpha = transparency == BaseMaterial3D::TRANSPARENCY_DISABLED ? "" : "\tALPHA = color.a;\n";
+	if (transparency == BaseMaterial3D::TRANSPARENCY_ALPHA_SCISSOR) {
+		alpha += "\tALPHA_SCISSOR_THRESHOLD = alpha_scissor_threshold;\n";
+	} else if (transparency == BaseMaterial3D::TRANSPARENCY_ALPHA_HASH) {
+		alpha += "\tALPHA_HASH_SCALE = 1.0;\n";
+	}
+	const String filter = FILTER[CLAMP(int(base->get_texture_filter()), 0, 5)];
+	const String repeat = base->get_flag(BaseMaterial3D::FLAG_USE_TEXTURE_REPEAT) ? "repeat_enable" : "repeat_disable";
+	const String offset = p_offset < 0 ? "instance uniform" : "uniform";
+	const String key = modes + filter + repeat + alpha + offset;
+	if (!vertex_lit_shaders.has(key)) {
+		Ref<Shader> shader;
+		shader.instantiate();
+		shader->set_code(String(VERTEX_LIT_SHADER).replace("$modes", modes).replace("$width", itos(VERTEX_LIGHT_WIDTH)).replace("$filter", filter).replace("$repeat", repeat).replace("$alpha", alpha).replace("$offset", offset));
+		vertex_lit_shaders[key] = shader;
+	}
+	Ref<ShaderMaterial> lit;
+	lit.instantiate();
+	lit->set_shader(vertex_lit_shaders[key]);
+	lit->set_name(base->get_name());
+	lit->set_shader_parameter("albedo", base->get_albedo());
+	lit->set_shader_parameter("albedo_texture", base->get_texture(BaseMaterial3D::TEXTURE_ALBEDO));
+	lit->set_shader_parameter("uv1_scale", base->get_uv1_scale());
+	lit->set_shader_parameter("uv1_offset", base->get_uv1_offset());
+	lit->set_shader_parameter("alpha_scissor_threshold", base->get_alpha_scissor_threshold());
+	lit->set_shader_parameter("light_texture", vertex_light_texture);
+	lit->set_shader_parameter("light_peak", VERTEX_LIGHT_PEAK);
+	lit->set_shader_parameter("light_gain", prelit_gain > 0.0 ? prelit_gain : 1.0);
+	if (p_offset < 0) {
+		vertex_lit_materials[id] = lit;
+	} else {
+		lit->set_shader_parameter("light_offset", p_offset);
+	}
+	return lit;
+}
+
 // Draws a model unlit by the light baked for each vertex, which UV2 counts into the entry its vertex_light key names.
 void Builder::apply_vertex_light(Node3D *p_model, const Dictionary &p_properties) {
 	const int64_t entry = p_properties.has("vertex_light") ? String(p_properties["vertex_light"]).to_int() : -1;
 	if (entry < 0 || entry >= lighting.vertex_light.size()) {
 		return;
 	}
-	const PackedByteArray &light = lighting.vertex_light[entry];
-	const int64_t count = light.size() / 4;
-	const double gain = prelit_gain > 0.0 ? prelit_gain : 1.0;
+	const int64_t start = vertex_light_start(entry);
+	if (start < 0) {
+		return;
+	}
+	const int64_t count = lighting.vertex_light[entry].size() / 4;
 	TypedArray<Node> meshes = p_model->find_children("*", "MeshInstance3D", true, false);
 	for (int64_t i = 0; i < meshes.size(); i++) {
 		MeshInstance3D *instance = Object::cast_to<MeshInstance3D>(meshes[i]);
@@ -1518,56 +1658,39 @@ void Builder::apply_vertex_light(Node3D *p_model, const Dictionary &p_properties
 		if (mesh.is_null()) {
 			continue;
 		}
-		Ref<ArrayMesh> lit_mesh;
-		lit_mesh.instantiate();
-		Vector<Ref<Material>> materials;
-		bool any = false;
+		HashMap<int, Ref<Material>> lit;
 		for (int s = 0; s < mesh->get_surface_count(); s++) {
 			const uint64_t key = mesh->get_instance_id() * 64 + uint64_t(s);
-			if (!model_arrays.has(key)) {
-				model_arrays[key] = mesh->surface_get_arrays(s);
+			if (!model_light_ids.has(key)) {
+				const Array arrays = mesh->surface_get_arrays(s);
+				const PackedVector2Array ids = arrays.size() == Mesh::ARRAY_MAX ? PackedVector2Array(arrays[Mesh::ARRAY_TEX_UV2]) : PackedVector2Array();
+				int64_t last = -1;
+				for (const Vector2 &id : ids) {
+					// An id that is no count can never be in reach, so it is past every entry.
+					last = id.x > -0.5 && id.x < 1e9 ? MAX(last, int64_t(id.x + 0.5)) : INT64_MAX;
+				}
+				model_light_ids[key] = last;
 			}
-			Array arrays = model_arrays[key].duplicate();
-			if (arrays.size() != Mesh::ARRAY_MAX) {
+			const int64_t last = model_light_ids[key];
+			const Ref<Material> material = instance->get_active_material(s);
+			if (last < 0 || Object::cast_to<BaseMaterial3D>(material.ptr()) == nullptr) {
+				continue;
+			}
+			if (last >= count) {
 				return;
 			}
-			const PackedVector2Array ids = arrays[Mesh::ARRAY_TEX_UV2];
-			Ref<Material> material = instance->get_active_material(s);
-			if (!ids.is_empty() && Object::cast_to<BaseMaterial3D>(material.ptr()) != nullptr) {
-				PackedColorArray colors;
-				colors.resize(ids.size());
-				for (int64_t v = 0; v < ids.size(); v++) {
-					const int64_t at = int64_t(ids[v].x + 0.5);
-					if (at < 0 || at >= count) {
-						return;
-					}
-					const uint32_t rgbe = light.decode_u32(at * 4);
-					const double scale = Math::pow(2.0, double(rgbe >> 27) - 24.0) / VERTEX_LIGHT_PEAK;
-					const Color linear(float((rgbe & 0x1FF) * scale), float(((rgbe >> 9) & 0x1FF) * scale), float(((rgbe >> 18) & 0x1FF) * scale));
-					colors[v] = linear.clamp().linear_to_srgb();
-				}
-				arrays[Mesh::ARRAY_COLOR] = colors;
-				arrays[Mesh::ARRAY_TEX_UV2] = Variant();
-				const uint64_t base = material->get_instance_id();
-				if (!vertex_lit_materials.has(base)) {
-					const double peak = VERTEX_LIGHT_PEAK * gain;
-					Ref<BaseMaterial3D> unlit = unlit_copy(material, Vector3(peak, peak, peak));
-					unlit->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR, true);
-					unlit->set_flag(BaseMaterial3D::FLAG_SRGB_VERTEX_COLOR, true);
-					vertex_lit_materials[base] = unlit;
-				}
-				material = vertex_lit_materials[base];
-				any = true;
-			}
-			lit_mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
-			materials.push_back(material);
+			lit[s] = material;
 		}
-		if (!any) {
+		if (lit.is_empty()) {
 			continue;
 		}
-		instance->set_mesh(lit_mesh);
-		for (int s = 0; s < materials.size(); s++) {
-			instance->set_surface_override_material(s, materials[s]);
+		// ponytail: slots go first come first served; hand them to the most placed models if maps outgrow the buffer.
+		const bool shared = vertex_lit_slots-- > 0;
+		for (const KeyValue<int, Ref<Material>> &kv : lit) {
+			instance->set_surface_override_material(kv.key, vertex_lit_material(kv.value, shared ? -1 : start));
+		}
+		if (shared) {
+			instance->set_instance_shader_parameter("light_offset", start);
 		}
 	}
 }
@@ -1706,8 +1829,24 @@ void Builder::set_shader_params(const Ref<ShaderMaterial> &p_material, const Var
 	}
 }
 
+// Godot sorts blended meshes back to front as wholes, so their surfaces stay in small chunks; the addon's own shaders are opaque.
+bool sorts_by_depth(const Ref<Material> &p_material) {
+	if (const BaseMaterial3D *base = Object::cast_to<BaseMaterial3D>(p_material.ptr())) {
+		return base->get_transparency() == BaseMaterial3D::TRANSPARENCY_ALPHA || base->get_transparency() == BaseMaterial3D::TRANSPARENCY_ALPHA_DEPTH_PRE_PASS;
+	}
+	const ShaderMaterial *shaded = Object::cast_to<ShaderMaterial>(p_material.ptr());
+	return shaded != nullptr && shaded->get_shader().is_valid() && !shaded->get_shader()->get_path().begins_with(SHADER_DIR);
+}
+
+void Builder::set_chunk(const Vector3 &p_center) {
+	const Vector3 c = (p_center / chunk_size).floor();
+	const Vector3 s = (p_center / CHUNK_SIZE).floor();
+	chunk = vformat("@%d,%d,%d", int64_t(c.x), int64_t(c.y), int64_t(c.z));
+	sorted_chunk = chunk_size > CHUNK_SIZE ? vformat("@s%d,%d,%d", int64_t(s.x), int64_t(s.y), int64_t(s.z)) : chunk;
+}
+
 Ref<SurfaceTool> Builder::surface_for(Surfaces &p_surfaces, const String &p_key, const Ref<Material> &p_material) {
-	const String key = p_key + chunk;
+	const String key = p_key + (sorts_by_depth(p_material) ? sorted_chunk : chunk);
 	surface_materials[key] = p_material;
 	if (!p_surfaces.has(key)) {
 		Ref<SurfaceTool> st;
@@ -1829,8 +1968,7 @@ bool Builder::add_brush(const Dictionary &p_brush, Surfaces *p_surfaces, Vector<
 	if (first || outside_cordons(bounds)) {
 		return false;
 	}
-	const Vector3 center = bounds.get_center() / CHUNK_SIZE;
-	chunk = vformat("@%d,%d,%d", int64_t(Math::floor(center.x)), int64_t(Math::floor(center.y)), int64_t(Math::floor(center.z)));
+	set_chunk(bounds.get_center());
 	// SourceGD's occluders: large closed world brushes that are opaque on every side.
 	bool occludes = p_occluder && !displaced && p_surfaces != nullptr && faces.size() >= 4;
 	Vector<PackedVector3Array> occluder_faces;
@@ -1998,6 +2136,38 @@ void Builder::gather_solids(const Dictionary &p_node, Vector<Solid> &r_solids, i
 		}
 	}
 	r_solids.push_back(solid);
+}
+
+// One corner of each world brush, which is near enough to count chunks by.
+void Builder::gather_brush_corners(const Dictionary &p_node, PackedVector3Array &r_corners, int p_depth) const {
+	const String type = p_node.get("type", "");
+	if (p_depth > MAX_DEPTH || type == "entity" || type == "prefab") {
+		return;
+	}
+	const Array children = p_node.get("children", Array());
+	for (int i = 0; i < children.size(); i++) {
+		gather_brush_corners(children[i], r_corners, p_depth + 1);
+	}
+	const Array faces = type == "brush" ? Array(p_node.get("faces", Array())) : Array();
+	const Array polygon = faces.is_empty() ? Array() : Array(Dictionary(faces[0]).get("polygon", Array()));
+	if (!polygon.is_empty()) {
+		r_corners.push_back(read_vec3(polygon[0]));
+	}
+}
+
+void Builder::size_chunks(const Dictionary &p_world) {
+	PackedVector3Array corners;
+	gather_brush_corners(p_world, corners, 0);
+	for (chunk_size = CHUNK_SIZE; chunk_size < CHUNK_SIZE * 64.0; chunk_size *= 2.0) {
+		HashSet<int64_t> chunks;
+		for (const Vector3 &corner : corners) {
+			const Vector3i c = Vector3i((corner / chunk_size).floor());
+			chunks.insert((int64_t(c.x) & 0x1fffff) << 42 | (int64_t(c.y) & 0x1fffff) << 21 | (int64_t(c.z) & 0x1fffff));
+		}
+		if (chunks.size() <= MAX_CHUNKS) {
+			break;
+		}
+	}
 }
 
 void Builder::find_twins(const Dictionary &p_world) {
@@ -2594,8 +2764,7 @@ void Builder::add_decal(const Dictionary &p_entity, const Dictionary &p_properti
 		if (outside_cordons(bounds)) {
 			continue;
 		}
-		const Vector3 center = bounds.get_center() / CHUNK_SIZE;
-		chunk = vformat("@%d,%d,%d", int64_t(Math::floor(center.x)), int64_t(Math::floor(center.y)), int64_t(Math::floor(center.z)));
+		set_chunk(bounds.get_center());
 		const Lighting::Face *baked = nullptr;
 		if (lit && piece.has("brush")) {
 			baked = lighting.faces.getptr(Lighting::key(uint64_t(int64_t(piece["brush"])), uint32_t(int64_t(piece.get("face", 0)))));
@@ -3095,6 +3264,7 @@ Error Builder::build(const Dictionary &p_doc, String &r_error) {
 	if (!trimesh_world && options.collision) {
 		find_twins(world_node);
 	}
+	size_chunks(world_node);
 	walk(world_node, 0);
 	if (!has_environment && options.prefabs_above.is_empty() && options.entity_map.is_valid() && options.entity_map->get_default_environment()) {
 		add_environment(Dictionary());

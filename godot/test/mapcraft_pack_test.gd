@@ -10,6 +10,9 @@ const GOOD_MATERIAL: String = "materials/ramps-orange1.png"
 const BAD_MATERIAL: String = "materials/checker.png"
 const BAD_JPEG: String = "materials/checker.jpg"
 const BAD_MODEL: String = "models/props/crate.glb"
+# RGBE9995 for a light of 1, 0.5 and 0.25.
+const LIGHT: int = 256 | 128 << 9 | 64 << 18 | 16 << 27
+const SHADER_BUFFER: String = "rendering/limits/global_shader_variables/buffer_size"
 const GLB_JSON: int = 0x4E4F534A
 const GLB_BIN: int = 0x004E4942
 
@@ -35,6 +38,7 @@ func _initialize() -> void:
 	_check_see_through_pictures()
 	_check_models()
 	_check_map_packs()
+	_check_vertex_light()
 	OS.remove_logger(_messages)
 	for file: String in DirAccess.get_files_at(DIR):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(DIR + file))
@@ -485,6 +489,95 @@ func _build(pack: PackedByteArray) -> MapCraftMap:
 	map.entity_map = load(ENTITY_MAP) as MapCraftEntityMap
 	map.build()
 	return map
+
+
+# Props read their baked light from one texture, so every prop of a model shares its mesh.
+func _check_vertex_light() -> void:
+	var box: Array = _box(_png(4, 4))
+	var json: Dictionary = box[0]
+	var bin: PackedByteArray = box[1]
+	bin.resize((bin.size() + 3) / 4 * 4)
+	var ids: PackedByteArray = PackedByteArray()
+	ids.resize(24 * 8)
+	for vertex: int in 24:
+		ids.encode_float(vertex * 8, float(vertex))
+	var views: Array = json["bufferViews"]
+	var accessors: Array = json["accessors"]
+	views.append({"buffer": 0, "byteOffset": bin.size(), "byteLength": ids.size()})
+	accessors.append({
+		"bufferView": views.size() - 1, "componentType": 5126, "count": 24, "type": "VEC2",
+	})
+	bin.append_array(ids)
+	json["buffers"][0]["byteLength"] = bin.size()
+	json["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_1"] = accessors.size() - 1
+	var text: String = FileAccess.get_file_as_string(MAP)
+	for entry: int in 2:
+		var lit_map: String = text.replace('["model", "Assets/Models/box.glb"],', \
+				'["model", "props/crate.glb"], ["vertex_light", "%d"],' % entry)
+		_save(DIR + "lit%d.mcpck" % entry, _patched32(_pack([
+			["map.mcmap", lit_map.to_utf8_buffer()],
+			[BAD_MODEL, _glb(json, bin)],
+			["lighting.mclight", _vertex_lighting([5, 24])],
+		]), 4, 4))
+	var root: Node = _lit_scene(DIR + "lit0.mcpck")
+	var mesh: MeshInstance3D = _crate_mesh(root)
+	_expect(mesh != null and mesh.get_surface_override_material(0) == null, \
+			"a prop that counts past its vertex light keeps the scene's light")
+	root.free()
+
+	root = _lit_scene(DIR + "lit1.mcpck")
+	mesh = _crate_mesh(root)
+	var lit: ShaderMaterial = null
+	var light: Texture2D = null
+	if mesh != null:
+		lit = mesh.get_surface_override_material(0) as ShaderMaterial
+	if lit != null:
+		light = lit.get_shader_parameter("light_texture") as Texture2D
+	_expect(light != null \
+			and light.get_image().get_pixel(5, 0).is_equal_approx(Color(1.0, 0.5, 0.25)), \
+			"vertex light entries sit back to back in one texture")
+	_expect(mesh != null and mesh.get_instance_shader_parameter("light_offset") == 5, \
+			"a prop names where its entry starts")
+	_expect(mesh != null and mesh.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_COLOR == 0, \
+			"a vertex-lit prop keeps its model's shared mesh")
+	root.free()
+
+	var buffer: Variant = ProjectSettings.get_setting(SHADER_BUFFER)
+	ProjectSettings.set_setting(SHADER_BUFFER, 16)
+	root = _lit_scene(DIR + "lit1.mcpck")
+	mesh = _crate_mesh(root)
+	lit = mesh.get_surface_override_material(0) as ShaderMaterial if mesh != null else null
+	_expect(lit != null and lit.get_shader_parameter("light_offset") == 5 \
+			and mesh.get_instance_shader_parameter("light_offset") == null, \
+			"past the shader buffer a prop names its entry in a material of its own")
+	root.free()
+	ProjectSettings.set_setting(SHADER_BUFFER, buffer)
+
+
+# An empty node stands in for a pack that does not load, so the checks fail without a crash.
+func _lit_scene(file: String) -> Node:
+	var scene: PackedScene = ResourceLoader.load(file, "", ResourceLoader.CACHE_MODE_IGNORE) \
+			as PackedScene
+	return scene.instantiate() if scene != null else Node.new()
+
+
+# A .mclight of no faces whose vertex light entries hold that many texels of LIGHT each.
+func _vertex_lighting(counts: Array[int]) -> PackedByteArray:
+	var out: StreamPeerBuffer = StreamPeerBuffer.new()
+	out.put_data("MCLM".to_ascii_buffer())
+	for value: int in [2, 0, 0, 4, 1, 0]:
+		out.put_u32(value)
+	var texels: PackedByteArray = PackedByteArray()
+	texels.resize(4 * 4 * 4 * 4)
+	var packed: PackedByteArray = texels.compress(FileAccess.COMPRESSION_DEFLATE)
+	out.put_u64(packed.size())
+	out.put_data(packed)
+	out.put_u32(counts.size())
+	for count: int in counts:
+		out.put_u32(count)
+		for texel: int in count:
+			out.put_u32(LIGHT)
+	return out.data_array
 
 
 # Lays a pack out by hand, so a test can break it in ways the MapCraft writer never would.

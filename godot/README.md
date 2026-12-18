@@ -47,6 +47,8 @@ For maps in user folders or downloads, with no import step:
 - Brushes outside any group become one mesh, `WorldMesh`, with a surface per material, and one collision body, `WorldCollision`, with a shape per brush.
   A layer or group's own brushes become its `Mesh` and `Collision` children instead.
 - A mesh is cut into chunks of 2048 map units, and lightmap slices, with the first chunk as the mesh and the rest as its `Chunk` children, so Godot culls what the camera cannot see piece by piece.
+  A world that would fill more than 32 chunks doubles their size until it fits, since each chunk costs a draw call per material.
+  Surfaces that blend, and those drawn by a map's own shader, stay in 2048 unit chunks, since Godot sorts blended meshes back to front as wholes.
 - Large opaque brushes outside entities, closed on every side and at least 2 meters across their middle dimension, become one `Occluders` node (`OccluderInstance3D`), as SurfsUp's SourceGD importer does.
   Turn on `rendering/occlusion_culling/use_occlusion_culling` in the project for Godot to hide what they cover.
 - With trimesh collision, every world brush, grouped or not, collides as one triangle mesh in `WorldCollision`, so seams between ramp pieces in different groups cannot catch players.
@@ -212,4 +214,7 @@ Godot 4.7.2 crashes on exit when `--import` finds a GDExtension it has not seen 
 - A model whose `.glb` lists `mapcraft_hulls` in its root `extras`, each a flat list of corners in meters, collides with those convex pieces in place of its meshes when its `collision` is `convex`; an empty list collides with nothing.
 - A model material whose `extras` set `mapcraft_specular` gets that as its specular, so the models MapCraft converts from a game's own formats have no shine.
 - A model entity whose `vertex_light` key names an entry of the baked lighting's vertex light is drawn unlit by it: each surface with a second UV set takes the color its U coordinate counts to, times the world's `lightmap_gain`, and surfaces without one keep the scene's light.
+  The light of every such model sits in one texture, which a shader made from each material reads at the instance's `light_offset`, so the props of one model share its mesh and Godot draws them in one call.
+  Godot keeps room for 4096 instances with such a value by default, of which the addon takes half; props past that get a material of their own, which looks the same and costs a draw call each.
+  Raise **Rendering > Limits > Global Shader Variables > Buffer Size** in the project settings for a map with more lit props.
 - `<filter>` follows the face's own material: `nearest` for Nearest, `nearest_mipmap` for both Nearest Mipmap filters, and `linear` for the rest.
