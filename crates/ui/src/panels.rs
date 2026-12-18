@@ -3287,8 +3287,12 @@ pub(crate) fn material_tile(ui: &mut egui::Ui, thumbs: &mut crate::thumbs::Thumb
     let sense = egui::Sense::click_and_drag();
     let r = match thumbs.get(ui.ctx(), m) {
         Some(t) => ui.add(egui::Button::image(egui::Image::new((t.id(), size))).selected(selected).sense(sense)),
-        // A name the SDK does not list has no picture to wait for.
-        None => ui.add_sized(size, egui::Button::new(if m.image.is_none() && m.pixels.is_none() { "?" } else { "…" }).selected(selected).sense(sense)),
+        None => {
+            // A name the SDK does not list has no picture to wait for.
+            let text = if m.image.is_none() && m.pixels.is_none() { "?" } else { "…" };
+            // Added as the picture is and as big: a press on a tile that becomes another widget when its preview arrives is lost.
+            ui.add(egui::Button::new(text).min_size(size + 2.0 * ui.spacing().button_padding).selected(selected).sense(sense))
+        }
     };
     r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &m.name));
     if r.drag_started() {
@@ -3487,4 +3491,23 @@ fn highlight(text: &str, query: &str, font: egui::FontId, color: Color32) -> egu
         None => job.append(text, 0.0, format(color)),
     }
     job
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tile_stays_the_same_widget_when_its_preview_arrives() {
+        let ctx = egui::Context::default();
+        let mut thumbs = crate::thumbs::Thumbs::new();
+        let mut tile = |m: &crate::project::Material| {
+            let mut shown = None;
+            ctx.run_ui(Default::default(), |ui| shown = Some(material_tile(ui, &mut thumbs, m, false))).textures_delta.clear();
+            shown.map(|r| (r.id, r.rect))
+        };
+        let waiting = crate::project::Material { name: "waiting".into(), ..Default::default() };
+        let loaded = crate::project::Material { name: "loaded".into(), color: Some([200, 60, 60]), ..Default::default() };
+        assert_eq!(tile(&waiting), tile(&loaded));
+    }
 }
