@@ -1,6 +1,6 @@
 //! Quake's models for the views: `.mdl` meshes (first frame, first skin) and the `.bsp` brush
-//! models items use, read from the user's PAK files or loose files, and Quake 3's `.md3` meshes from
-//! its pk3s.
+//! models items use, read from the user's PAK files or loose files; Quake 3's `.md3` meshes from its
+//! pk3s; and compiled Quake and Quake 3 `.bsp` files with their lightmaps for the Lit view.
 
 use std::collections::HashMap;
 
@@ -17,6 +17,12 @@ const MAX_SKIN: usize = 1 << 22;
 /// Lightmap pages are this many luxels on a side.
 const PAGE: usize = 1024;
 const LUXEL: f64 = 16.0;
+
+/// Quake 3 lightmaps are this many luxels on a side, three bytes each.
+const Q3_LIGHTMAP: usize = 128;
+/// Steps across each 3 by 3 piece of a Quake 3 patch.
+const PATCH_STEPS: usize = 8;
+const MAX_PATCH_SIDE: usize = 65;
 
 /// One texture's triangles: positions, UVs (0 to 1, V down) and three indexes per triangle.
 #[derive(Default)]
@@ -86,7 +92,7 @@ pub fn find(files: &dyn Files, path: &str) -> Option<Vec<u8>> {
             });
             paks.iter().find_map(|pak| wad::pak_file(files, pak, &path))
         })
-        .or_else(|| Game::open(files, &["md3"]).read(files, &path))
+        .or_else(|| Game::open(files, &["md3", "bsp"]).read(files, &path))
 }
 
 pub fn load(files: &dyn Files, path: &str) -> Result<Model, String> {
@@ -102,6 +108,7 @@ pub fn load(files: &dyn Files, path: &str) -> Result<Model, String> {
             let textures = Textures::open(files);
             md3(&data, &mut |shader| textures.picture(files, shader, None).ok())
         }
+        Some(b"IBSP") => ibsp(&data),
         _ => Err(format!("{path} is not a Quake or Quake 3 model")),
     }
 }
@@ -439,6 +446,167 @@ pub fn md3(b: &[u8], picture: &mut dyn FnMut(&str) -> Option<Picture>) -> Result
     Ok(Model { parts, textures })
 }
 
+/// One Quake 3 draw vertex: position, texture and lightmap coordinates, normal.
+#[derive(Clone, Copy, Default)]
+struct DrawVert {
+    p: [f64; 3],
+    st: [f32; 2],
+    lm: [f32; 2],
+    n: [f64; 3],
+}
+
+impl DrawVert {
+    fn read(b: &[u8], i: usize) -> Option<Self> {
+        let v = b.get(i.checked_mul(44)?..i.checked_mul(44)? + 44)?;
+        Some(DrawVert {
+            p: vec_at(v, 0).map(f64::from),
+            st: [f32_at(v, 12), f32_at(v, 16)],
+            lm: [f32_at(v, 20), f32_at(v, 24)],
+            n: vec_at(v, 28).map(f64::from),
+        })
+    }
+
+    /// The quadratic Bezier blend of three vertices at `t`.
+    fn blend(a: Self, b: Self, c: Self, t: f64) -> Self {
+        let w = [(1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t];
+        let mix3 = |f: fn(&Self) -> [f64; 3]| std::array::from_fn(|k| f(&a)[k] * w[0] + f(&b)[k] * w[1] + f(&c)[k] * w[2]);
+        let mix2 =
+            |f: fn(&Self) -> [f32; 2]| std::array::from_fn(|k| (f64::from(f(&a)[k]) * w[0] + f64::from(f(&b)[k]) * w[1] + f64::from(f(&c)[k]) * w[2]) as f32);
+        DrawVert { p: mix3(|v| v.p), st: mix2(|v| v.st), lm: mix2(|v| v.lm), n: mix3(|v| v.n) }
+    }
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// A patch's control grid as triangles, each 3 by 3 piece cut into [`PATCH_STEPS`] steps a side, wound
+/// as q3map2 winds flat faces: clockwise seen from the side the normals point to.
+fn tessellate(control: &[DrawVert], width: usize, height: usize) -> (Vec<DrawVert>, Vec<u32>) {
+    let (mut verts, mut indices) = (Vec::new(), Vec::new());
+    let at = |x: usize, y: usize| control.get(y * width + x).copied().unwrap_or_default();
+    let n = PATCH_STEPS;
+    for py in 0..(height - 1) / 2 {
+        for px in 0..(width - 1) / 2 {
+            let base = verts.len() as u32;
+            for j in 0..=n {
+                let v = j as f64 / n as f64;
+                let column: [DrawVert; 3] =
+                    std::array::from_fn(|c| DrawVert::blend(at(px * 2 + c, py * 2), at(px * 2 + c, py * 2 + 1), at(px * 2 + c, py * 2 + 2), v));
+                for i in 0..=n {
+                    verts.push(DrawVert::blend(column[0], column[1], column[2], i as f64 / n as f64));
+                }
+            }
+            let row = (n + 1) as u32;
+            for j in 0..n as u32 {
+                for i in 0..n as u32 {
+                    let (a, b, c, d) = (base + j * row + i, base + j * row + i + 1, base + (j + 1) * row + i, base + (j + 1) * row + i + 1);
+                    for mut tri in [[a, b, d], [a, d, c]] {
+                        let [p, q, r] = tri.map(|k| verts.get(k as usize).copied().unwrap_or_default());
+                        let normal: [f64; 3] = std::array::from_fn(|k| p.n[k] + q.n[k] + r.n[k]);
+                        if dot(cross(sub(q.p, p.p), sub(r.p, p.p)), normal) > 0.0 {
+                            tri.swap(1, 2);
+                        }
+                        indices.extend(tri);
+                    }
+                }
+            }
+        }
+    }
+    (verts, indices)
+}
+
+/// A Quake 3 lightmap as ioquake3 shows it at half strength: doubled, and scaled back to keep its hue
+/// where a channel passes 255; the Lit view doubles it again.
+fn q3_lightmap(rgb: &[u8]) -> Picture {
+    let rgba = rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .flat_map(|c| {
+            let c = c.map(|v| u32::from(v) * 2);
+            let max = c.iter().copied().max().unwrap_or(0).max(255);
+            let [r, g, b] = c.map(|v| (v * 255 / max) as u8);
+            [r, g, b, 255]
+        })
+        .collect();
+    Picture { width: Q3_LIGHTMAP as u32, height: Q3_LIGHTMAP as u32, rgba, full: (Q3_LIGHTMAP as u32, Q3_LIGHTMAP as u32) }
+}
+
+/// A Quake 3 `.bsp` (IBSP version 46) for the Lit view: the world and the brush entities the game draws,
+/// each part named by its shader without `textures/`, with its lightmap; vertex lit and sky faces draw unlit.
+pub fn ibsp(b: &[u8]) -> Result<Model, String> {
+    if i32_at(b, 4) != 46 {
+        return Err("is not a version 46 Quake 3 BSP".into());
+    }
+    let lump = |i: usize| -> Result<&[u8], String> {
+        let (at, len) = (i32_at(b, 8 + i * 8), i32_at(b, 12 + i * 8));
+        let (at, len) = (usize::try_from(at).map_err(|_| "is damaged")?, usize::try_from(len).map_err(|_| "is damaged")?);
+        b.get(at..at.checked_add(len).ok_or("is damaged")?).ok_or_else(|| "is truncated".to_string())
+    };
+    let (entities, shaders, models, verts, indexes, surfaces, lightmaps) = (lump(0)?, lump(1)?, lump(7)?, lump(10)?, lump(11)?, lump(13)?, lump(14)?);
+    let pages = lightmaps.len() / (Q3_LIGHTMAP * Q3_LIGHTMAP * 3);
+    let textures: Vec<Picture> = lightmaps.as_chunks::<{ Q3_LIGHTMAP * Q3_LIGHTMAP * 3 }>().0.iter().map(|l| q3_lightmap(l)).collect();
+    let mut parts: Vec<Part> = Vec::new();
+    let mut index_of: HashMap<(usize, Option<usize>), usize> = HashMap::new();
+    for m in drawn(entities, models.len() / 40) {
+        let model = models.get(m * 40..m * 40 + 40).ok_or("has a model past its models")?;
+        let first = usize::try_from(i32_at(model, 24)).map_err(|_| "is damaged")?;
+        let n = usize::try_from(i32_at(model, 28)).ok().filter(|n| *n <= 1 << 20).ok_or("is damaged")?;
+        for s in first..first.saturating_add(n) {
+            let surface = surfaces.get(s * 104..s * 104 + 104).ok_or("has a surface past its surfaces")?;
+            let shader = usize::try_from(i32_at(surface, 0)).map_err(|_| "is damaged")?;
+            let (first_vert, vert_count) = (usize::try_from(i32_at(surface, 12)).unwrap_or(usize::MAX), count(surface, 16, MAX_VERTS)?);
+            let (first_index, index_count) = (usize::try_from(i32_at(surface, 20)).unwrap_or(usize::MAX), count(surface, 24, MAX_TRIS * 3)?);
+            let control: Vec<DrawVert> =
+                (0..vert_count).map(|i| DrawVert::read(verts, first_vert.saturating_add(i))).collect::<Option<_>>().ok_or("has a vertex past its vertices")?;
+            let (drawn_verts, local): (Vec<DrawVert>, Vec<u32>) = match i32_at(surface, 8) {
+                1 | 3 => {
+                    let local = (0..index_count)
+                        .map(|k| u32::try_from(i32_at(indexes, first_index.saturating_add(k).saturating_mul(4))).ok().filter(|i| (*i as usize) < vert_count))
+                        .collect::<Option<Vec<u32>>>()
+                        .ok_or("has an index past its vertices")?;
+                    (control, local)
+                }
+                2 => {
+                    let (w, h) = (count(surface, 96, MAX_PATCH_SIDE)?, count(surface, 100, MAX_PATCH_SIDE)?);
+                    if w < 3 || h < 3 || w % 2 == 0 || h % 2 == 0 || w * h != vert_count {
+                        return Err("has a patch with a bad control grid".into());
+                    }
+                    tessellate(&control, w, h)
+                }
+                _ => continue,
+            };
+            let lightmap = usize::try_from(i32_at(surface, 28)).ok().filter(|l| *l < pages);
+            let i = match index_of.get(&(shader, lightmap)) {
+                Some(&i) => i,
+                None => {
+                    let name = wad::name_at(shaders, shader * 72, 64);
+                    let name = name.strip_prefix("textures/").unwrap_or(&name).to_string();
+                    parts.push(Part { material: Some(name).filter(|n| !n.is_empty()), lightmap, ..Part::default() });
+                    index_of.insert((shader, lightmap), parts.len() - 1);
+                    parts.len() - 1
+                }
+            };
+            let part = parts.get_mut(i).ok_or("lost a part")?;
+            let base = part.positions.len() as u32;
+            for v in &drawn_verts {
+                part.positions.push(v.p);
+                part.uvs.push(v.st);
+                if lightmap.is_some() {
+                    part.lightmap_uvs.push(v.lm);
+                }
+            }
+            part.indices.extend(local.into_iter().map(|k| base + k));
+        }
+    }
+    Ok(Model { parts, textures })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -680,6 +848,79 @@ mod tests {
         assert!(md3(&past, &mut |_| None).is_err());
     }
 
+    fn draw_vert(out: &mut Vec<u8>, p: [f32; 3], st: [f32; 2], lm: [f32; 2]) {
+        lef(out, &p);
+        lef(out, &st);
+        lef(out, &lm);
+        lef(out, &[0.0, 0.0, 1.0]);
+        out.extend([255; 4]);
+    }
+
+    /// A lit floor quad and an unlit flat 3 by 3 patch facing up, with one lightmap.
+    fn tiny_ibsp() -> Vec<u8> {
+        let mut lumps: Vec<Vec<u8>> = vec![Vec::new(); 17];
+        lumps[0] = b"{\n\"classname\" \"worldspawn\"\n}\n\0".to_vec();
+        name64(&mut lumps[1], "textures/base/Floor");
+        le(&mut lumps[1], &[0, 1]);
+        lef(&mut lumps[7], &[0.0; 6]);
+        le(&mut lumps[7], &[0, 2, 0, 0]);
+        // Clockwise seen from above, as q3map2 winds faces.
+        for (p, st) in [([0.0, 0.0, 0.0], [0.0, 0.0]), ([0.0, 64.0, 0.0], [0.0, 1.0]), ([64.0, 64.0, 0.0], [1.0, 1.0]), ([64.0, 0.0, 0.0], [1.0, 0.0])] {
+            draw_vert(&mut lumps[10], p, st, st);
+        }
+        for y in 0..3 {
+            for x in 0..3 {
+                draw_vert(&mut lumps[10], [100.0 + 32.0 * x as f32, 32.0 * y as f32, 0.0], [x as f32 / 2.0, y as f32 / 2.0], [0.0; 2]);
+            }
+        }
+        le(&mut lumps[11], &[0, 1, 2, 0, 2, 3]);
+        for (kind, first_vert, verts, first_index, indexes, lightmap, w, h) in [(1, 0, 4, 0, 6, 0, 0, 0), (2, 4, 9, 0, 0, -1, 3, 3)] {
+            le(&mut lumps[13], &[0, -1, kind, first_vert, verts, first_index, indexes, lightmap, 0, 0, 0, 0]);
+            lef(&mut lumps[13], &[0.0; 12]);
+            le(&mut lumps[13], &[w, h]);
+        }
+        lumps[14] = [100u8, 100, 100].repeat(Q3_LIGHTMAP * Q3_LIGHTMAP);
+        lumps[14][3..6].copy_from_slice(&[200, 100, 0]);
+        let mut b = b"IBSP".to_vec();
+        le(&mut b, &[46]);
+        let mut at = 8 + 17 * 8;
+        for l in &lumps {
+            le(&mut b, &[at as i32, l.len() as i32]);
+            at += l.len();
+        }
+        lumps.iter().for_each(|l| b.extend(l));
+        b
+    }
+
+    #[test]
+    fn reads_a_quake3_bsp_with_its_lightmaps_and_patches() {
+        let m = ibsp(&tiny_ibsp()).unwrap();
+        assert_eq!(m.textures.len(), 1);
+        assert_eq!(m.textures[0].rgba[..8], [200, 200, 200, 255, 255, 127, 0, 255], "doubled, keeping hue past 255");
+        let (lit, patch) = (&m.parts[0], &m.parts[1]);
+        assert_eq!((lit.material.as_deref(), lit.lightmap, lit.texture), (Some("base/floor"), Some(0), None));
+        assert_eq!((lit.positions.len(), lit.indices.clone(), lit.lightmap_uvs.len()), (4, vec![0, 1, 2, 0, 2, 3], 4));
+        assert_eq!((patch.material.as_deref(), patch.lightmap, patch.lightmap_uvs.len()), (Some("base/floor"), None, 0));
+        let n = PATCH_STEPS + 1;
+        assert_eq!((patch.positions.len(), patch.indices.len()), (n * n, PATCH_STEPS * PATCH_STEPS * 6));
+        assert_eq!((patch.positions[0], patch.positions[n * n - 1]), ([100.0, 0.0, 0.0], [164.0, 64.0, 0.0]));
+        assert_eq!(patch.uvs[n * n - 1], [1.0, 1.0]);
+        for part in [lit, patch] {
+            for t in part.indices.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|i| part.positions[i as usize]);
+                assert!(cross(sub(b, a), sub(c, a))[2] < 0.0, "clockwise seen from above");
+            }
+        }
+        let good = tiny_ibsp();
+        for cut in (0..good.len()).step_by(97) {
+            let _ = ibsp(&good[..cut]);
+        }
+        let mut grid = good.clone();
+        let surfaces = i32_at(&good, 8 + 13 * 8) as usize;
+        grid[surfaces + 104 + 96..surfaces + 104 + 100].copy_from_slice(&4i32.to_le_bytes());
+        assert!(ibsp(&grid).is_err(), "an even patch side");
+    }
+
     const QUAKE3: &str = "/mnt/SSD/SteamLibrary/steamapps/common/Quake 3 Arena";
 
     #[test]
@@ -695,5 +936,25 @@ mod tests {
             eprintln!("{path}: {} parts, {} textures ({gray} gray)", m.parts.len(), m.textures.len());
             assert!(!m.parts.is_empty() && gray < m.textures.len(), "{path}");
         }
+        let bsp = find(&files, "maps/q3dm1.bsp").unwrap();
+        let m = load(&files, "maps/q3dm1.bsp").unwrap();
+        let triangles: usize = m.parts.iter().map(|p| p.indices.len() / 3).sum();
+        eprintln!("q3dm1: {} parts, {} lightmaps, {triangles} triangles", m.parts.len(), m.textures.len());
+        assert!(m.parts.len() > 20 && !m.textures.is_empty() && triangles > 5000);
+        // q3map2 winds flat faces clockwise seen from the side their normals point to, as the tessellator does.
+        let lump = |i: usize| &bsp[i32_at(&bsp, 8 + i * 8) as usize..][..i32_at(&bsp, 12 + i * 8) as usize];
+        let (verts, indexes, surfaces) = (lump(10), lump(11), lump(13));
+        let (mut clockwise, mut total) = (0, 0);
+        for s in surfaces.as_chunks::<104>().0.iter().filter(|s| i32_at(&s[..], 8) == 1) {
+            let (first, index) = (i32_at(&s[..], 12) as usize, i32_at(&s[..], 20) as usize);
+            for t in 0..i32_at(&s[..], 24) as usize / 3 {
+                let [a, b, c] = std::array::from_fn(|k| DrawVert::read(verts, first + i32_at(indexes, (index + t * 3 + k) * 4) as usize).unwrap());
+                let d = dot(cross(sub(b.p, a.p), sub(c.p, a.p)), a.n);
+                clockwise += usize::from(d < 0.0);
+                total += usize::from(d != 0.0);
+            }
+        }
+        eprintln!("{clockwise} of {total} flat triangles clockwise");
+        assert!(clockwise * 100 > total * 99);
     }
 }

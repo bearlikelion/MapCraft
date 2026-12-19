@@ -180,6 +180,7 @@ For that, each part names its SDK `material` and can carry a `lightmap`, an inde
 The material's sRGB color is multiplied by twice the lightmap's value and clamped, as Quake draws lightmaps, so 128 shows the material as it is; a part without a lightmap shows the material unlit, and sky materials show the sky.
 The Quake plugin colors a `.bsp`'s lightmaps from its BSPX `RGBLIGHTING` lump (ericw-tools `light -bspxlit`), else from a `.lit` beside it, else in gray.
 It places them by the BSPX `LMSHIFT`, `LMOFFSET`, `LMSTYLE` and `DECOUPLED_LM` lumps when the `.bsp` has them, so lightmaps at other scales than 16 units a luxel line up.
+It also reads a Quake 3 `.bsp` that q3map2 compiled, curved patches included, with lightmaps doubled as ioquake3 brightens them, so the Lit view's own doubling shows them at the game's strength.
 
 ## Where plugins come from
 
