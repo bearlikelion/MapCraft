@@ -47,7 +47,10 @@ impl Guest for Quake {
             commands: Vec::new(),
             materials: true,
             importers: vec![ImporterSpec { id: "map".into(), label: "Quake map".into(), extensions: vec!["map".into()], sdk: Some("quake".into()) }],
-            exporters: vec![ExporterSpec { id: "map".into(), label: "Quake map (Valve220)".into(), extensions: vec!["map".into()] }],
+            exporters: vec![
+                ExporterSpec { id: "map".into(), label: "Quake map (Valve220)".into(), extensions: vec!["map".into()] },
+                ExporterSpec { id: "q3map".into(), label: "Quake 3 map (brush primitives)".into(), extensions: vec!["map".into()] },
+            ],
             validates: false,
             models: vec!["mdl".into(), "bsp".into(), "md3".into()],
         }
@@ -69,14 +72,28 @@ impl Guest for Quake {
     }
 
     fn export_file(exporter: String, mut map: MapData, context: Context) -> Result<Vec<u8>, String> {
-        if exporter != "map" {
-            return Err(format!("unknown exporter {exporter}"));
+        let export = match exporter.as_str() {
+            "map" => {
+                if let Some(wad) = export::default_wad(&map, &HostFiles) {
+                    host::log(&format!("{}.map: the world has no wad key, so it names the WADs holding the map's textures: {wad}", map.name));
+                    map.world.push(("wad".into(), wad));
+                }
+                export::export(&map, &context.game, None)
+            }
+            "q3map" => {
+                // q3map2 counts brush primitives in each texture's texels, so the export sizes them as it will.
+                let textures = shader::Textures::open(&HostFiles);
+                let mut known: std::collections::HashMap<String, (f64, f64)> = std::collections::HashMap::new();
+                let mut sizes = |name: &str| {
+                    *known.entry(name.to_string()).or_insert_with(|| {
+                        textures.material(&HostFiles, name, Some(1)).map_or(map::DEFAULT_SIZE, |p| (f64::from(p.full.0), f64::from(p.full.1)))
+                    })
+                };
+                export::export(&map, &context.game, Some(&mut sizes))
+            }
+            _ => return Err(format!("unknown exporter {exporter}")),
         }
-        if let Some(wad) = export::default_wad(&map, &HostFiles) {
-            host::log(&format!("{}.map: the world has no wad key, so it names the WADs holding the map's textures: {wad}", map.name));
-            map.world.push(("wad".into(), wad));
-        }
-        let export = export::export(&map, &context.game).map_err(|e| format!("{}.map: {e}", map.name))?;
+        .map_err(|e| format!("{}.map: {e}", map.name))?;
         for line in &export.warnings {
             host::log(&format!("{}.map: {line}", map.name));
         }

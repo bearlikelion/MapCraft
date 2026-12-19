@@ -1,10 +1,11 @@
-//! Writes a map as a Valve220 `.map`, with layers and groups as TrenchBroom `func_group` entities.
+//! Writes a map as a Valve220 `.map`, or Quake 3's brush primitives, with layers and groups as TrenchBroom
+//! `func_group` entities.
 
 use std::collections::BTreeSet;
 
 use glam::DVec3;
 
-use crate::map::standard_axes;
+use crate::map::{Sizes, primitive_matrix, standard_axes};
 use crate::mapcraft::plugin::types::{Face, MapData, MapNodeKind, TexAxis, Vec3};
 use crate::wad::{Files, Library};
 
@@ -48,21 +49,29 @@ fn dv(p: &Vec3) -> DVec3 {
     DVec3::new(p.x, p.y, p.z)
 }
 
-fn face(out: &mut String, f: &Face, long_names: &mut BTreeSet<String>) -> Result<(), String> {
+/// One face line: Valve220, or a brush primitive when `sizes` gives each texture's size.
+fn face(out: &mut String, f: &Face, long_names: &mut BTreeSet<String>, sizes: Option<&mut Sizes>) -> Result<(), String> {
     // A face without a material goes out as TrenchBroom writes one, which qbsp reports as a missing texture.
     let name = if f.material.is_empty() { "__TB_empty" } else { f.material.as_str() };
     if name.contains(|c: char| c.is_whitespace() || c == '"') {
         return Err(format!("the material `{name}` cannot be written to a .map"));
     }
-    if name.len() > MAX_TEXTURE_NAME {
+    if name.len() > MAX_TEXTURE_NAME && sizes.is_none() {
         long_names.insert(name.to_string());
     }
     let (p0, p1, p2) = &f.points;
     // Faces without axes get Quake's own world alignment.
     let normal = (dv(p0) - dv(p1)).cross(dv(p2) - dv(p1)).normalize_or_zero();
     let (u, v) = f.uv.unwrap_or_else(|| standard_axes(normal, [0.0, 0.0, 0.0, 1.0, 1.0]));
-    let line = [point(p0)?, point(p1)?, point(p2)?, name.to_string(), axis(&u)?, axis(&v)?, "0".into(), number(u.scale)?, number(v.scale)?];
-    out.push_str(&line.join(" "));
+    let line = match sizes {
+        None => [point(p0)?, point(p1)?, point(p2)?, name.to_string(), axis(&u)?, axis(&v)?, "0".into(), number(u.scale)?, number(v.scale)?].join(" "),
+        Some(sizes) => {
+            let rows = primitive_matrix(normal, normal.dot(dv(p0)), &u, &v, sizes(name));
+            let row = |r: [f64; 3]| -> Result<String, String> { Ok(format!("( {} {} {} )", number(r[0])?, number(r[1])?, number(r[2])?)) };
+            format!("{} {} {} ( {} {} ) {name} 0 0 0", point(p0)?, point(p1)?, point(p2)?, row(rows[0])?, row(rows[1])?)
+        }
+    };
+    out.push_str(&line);
     out.push('\n');
     Ok(())
 }
@@ -89,8 +98,9 @@ pub struct Export {
     pub warnings: Vec<String>,
 }
 
-/// The map as `.map` text whose header names TrenchBroom's `game`, Quake when empty.
-pub fn export(map: &MapData, game: &str) -> Result<Export, String> {
+/// The map as `.map` text whose header names TrenchBroom's `game`, Quake when empty; with `primitives`,
+/// which gives each texture's size, faces are Quake 3 brush primitives, which every q3map2 reads.
+pub fn export(map: &MapData, game: &str, mut primitives: Option<&mut Sizes>) -> Result<Export, String> {
     let count = map.nodes.len();
     let (mut owners, mut parents) = (Vec::with_capacity(count), Vec::with_capacity(count));
     // The brushes each node owns, by node index; brushes at the top belong to the world.
@@ -118,7 +128,9 @@ pub fn export(map: &MapData, game: &str) -> Result<Export, String> {
     }
 
     let game = Some(game.trim()).filter(|g| !g.is_empty() && !g.contains(['\n', '\r'])).unwrap_or("Quake");
-    let mut out = format!("// Game: {game}\n// Format: Valve\n// entity 0\n{{\n");
+    let brush_def = primitives.is_some();
+    let format = if brush_def { "" } else { "// Format: Valve\n" };
+    let mut out = format!("// Game: {game}\n{format}// entity 0\n{{\n");
     let (mut long_names, mut skipped, mut displaced, mut anti_tiled) = (BTreeSet::new(), 0, 0, 0);
     let mut write_brushes = |out: &mut String, list: &[usize]| -> Result<(), String> {
         for (n, solid) in list
@@ -134,6 +146,9 @@ pub fn export(map: &MapData, game: &str) -> Result<Export, String> {
                 continue;
             }
             out.push_str(&format!("// brush {n}\n{{\n"));
+            if brush_def {
+                out.push_str("brushDef\n{\n");
+            }
             displaced += solid.faces.iter().filter(|f| f.disp.is_some()).count();
             anti_tiled += solid
                 .faces
@@ -141,14 +156,16 @@ pub fn export(map: &MapData, game: &str) -> Result<Export, String> {
                 .filter(|f| f.attrs.iter().any(|(k, v)| k == "anti_tile" && matches!(v.trim().to_ascii_lowercase().as_str(), "macro" | "hex")))
                 .count();
             for f in &solid.faces {
-                face(out, f, &mut long_names)?;
+                face(out, f, &mut long_names, primitives.as_deref_mut())?;
             }
-            out.push_str("}\n");
+            out.push_str(if brush_def { "}\n}\n" } else { "}\n" });
         }
         Ok(())
     };
     pair(&mut out, "classname", "worldspawn")?;
-    pair(&mut out, "mapversion", "220")?;
+    if !brush_def {
+        pair(&mut out, "mapversion", "220")?;
+    }
     for (k, v) in map.world.iter().filter(|(k, _)| k != "classname" && k != "mapversion") {
         pair(&mut out, k, v)?;
     }
@@ -357,7 +374,7 @@ mod tests {
         if let MapNodeKind::Brush(s) = &mut map.nodes[0].kind {
             s.faces[5].uv = None;
         }
-        let export = export(&map, "Quake").unwrap();
+        let export = export(&map, "Quake", None).unwrap();
         let text = &export.text;
         assert!(text.starts_with("// Game: Quake\n// Format: Valve\n// entity 0\n{\n\"classname\" \"worldspawn\"\n\"mapversion\" \"220\"\n\"wad\" \"a.wad;b.wad\"\n\"message\" \"Demo\"\n"), "{text}");
         assert!(text.contains("( 0 32 32 ) ( 0 0 32 ) ( 0 0 0 ) ewall1 [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1\n"), "{text}");
@@ -431,7 +448,7 @@ mod tests {
     #[test]
     fn writes_a_face_without_a_material_as_trenchbroom_does() {
         let map = MapData { name: "x".into(), world: Vec::new(), nodes: vec![node(None, with_face(|f| f.material.clear()))] };
-        assert!(export(&map, "Quake").unwrap().text.contains(" __TB_empty "));
+        assert!(export(&map, "Quake", None).unwrap().text.contains(" __TB_empty "));
     }
 
     #[test]
@@ -440,7 +457,7 @@ mod tests {
         let v = Vec3 { x: 0.0, y: 0.0, z: 32.0 };
         let disp = Displacement { power: 2, corners: (v, v, v, v), heights: vec![8.0; 25], blend: Vec::new(), offsets: Vec::new(), blend_material: None };
         let map = MapData { name: "x".into(), world: Vec::new(), nodes: vec![node(None, with_face(|f| f.disp = Some(disp.clone())))] };
-        let export = export(&map, "Quake").unwrap();
+        let export = export(&map, "Quake", None).unwrap();
         assert_eq!(export.warnings, ["1 displaced faces are written flat; Quake maps have no displacements"]);
         assert_eq!(export.text.lines().filter(|l| l.starts_with('(')).count(), 6, "the brush keeps its six faces");
     }
@@ -449,16 +466,16 @@ mod tests {
     fn names_the_sdk_as_the_game_and_leaves_long_names_alone_without_wads() {
         let map =
             MapData { name: "x".into(), world: Vec::new(), nodes: vec![node(None, with_face(|f| f.material = "textures/a_texture_name_too_long".into()))] };
-        let export = export(&map, "BloodthiefMapping").unwrap();
+        let export = export(&map, "BloodthiefMapping", None).unwrap();
         assert!(export.text.starts_with("// Game: BloodthiefMapping\n// Format: Valve\n"), "{}", export.text);
         assert!(export.warnings.is_empty(), "{:?}", export.warnings);
-        assert!(super::export(&map, "").unwrap().text.starts_with("// Game: Quake\n"));
+        assert!(super::export(&map, "", None).unwrap().text.starts_with("// Game: Quake\n"));
     }
 
     #[test]
     fn warns_that_anti_tiling_exports_plain() {
         let map = MapData { name: "x".into(), world: Vec::new(), nodes: vec![node(None, with_face(|f| f.attrs = vec![("anti_tile".into(), "Hex".into())]))] };
-        assert_eq!(export(&map, "Quake").unwrap().warnings, ["1 faces use anti-tiling, which Quake cannot show; they export plain"]);
+        assert_eq!(export(&map, "Quake", None).unwrap().warnings, ["1 faces use anti-tiling, which Quake cannot show; they export plain"]);
     }
 
     #[test]
@@ -479,11 +496,11 @@ mod tests {
             MapData { name: "x".into(), world: vec![("wad".into(), "\"".into())], nodes: Vec::new() },
         ];
         for map in &bad {
-            assert!(export(map, "Quake").is_err());
+            assert!(export(map, "Quake", None).is_err());
         }
         let mut thin = square(0.0, "a");
         thin.truncate(3);
-        let export = export(&world(vec![node(None, MapNodeKind::Brush(Solid { faces: thin, vertices: Vec::new() }))]), "Quake").unwrap();
+        let export = export(&world(vec![node(None, MapNodeKind::Brush(Solid { faces: thin, vertices: Vec::new() }))]), "Quake", None).unwrap();
         assert_eq!(export.warnings, ["left out 1 brushes with fewer than four faces"]);
         assert!(!export.text.contains("// brush"));
     }
@@ -501,14 +518,14 @@ mod tests {
             let mut world = worldspawn(&text);
             world.retain(|(k, _)| k != "classname");
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            let exported = export(&editor_map(&name, world.clone(), &first, None), "Quake").unwrap();
+            let exported = export(&editor_map(&name, world.clone(), &first, None), "Quake", None).unwrap();
             let again = import(&exported.text, &no_files()).unwrap().output;
             assert_eq!(fingerprint(&again), fingerprint(&first), "{}", path.display());
             let mut expected: Vec<(String, String)> = vec![("classname".into(), "worldspawn".into()), ("mapversion".into(), "220".into())];
             expected.extend(world.into_iter().filter(|(k, _)| k != "mapversion"));
             assert_eq!(worldspawn(&exported.text), expected);
             // Inside the layer an import makes, everything comes back in that layer.
-            let layered = import(&export(&editor_map(&name, Vec::new(), &first, Some("Imported")), "Quake").unwrap().text, &no_files()).unwrap().output;
+            let layered = import(&export(&editor_map(&name, Vec::new(), &first, Some("Imported")), "Quake", None).unwrap().text, &no_files()).unwrap().output;
             assert!(layered.brushes.is_empty() && layered.entities.is_empty());
             assert_eq!(layered.groups[0].name, "Imported");
             assert_eq!(format!("{:?}{:?}", layered.groups[0].brushes, layered.groups[0].entities), format!("{:?}{:?}", first.brushes, placed(&first.entities)));
@@ -540,6 +557,46 @@ mod tests {
             .map(|p| format!("{p} {texture} [ {co} {s} 0 {u_offset} ] [ {} {} -0.7071 {v_offset} ] {} {scale} 0.75\n", -s * 0.5, co * 0.5, n % 360))
             .collect();
         format!("{{\n{faces}}}\n")
+    }
+
+    #[test]
+    fn writes_brush_primitives_that_keep_every_texel() {
+        let brushes: String = (0..60).map(|n| generated_brush(n as i32 * 40, 0, 0, ["a", "b"][n % 2], n)).collect();
+        let text = format!("// Game: Quake\n// Format: Valve\n{{\n\"classname\" \"worldspawn\"\n\"mapversion\" \"220\"\n{brushes}}}\n");
+        let parsed = parse(&text).unwrap();
+        let originals: Vec<Face> = parsed.entities[0].brushes.iter().flatten().cloned().collect();
+        let mut sizes = |name: &str| if name == "a" { (128.0, 64.0) } else { (64.0, 256.0) };
+        let exported = export(&trenchbroom_map_data(parsed.entities), "Quake III Arena", Some(&mut sizes)).unwrap();
+        assert!(
+            exported.text.starts_with("// Game: Quake III Arena\n// entity 0\n{\n\"classname\" \"worldspawn\"\n// brush 0\n{\nbrushDef\n{\n"),
+            "{}",
+            &exported.text[..200]
+        );
+        assert!(!exported.text.contains("mapversion"));
+        let again = crate::map::parse_sized(&exported.text, &mut sizes).unwrap();
+        let faces: Vec<&Face> = again.entities.iter().flat_map(|e| e.brushes.iter().flatten()).collect();
+        assert_eq!(faces.len(), originals.len());
+        let texels = |f: &Face, p: &Vec3| {
+            let (u, v) = f.uv.as_ref().unwrap();
+            [u, v].map(|a| dv(p).dot(dv(&a.axis)) / a.scale + a.offset)
+        };
+        let mut checked = 0;
+        for (a, b) in originals.iter().zip(faces) {
+            assert_eq!(format!("{:?}", a.points), format!("{:?}", b.points));
+            let (p0, p1, p2) = (dv(&a.points.0), dv(&a.points.1), dv(&a.points.2));
+            let normal = (p0 - p1).cross(p2 - p1).normalize();
+            // An axis along the normal paints one texel line across the face, which reads back as world alignment.
+            let (u, v) = a.uv.as_ref().unwrap();
+            if [u, v].iter().any(|t| dv(&t.axis).normalize().cross(normal).length() < 1e-3) {
+                continue;
+            }
+            checked += 1;
+            for p in [&a.points.0, &a.points.1, &a.points.2] {
+                let (x, y) = (texels(a, p), texels(b, p));
+                assert!((x[0] - y[0]).abs() < 1e-6 && (x[1] - y[1]).abs() < 1e-6, "{x:?} vs {y:?}");
+            }
+        }
+        assert!(checked > 300, "{checked} faces checked");
     }
 
     /// TrenchBroom's layout at the size of a big map: 11,515 brushes in three layers with nested groups, and 330 entities.
@@ -602,7 +659,7 @@ mod tests {
             assert_solid(brush);
         }
         let start = Instant::now();
-        let exported = export(&trenchbroom_map_data(parsed.entities), "Quake").unwrap();
+        let exported = export(&trenchbroom_map_data(parsed.entities), "Quake", None).unwrap();
         let elapsed = start.elapsed();
         let again = import(&exported.text, &no_files()).unwrap().output;
         let count =
@@ -621,7 +678,7 @@ mod tests {
         let names: Vec<&str> = again.groups.iter().map(|g| g.name.as_str()).take(3).collect();
         assert_eq!(names, ["Layer 0", "Layer 0 / Group 0", "Layer 0 / Group 0 / Sub"]);
         // The flat groups an import makes come back under the same names.
-        let flat = export(&editor_map("big", Vec::new(), &first, None), "Quake").unwrap();
+        let flat = export(&editor_map("big", Vec::new(), &first, None), "Quake", None).unwrap();
         assert_eq!(fingerprint(&import(&flat.text, &no_files()).unwrap().output), fingerprint(&first));
         eprintln!("{} bytes in, {} out; import {imported:?}, export {elapsed:?} (debug build)", text.len(), exported.text.len());
     }
@@ -681,7 +738,7 @@ mod tests {
         let first = import(&text, &no_files()).unwrap().output;
         let mut world = worldspawn(&text);
         world.retain(|(k, _)| k != "classname");
-        let exported = export(&editor_map("exported", world, &first, Some("mc_q30th_bearlikelion.map")), "Quake").unwrap();
+        let exported = export(&editor_map("exported", world, &first, Some("mc_q30th_bearlikelion.map")), "Quake", None).unwrap();
         let dir = std::env::temp_dir().join(format!("mapcraft-quake-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (original, ours) = (compiled(&qbsp(&dir, "original", &text)), compiled(&qbsp(&dir, "exported", &exported.text)));

@@ -174,6 +174,17 @@ fn primitive_axes(normal: DVec3, [[a, b, c], [d, e, f]]: [[f64; 3]; 2], (width, 
     Some((axis(a, b, c, width)?, axis(d, e, f, height)?))
 }
 
+/// The brush primitive matrix for Valve220 axes `u` and `v` on a face with `normal` at `distance` from
+/// the origin, the inverse of `primitive_axes`; an axis's lean out of the plane becomes part of its offset.
+pub fn primitive_matrix(normal: DVec3, distance: f64, u: &TexAxis, v: &TexAxis, (width, height): (f64, f64)) -> [[f64; 3]; 2] {
+    let (x, y) = primitive_basis(normal);
+    let row = |a: &TexAxis, texels: f64| {
+        let along = DVec3::new(a.axis.x, a.axis.y, a.axis.z) / a.scale;
+        [along.dot(x) / texels, along.dot(y) / texels, (a.offset + distance * along.dot(normal)) / texels]
+    };
+    [row(u, width), row(v, height)]
+}
+
 /// `x y z offset ]` of a Valve220 axis, after its `[`.
 fn valve_axis(lx: &mut Lexer) -> Result<(DVec3, f64), String> {
     let axis = DVec3::new(lx.number()?, lx.number()?, lx.number()?);
@@ -502,6 +513,24 @@ pub(crate) mod tests {
 ( 0 64 0 ) ( 0 0 0 ) ( 64 0 0 ) ( ( 0.015625 0 0 ) ( 0 0.015625 0 ) ) textures/a 0 0 0\n\
 ( 0 0 64 ) ( 0 64 64 ) ( 64 64 64 ) ( ( 0.0078125 0 0.5 ) ( 0 0.015625 0.25 ) ) a 134217728 0 0\n\
 }\n}\n{\npatchDef2\n{\na\n( 3 3 0 0 0 )\n(\n( ( 0 0 0 0 0 ) ( 0 32 0 0 0 ) ( 0 64 0 0 0 ) )\n)\n}\n}\n}\n";
+
+    #[test]
+    fn valve220_axes_become_brush_primitives_and_back() {
+        let normal = DVec3::new(0.6, 0.0, 0.8);
+        let distance = 40.0;
+        let point = normal * distance + DVec3::new(0.8, 0.0, -0.6) * 13.0 + DVec3::Y * 7.0;
+        // Axes that lean out of the plane, as Valve220 allows.
+        let u = TexAxis { axis: v3(DVec3::new(1.0, 0.5, 0.0).normalize()), offset: 12.0, scale: 0.5 };
+        let v = TexAxis { axis: v3(DVec3::new(0.0, 0.3, -1.0).normalize()), offset: -3.0, scale: 2.0 };
+        let size = (128.0, 64.0);
+        let texel = |a: &TexAxis| point.dot(dv(&a.axis)) / a.scale + a.offset;
+        let m = primitive_matrix(normal, distance, &u, &v, size);
+        let (x, y) = primitive_basis(normal);
+        let repeat = |r: [f64; 3]| r[0] * point.dot(x) + r[1] * point.dot(y) + r[2];
+        assert!((repeat(m[0]) * size.0 - texel(&u)).abs() < 1e-9 && (repeat(m[1]) * size.1 - texel(&v)).abs() < 1e-9);
+        let (u2, v2) = primitive_axes(normal, m, size).unwrap();
+        assert!((texel(&u2) - texel(&u)).abs() < 1e-9 && (texel(&v2) - texel(&v)).abs() < 1e-9, "the same texels at a point on the face");
+    }
 
     #[test]
     fn brush_primitives_become_valve220_axes() {
