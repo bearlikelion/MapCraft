@@ -106,7 +106,8 @@ pub fn load(files: &dyn Files, path: &str) -> Result<Model, String> {
         }
         Some(b"IDP3") => {
             let textures = Textures::open(files);
-            md3(&data, &mut |shader| textures.picture(files, shader, None).ok())
+            // The editor cannot draw light a shader only adds, so glows and energy beams are left out.
+            md3(&data, &mut |shader| textures.picture(files, shader, None).ok(), &|shader| textures.additive(shader))
         }
         Some(b"IBSP") => ibsp(&data),
         _ => Err(format!("{path} is not a Quake or Quake 3 model")),
@@ -406,9 +407,9 @@ pub fn bsp(b: &[u8], palette: &[u8], lit: Option<&[u8]>) -> Result<Model, String
     Ok(Model { parts, textures })
 }
 
-/// The first frame of a Quake 3 `.md3` (IDP3 version 15): every surface, with the picture its shader
-/// shows from `picture`, or gray when it has none.
-pub fn md3(b: &[u8], picture: &mut dyn FnMut(&str) -> Option<Picture>) -> Result<Model, String> {
+/// The first frame of a Quake 3 `.md3` (IDP3 version 15): every surface `hidden` does not leave out,
+/// with the picture its shader shows from `picture`, or gray when it has none.
+pub fn md3(b: &[u8], picture: &mut dyn FnMut(&str) -> Option<Picture>, hidden: &dyn Fn(&str) -> bool) -> Result<Model, String> {
     if i32_at(b, 4) != 15 {
         return Err("is not a version 15 model".into());
     }
@@ -422,6 +423,10 @@ pub fn md3(b: &[u8], picture: &mut dyn FnMut(&str) -> Option<Picture>) -> Result
         let offset = |k: usize| usize::try_from(i32_at(s, k)).map_err(|_| "is damaged".to_string());
         let (tris_at, shaders_at, st_at, xyz_at, end) = (offset(88)?, offset(92)?, offset(96)?, offset(100)?, offset(104)?);
         let shader = if shaders > 0 { wad::name_at(s, shaders_at, 64) } else { String::new() };
+        at = at.checked_add(end).filter(|_| end > 0).ok_or("is damaged")?;
+        if hidden(&shader) {
+            continue;
+        }
         let texture = match index_of.get(&shader) {
             Some(&t) => t,
             None => {
@@ -438,9 +443,8 @@ pub fn md3(b: &[u8], picture: &mut dyn FnMut(&str) -> Option<Picture>) -> Result
             .map(|k| u32::try_from(i32_at(s, tris_at + k * 4)).ok().filter(|i| (*i as usize) < verts).ok_or("has a triangle past its vertices"))
             .collect::<Result<Vec<u32>, _>>()?;
         parts.push(Part { texture: Some(texture), positions, uvs, indices, ..Part::default() });
-        at = at.checked_add(end).filter(|_| end > 0).ok_or("is damaged")?;
     }
-    if parts.is_empty() {
+    if surfaces == 0 {
         return Err("has no surfaces".into());
     }
     Ok(Model { parts, textures })
@@ -539,6 +543,7 @@ fn q3_lightmap(rgb: &[u8]) -> Picture {
 
 /// A Quake 3 `.bsp` (IBSP version 46) for the Lit view: the world and the brush entities the game draws,
 /// each part named by its shader without `textures/`, with its lightmap; vertex lit and sky faces draw unlit.
+/// Faces with shaders from elsewhere, as models q3map2 builds in have, are left out.
 pub fn ibsp(b: &[u8]) -> Result<Model, String> {
     if i32_at(b, 4) != 46 {
         return Err("is not a version 46 Quake 3 BSP".into());
@@ -560,6 +565,9 @@ pub fn ibsp(b: &[u8]) -> Result<Model, String> {
         for s in first..first.saturating_add(n) {
             let surface = surfaces.get(s * 104..s * 104 + 104).ok_or("has a surface past its surfaces")?;
             let shader = usize::try_from(i32_at(surface, 0)).map_err(|_| "is damaged")?;
+            let name = wad::name_at(shaders, shader * 72, 64);
+            // misc_model triangles keep their model's shaders, and the editor draws those models itself.
+            let Some(material) = name.strip_prefix("textures/").filter(|n| !n.is_empty()) else { continue };
             let (first_vert, vert_count) = (usize::try_from(i32_at(surface, 12)).unwrap_or(usize::MAX), count(surface, 16, MAX_VERTS)?);
             let (first_index, index_count) = (usize::try_from(i32_at(surface, 20)).unwrap_or(usize::MAX), count(surface, 24, MAX_TRIS * 3)?);
             let control: Vec<DrawVert> =
@@ -585,9 +593,7 @@ pub fn ibsp(b: &[u8]) -> Result<Model, String> {
             let i = match index_of.get(&(shader, lightmap)) {
                 Some(&i) => i,
                 None => {
-                    let name = wad::name_at(shaders, shader * 72, 64);
-                    let name = name.strip_prefix("textures/").unwrap_or(&name).to_string();
-                    parts.push(Part { material: Some(name).filter(|n| !n.is_empty()), lightmap, ..Part::default() });
+                    parts.push(Part { material: Some(material.to_string()), lightmap, ..Part::default() });
                     index_of.insert((shader, lightmap), parts.len() - 1);
                     parts.len() - 1
                 }
@@ -829,10 +835,14 @@ mod tests {
     #[test]
     fn reads_an_md3() {
         let mut asked = Vec::new();
-        let m = md3(&tiny_md3(), &mut |s| {
-            asked.push(s.to_string());
-            Some(Picture { width: 1, height: 1, rgba: vec![9, 8, 7, 255], full: (1, 1) })
-        })
+        let m = md3(
+            &tiny_md3(),
+            &mut |s| {
+                asked.push(s.to_string());
+                Some(Picture { width: 1, height: 1, rgba: vec![9, 8, 7, 255], full: (1, 1) })
+            },
+            &|_| false,
+        )
         .unwrap();
         assert_eq!(asked, ["models/x/skin.tga"]);
         assert_eq!(m.parts[0].positions, [[1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, -0.5]]);
@@ -841,11 +851,13 @@ mod tests {
         assert_eq!(m.textures[0].rgba, [9, 8, 7, 255]);
         let good = tiny_md3();
         for cut in 0..good.len() {
-            assert!(md3(&good[..cut], &mut |_| None).is_err(), "cut at {cut}");
+            assert!(md3(&good[..cut], &mut |_| None, &|_| false).is_err(), "cut at {cut}");
         }
         let mut past = good.clone();
         past[108 + 176..108 + 180].copy_from_slice(&7i32.to_le_bytes());
-        assert!(md3(&past, &mut |_| None).is_err());
+        assert!(md3(&past, &mut |_| None, &|_| false).is_err());
+        let glow = md3(&good, &mut |_| None, &|s| s == "models/x/skin.tga").unwrap();
+        assert!(glow.parts.is_empty(), "a surface whose shader only adds light is left out");
     }
 
     fn draw_vert(out: &mut Vec<u8>, p: [f32; 3], st: [f32; 2], lm: [f32; 2]) {
@@ -856,14 +868,16 @@ mod tests {
         out.extend([255; 4]);
     }
 
-    /// A lit floor quad and an unlit flat 3 by 3 patch facing up, with one lightmap.
+    /// A lit floor quad, an unlit flat 3 by 3 patch facing up and the quad again with a model's shader, with one lightmap.
     fn tiny_ibsp() -> Vec<u8> {
         let mut lumps: Vec<Vec<u8>> = vec![Vec::new(); 17];
         lumps[0] = b"{\n\"classname\" \"worldspawn\"\n}\n\0".to_vec();
         name64(&mut lumps[1], "textures/base/Floor");
         le(&mut lumps[1], &[0, 1]);
+        name64(&mut lumps[1], "models/x/skin");
+        le(&mut lumps[1], &[0, 1]);
         lef(&mut lumps[7], &[0.0; 6]);
-        le(&mut lumps[7], &[0, 2, 0, 0]);
+        le(&mut lumps[7], &[0, 3, 0, 0]);
         // Clockwise seen from above, as q3map2 winds faces.
         for (p, st) in [([0.0, 0.0, 0.0], [0.0, 0.0]), ([0.0, 64.0, 0.0], [0.0, 1.0]), ([64.0, 64.0, 0.0], [1.0, 1.0]), ([64.0, 0.0, 0.0], [1.0, 0.0])] {
             draw_vert(&mut lumps[10], p, st, st);
@@ -874,8 +888,10 @@ mod tests {
             }
         }
         le(&mut lumps[11], &[0, 1, 2, 0, 2, 3]);
-        for (kind, first_vert, verts, first_index, indexes, lightmap, w, h) in [(1, 0, 4, 0, 6, 0, 0, 0), (2, 4, 9, 0, 0, -1, 3, 3)] {
-            le(&mut lumps[13], &[0, -1, kind, first_vert, verts, first_index, indexes, lightmap, 0, 0, 0, 0]);
+        for (shader, kind, first_vert, verts, first_index, indexes, lightmap, w, h) in
+            [(0, 1, 0, 4, 0, 6, 0, 0, 0), (0, 2, 4, 9, 0, 0, -1, 3, 3), (1, 3, 0, 4, 0, 6, -1, 0, 0)]
+        {
+            le(&mut lumps[13], &[shader, -1, kind, first_vert, verts, first_index, indexes, lightmap, 0, 0, 0, 0]);
             lef(&mut lumps[13], &[0.0; 12]);
             le(&mut lumps[13], &[w, h]);
         }
@@ -897,6 +913,7 @@ mod tests {
         let m = ibsp(&tiny_ibsp()).unwrap();
         assert_eq!(m.textures.len(), 1);
         assert_eq!(m.textures[0].rgba[..8], [200, 200, 200, 255, 255, 127, 0, 255], "doubled, keeping hue past 255");
+        assert_eq!(m.parts.len(), 2, "the model's triangles are left out");
         let (lit, patch) = (&m.parts[0], &m.parts[1]);
         assert_eq!((lit.material.as_deref(), lit.lightmap, lit.texture), (Some("base/floor"), Some(0), None));
         assert_eq!((lit.positions.len(), lit.indices.clone(), lit.lightmap_uvs.len()), (4, vec![0, 1, 2, 0, 2, 3], 4));
@@ -936,6 +953,8 @@ mod tests {
             eprintln!("{path}: {} parts, {} textures ({gray} gray)", m.parts.len(), m.textures.len());
             assert!(!m.parts.is_empty() && gray < m.textures.len(), "{path}");
         }
+        let podium = load(&files, "models/mapobjects/podium/podium4.md3").unwrap();
+        assert_eq!(podium.parts.len(), 2, "its three energy beams only add light");
         let bsp = find(&files, "maps/q3dm1.bsp").unwrap();
         let m = load(&files, "maps/q3dm1.bsp").unwrap();
         let triangles: usize = m.parts.iter().map(|p| p.indices.len() / 3).sum();

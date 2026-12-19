@@ -15,6 +15,8 @@ const TEXTURES: &str = "textures/";
 pub struct Shader {
     pub editor: Option<String>,
     pub stage: Option<String>,
+    /// Every stage adds its light to what is behind, as glows and energy beams do.
+    pub additive: bool,
 }
 
 /// Shader script tokens: words, quoted strings and braces, without `//` and `/* */` comments.
@@ -54,20 +56,29 @@ pub fn parse(text: &str, shaders: &mut BTreeMap<String, Shader>) {
             continue;
         }
         i += 1;
-        let (mut depth, mut shader) = (1, Shader::default());
+        let (mut depth, mut shader, mut stages, mut added) = (1, Shader::default(), 0, 0);
         while depth > 0 {
             let Some(&t) = tokens.get(i) else { break };
             i += 1;
             let path = |at: usize| tokens.get(at).filter(|p| !p.starts_with(['$', '*'])).map(|p| p.replace('\\', "/").to_ascii_lowercase());
             match t.to_ascii_lowercase().as_str() {
-                "{" => depth += 1,
+                "{" => {
+                    depth += 1;
+                    stages += usize::from(depth == 2);
+                }
                 "}" => depth -= 1,
                 "qer_editorimage" if depth == 1 => shader.editor = shader.editor.take().or_else(|| path(i)),
                 "map" | "clampmap" if depth == 2 => shader.stage = shader.stage.take().or_else(|| path(i)),
                 "animmap" if depth == 2 => shader.stage = shader.stage.take().or_else(|| path(i + 1)),
+                "blendfunc" if depth == 2 => {
+                    let word = |at: usize| tokens.get(at).map(|w| w.to_ascii_lowercase());
+                    let add = word(i).as_deref() == Some("add") || (word(i).as_deref() == Some("gl_one") && word(i + 1).as_deref() == Some("gl_one"));
+                    added += usize::from(add);
+                }
                 _ => {}
             }
         }
+        shader.additive = stages > 0 && added == stages;
         shaders.entry(name.replace('\\', "/").to_ascii_lowercase()).or_insert(shader);
     }
 }
@@ -127,6 +138,12 @@ impl Textures {
         Ok(found.unwrap_or_else(|| image::stand_in(stem.strip_prefix(TEXTURES).unwrap_or(stem))))
     }
 
+    /// Whether the shader at `path` only adds light, which the editor cannot draw.
+    pub fn additive(&self, path: &str) -> bool {
+        let path = path.trim().replace('\\', "/").to_ascii_lowercase();
+        self.shaders.get(stem(&path)).is_some_and(|s| s.additive)
+    }
+
     /// A material's picture, by its name in a `.map`.
     pub fn material(&self, files: &dyn Files, name: &str, fit: Option<u32>) -> Result<Picture, String> {
         self.picture(files, &format!("{TEXTURES}{name}"), fit)
@@ -173,13 +190,26 @@ textures/base_wall/glow
 {
 	qer_editorimage textures/other.tga
 }
+models/beam
+{
+	cull none
+	{
+		map models/beam.tga
+		blendFunc GL_ONE GL_ONE
+	}
+	{
+		map models/beam2.tga
+		blendfunc add
+	}
+}
 "#;
 
     #[test]
     fn parses_editor_pictures_and_first_stages() {
         let mut shaders = BTreeMap::new();
         parse(SCRIPT, &mut shaders);
-        assert_eq!(shaders.keys().collect::<Vec<_>>(), ["textures/base_wall/glow", "textures/common/caulk", "textures/sfx/flame"]);
+        assert_eq!(shaders.keys().collect::<Vec<_>>(), ["models/beam", "textures/base_wall/glow", "textures/common/caulk", "textures/sfx/flame"]);
+        assert!(shaders["models/beam"].additive && !shaders["textures/base_wall/glow"].additive && !shaders["textures/sfx/flame"].additive);
         let glow = &shaders["textures/base_wall/glow"];
         assert_eq!((glow.editor.as_deref(), glow.stage.as_deref()), (Some("textures/base_wall/glow_ed.tga"), Some("textures/base_wall/glow.tga")));
         assert_eq!(shaders["textures/sfx/flame"].stage.as_deref(), Some("textures/sfx/flame1.tga"));
