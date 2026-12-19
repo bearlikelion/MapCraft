@@ -70,7 +70,12 @@ fn path(containers: &[Container], index: &HashMap<(bool, &str), usize>, at: usiz
 
 pub fn import(text: &str, files: &dyn Files) -> Result<Import, String> {
     let textures = Textures::open(files);
-    let parsed = map::parse(text)?;
+    // Quake 3 pictures by material name, read once for both brush primitive sizes and the materials.
+    let mut game_pictures: BTreeMap<String, Option<Picture>> = BTreeMap::new();
+    let parsed = map::parse_sized(text, &mut |name| {
+        let picture = game_pictures.entry(name.to_string()).or_insert_with(|| textures.material(files, name, None).ok());
+        picture.as_ref().map_or(map::DEFAULT_SIZE, |p| (f64::from(p.full.0), f64::from(p.full.1)))
+    })?;
     let mut log = Vec::new();
     let mut world = Vec::new();
     let mut world_keys: Vec<(String, String)> = Vec::new();
@@ -133,6 +138,9 @@ pub fn import(text: &str, files: &dyn Files) -> Result<Import, String> {
     if parsed.degenerate > 0 {
         log.push(format!("left out {} faces whose points are on one line", parsed.degenerate));
     }
+    if parsed.patches > 0 {
+        log.push(format!("left out {} curved patches, which brushes cannot hold", parsed.patches));
+    }
     if unnamed > 0 {
         log.push(format!("left out {unnamed} entities with no classname"));
     }
@@ -152,7 +160,7 @@ pub fn import(text: &str, files: &dyn Files) -> Result<Import, String> {
     let mut from_game: BTreeMap<String, Picture> = BTreeMap::new();
     if !textures.game.is_empty() {
         for name in used.iter().filter(|n| !in_wads(n)) {
-            let picture = textures.material(files, name, None).ok();
+            let picture = game_pictures.remove(name).unwrap_or_else(|| textures.material(files, name, None).ok());
             from_game.extend(picture.map(|p| (name.clone(), p)));
         }
     }

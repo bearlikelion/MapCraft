@@ -1,4 +1,5 @@
-//! Reads Quake `.map` files: entities with their keyvalues in file order, and brushes in the Standard or Valve220 format.
+//! Reads Quake `.map` files: entities with their keyvalues in file order, and brushes in the Standard or Valve220
+//! format, or Quake 3's brush primitives; Quake 3's curved patches are skipped.
 
 use glam::DVec3;
 
@@ -31,7 +32,15 @@ pub struct ParsedMap {
     pub entities: Vec<MapEntity>,
     /// Faces whose three points lie on one line and so define no plane; they are left out.
     pub degenerate: usize,
+    /// Quake 3 curved patches, which brushes cannot hold.
+    pub patches: usize,
 }
+
+/// A texture's width and height in texels, which brush primitives count in.
+pub type Sizes<'a> = dyn FnMut(&str) -> (f64, f64) + 'a;
+
+/// The size brush primitives assume for a texture the game does not have.
+pub const DEFAULT_SIZE: (f64, f64) = (64.0, 64.0);
 
 struct Lexer<'a> {
     text: &'a str,
@@ -143,6 +152,28 @@ pub fn standard_axes(normal: DVec3, [x_offset, y_offset, rotation, x_scale, y_sc
     (TexAxis { axis: v3(turn(u)), offset: x_offset, scale: scale(x_scale) }, TexAxis { axis: v3(turn(v)), offset: y_offset, scale: scale(y_scale) })
 }
 
+/// The two axes in a face's plane that brush primitive texture matrices are written against.
+fn primitive_basis(normal: DVec3) -> (DVec3, DVec3) {
+    let n = DVec3::from_array(normal.to_array().map(|c| if c.abs() < 1e-6 { 0.0 } else { c }));
+    if n.x == 0.0 && n.y == 0.0 {
+        return (DVec3::Y, DVec3::new(n.z.signum(), 0.0, 0.0));
+    }
+    let x = DVec3::new(-n.y, n.x, 0.0).normalize();
+    (x, x.cross(n).normalize())
+}
+
+/// Valve220 axes for a brush primitive matrix `( ( a b c ) ( d e f ) )`, which maps the plane's basis to
+/// texture repeats, on a texture `size` texels across.
+fn primitive_axes(normal: DVec3, [[a, b, c], [d, e, f]]: [[f64; 3]; 2], (width, height): (f64, f64)) -> Option<(TexAxis, TexAxis)> {
+    let (x, y) = primitive_basis(normal);
+    let axis = |s: f64, t: f64, offset: f64, texels: f64| {
+        let along = (x * s + y * t) * texels;
+        let length = along.length();
+        (length.is_finite() && length > 1e-12).then(|| TexAxis { axis: v3(along / length), offset: offset * texels, scale: 1.0 / length })
+    };
+    Some((axis(a, b, c, width)?, axis(d, e, f, height)?))
+}
+
 /// `x y z offset ]` of a Valve220 axis, after its `[`.
 fn valve_axis(lx: &mut Lexer) -> Result<(DVec3, f64), String> {
     let axis = DVec3::new(lx.number()?, lx.number()?, lx.number()?);
@@ -152,7 +183,7 @@ fn valve_axis(lx: &mut Lexer) -> Result<(DVec3, f64), String> {
 }
 
 /// One face line; `None` when its points define no plane.
-fn face(lx: &mut Lexer) -> Result<Option<Face>, String> {
+fn face(lx: &mut Lexer, sizes: &mut Sizes) -> Result<Option<Face>, String> {
     let mut points = [DVec3::ZERO; 3];
     for p in &mut points {
         lx.expect(b'(')?;
@@ -160,9 +191,26 @@ fn face(lx: &mut Lexer) -> Result<Option<Face>, String> {
         lx.expect(b')')?;
     }
     let [p0, p1, p2] = points;
-    let material = lx.texture()?;
     let cross = (p0 - p1).cross(p2 - p1);
-    let uv = if lx.eat(b'[') {
+    let mut matrix = None;
+    if lx.eat(b'(') {
+        let mut rows = [[0.0; 3]; 2];
+        for row in &mut rows {
+            lx.expect(b'(')?;
+            *row = [lx.number()?, lx.number()?, lx.number()?];
+            lx.expect(b')')?;
+        }
+        lx.expect(b')')?;
+        matrix = Some(rows);
+    }
+    let mut material = lx.texture()?;
+    if matrix.is_some() {
+        material = material.strip_prefix("textures/").map_or(material.clone(), str::to_string);
+    }
+    let uv = if let Some(m) = matrix {
+        let size = sizes(&material);
+        primitive_axes(cross.normalize_or_zero(), m, size).unwrap_or_else(|| standard_axes(cross.normalize_or_zero(), [0.0, 0.0, 0.0, 1.0, 1.0]))
+    } else if lx.eat(b'[') {
         let (u, u_offset) = valve_axis(lx)?;
         lx.expect(b'[')?;
         let (v, v_offset) = valve_axis(lx)?;
@@ -180,27 +228,78 @@ fn face(lx: &mut Lexer) -> Result<Option<Face>, String> {
     Ok((length.is_finite() && length > 1e-9).then(|| Face { points: (v3(p0), v3(p1), v3(p2)), material, uv: Some(uv), attrs: Vec::new(), disp: None }))
 }
 
-fn brush(lx: &mut Lexer, degenerate: &mut usize) -> Result<Vec<Face>, String> {
+/// Skips a block from its `{` to the matching `}`.
+fn skip_block(lx: &mut Lexer) -> Result<(), String> {
+    lx.expect(b'{')?;
+    let mut depth = 1usize;
+    while depth > 0 {
+        match lx.peek() {
+            Some(b'{') => depth += 1,
+            Some(b'}') => depth -= 1,
+            Some(b'"') => {
+                lx.quoted()?;
+                continue;
+            }
+            Some(_) => {
+                if lx.token(true).is_empty() {
+                    lx.at += 1;
+                }
+                continue;
+            }
+            None => return Err(lx.error("the file ends inside a patch")),
+        }
+        lx.at += 1;
+    }
+    Ok(())
+}
+
+/// The faces of a brush after its `{`, or `None` for a Quake 3 patch.
+fn brush(lx: &mut Lexer, map: &mut ParsedMap, sizes: &mut Sizes) -> Result<Option<Vec<Face>>, String> {
     let mut faces = Vec::new();
+    let mut primitives = false;
+    if !matches!(lx.peek(), Some(b'(' | b'}')) {
+        match lx.token(true) {
+            "brushDef" => {
+                lx.expect(b'{')?;
+                primitives = true;
+            }
+            "patchDef2" | "patchDef3" => {
+                skip_block(lx)?;
+                lx.expect(b'}')?;
+                map.patches += 1;
+                return Ok(None);
+            }
+            other => return Err(lx.error(&format!("expected a face or `}}`, found `{other}`"))),
+        }
+    }
     loop {
         match lx.peek() {
-            Some(b'(') => match face(lx)? {
+            Some(b'(') => match face(lx, sizes)? {
                 Some(f) => faces.push(f),
-                None => *degenerate += 1,
+                None => map.degenerate += 1,
             },
             Some(b'}') => {
                 lx.at += 1;
-                return Ok(faces);
+                if primitives {
+                    lx.expect(b'}')?;
+                }
+                return Ok(Some(faces));
             }
-            Some(_) => return Err(lx.error("expected a face or `}` (Quake 3 brush primitives and patches are not supported)")),
+            Some(_) => return Err(lx.error("expected a face or `}`")),
             None => return Err(lx.error("the file ends inside a brush")),
         }
     }
 }
 
+/// Parses a map whose brush primitives assume every texture is [`DEFAULT_SIZE`].
 pub fn parse(text: &str) -> Result<ParsedMap, String> {
+    parse_sized(text, &mut |_| DEFAULT_SIZE)
+}
+
+/// Parses a map, asking `sizes` for the size of each texture a brush primitive face uses.
+pub fn parse_sized(text: &str, sizes: &mut Sizes) -> Result<ParsedMap, String> {
     let mut lx = Lexer { text, at: 0 };
-    let mut map = ParsedMap { entities: Vec::new(), degenerate: 0 };
+    let mut map = ParsedMap { entities: Vec::new(), degenerate: 0, patches: 0 };
     while lx.peek().is_some() {
         lx.expect(b'{')?;
         let mut entity = MapEntity::default();
@@ -212,7 +311,7 @@ pub fn parse(text: &str) -> Result<ParsedMap, String> {
                 }
                 Some(b'{') => {
                     lx.at += 1;
-                    entity.brushes.push(brush(&mut lx, &mut map.degenerate)?);
+                    entity.brushes.extend(brush(&mut lx, &mut map, sizes)?);
                 }
                 Some(b'}') => {
                     lx.at += 1;
@@ -395,6 +494,37 @@ pub(crate) mod tests {
         }
     }
 
+    const PRIMITIVES: &str = "{\n\"classname\" \"worldspawn\"\n{\nbrushDef\n{\n\
+( 0 64 64 ) ( 0 0 64 ) ( 0 0 0 ) ( ( 0.015625 0 0 ) ( 0 0.015625 0 ) ) a 0 0 0\n\
+( 64 0 64 ) ( 64 64 64 ) ( 64 64 0 ) ( ( 0.015625 0 0 ) ( 0 0.015625 0 ) ) a 0 0 0\n\
+( 0 0 64 ) ( 64 0 64 ) ( 64 0 0 ) ( ( 0.015625 0 0 ) ( 0 0.015625 0 ) ) a 0 0 0\n\
+( 64 64 64 ) ( 0 64 64 ) ( 0 64 0 ) ( ( 0.015625 0 0 ) ( 0 0.015625 0 ) ) a 0 0 0\n\
+( 0 64 0 ) ( 0 0 0 ) ( 64 0 0 ) ( ( 0.015625 0 0 ) ( 0 0.015625 0 ) ) textures/a 0 0 0\n\
+( 0 0 64 ) ( 0 64 64 ) ( 64 64 64 ) ( ( 0.0078125 0 0.5 ) ( 0 0.015625 0.25 ) ) a 134217728 0 0\n\
+}\n}\n{\npatchDef2\n{\na\n( 3 3 0 0 0 )\n(\n( ( 0 0 0 0 0 ) ( 0 32 0 0 0 ) ( 0 64 0 0 0 ) )\n)\n}\n}\n}\n";
+
+    #[test]
+    fn brush_primitives_become_valve220_axes() {
+        let mut asked = Vec::new();
+        let map = parse_sized(PRIMITIVES, &mut |name| {
+            asked.push(name.to_string());
+            (128.0, 64.0)
+        })
+        .unwrap();
+        assert_eq!((map.patches, map.entities[0].brushes.len()), (1, 1));
+        let faces = &map.entities[0].brushes[0];
+        assert_solid(faces);
+        assert!(asked.iter().all(|n| n == "a") && faces.iter().all(|f| f.material == "a"), "textures/ is dropped: {asked:?}");
+        let axes = |f: &Face| {
+            let (u, v) = f.uv.as_ref().unwrap();
+            (dv(&u.axis), u.scale, u.offset, dv(&v.axis), v.scale, v.offset)
+        };
+        // A floor's basis runs along Y then X, a wall's along its side then down, a ceiling's along Y then -X.
+        assert_eq!(axes(&faces[1]), (DVec3::Y, 0.5, 0.0, DVec3::NEG_Z, 1.0, 0.0));
+        assert_eq!(axes(&faces[4]), (DVec3::Y, 0.5, 0.0, DVec3::NEG_X, 1.0, 0.0));
+        assert_eq!(axes(&faces[5]), (DVec3::Y, 1.0, 64.0, DVec3::X, 1.0, 16.0));
+    }
+
     #[test]
     fn rejects_garbage_without_panicking() {
         for bad in [
@@ -406,7 +536,10 @@ pub(crate) mod tests {
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
-        assert!(parse("{ { brushDef { } } }").is_err_and(|e| e.contains("Quake 3")));
+        assert!(parse("{ { brushDef { } } }").is_ok_and(|m| m.entities[0].brushes[0].is_empty()));
+        assert!(parse("{ { patchDef2 { x ( 3 3 0 0 0 ) ( ( ( 0 0 0 0 0 ) ) ) } } }").is_ok_and(|m| m.patches == 1 && m.entities[0].brushes.is_empty()));
+        assert!(parse("{ { patchDef2 { x ( 3 3 0 0 0 ) } }").is_err());
+        assert!(parse("{ { bogus } }").is_err());
         assert!(parse("{ { ( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) x nan 0 0 1 1 } }").is_err());
         assert_eq!(parse("// only a comment").unwrap().entities.len(), 0);
         for n in 0..=CUBE.len() {
