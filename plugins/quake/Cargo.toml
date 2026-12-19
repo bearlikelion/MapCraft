@@ -12,3 +12,5 @@ crate-type = ["cdylib"]
 [dependencies]
 wit-bindgen = { workspace = true }
 glam = { workspace = true }
+miniz_oxide = "0.9"
+jpeg-decoder = { version = "0.3", default-features = false }

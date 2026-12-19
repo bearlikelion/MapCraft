@@ -1,12 +1,19 @@
-//! Quake support for MapCraft: imports and exports `.map` files and decodes the textures in WAD files.
+//! Quake support for MapCraft: imports and exports `.map` files and decodes the textures in WAD files
+//! and Quake 3's pk3 files.
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod export;
+mod image;
 mod import;
 mod map;
 mod model;
+mod pk3;
+mod shader;
 mod wad;
+
+/// The longest side of a Quake 3 texture's preview in the material browser.
+const PREVIEW: u32 = 64;
 
 use mapcraft::plugin::host;
 use mapcraft::plugin::types::{ExporterSpec, ImporterSpec};
@@ -86,13 +93,26 @@ impl Guest for Quake {
             host::log("Quake textures: the palette was not found; set the SDK's Quake folder (the one holding id1)");
         }
         let folders = library.folders();
-        Ok(pictures
+        let mut materials: Vec<MaterialInfo> = pictures
             .into_iter()
             .map(|(name, p)| {
                 let folder = folders.get(name.as_str()).map(|f| f.to_string());
                 import::material(name, p, folder)
             })
-            .collect())
+            .collect();
+        let textures = shader::Textures::open(&HostFiles);
+        let known: std::collections::HashSet<String> = materials.iter().map(|m| m.name.clone()).collect();
+        let mut failed = Vec::new();
+        for name in textures.names().into_iter().filter(|n| !known.contains(n)) {
+            match textures.material(&HostFiles, &name, Some(PREVIEW)) {
+                Ok(p) => materials.push(import::material(name, p, None)),
+                Err(e) => failed.push(e),
+            }
+        }
+        for line in textures.game.problems.iter().chain(failed.iter().take(10)) {
+            host::log(&format!("Quake 3 textures: {line}"));
+        }
+        Ok(materials)
     }
     fn load_materials(names: Vec<String>) -> Vec<Option<Image>> {
         let library = wad::Library::open(&HostFiles, "");
@@ -101,7 +121,18 @@ impl Guest for Quake {
         for line in failed.iter().take(10) {
             host::log(&format!("Quake textures: {line}"));
         }
-        names.iter().map(|n| pictures.remove(&n.to_ascii_lowercase()).map(|p| Image { width: p.width, height: p.height, rgba: p.rgba })).collect()
+        let mut textures = None;
+        names
+            .iter()
+            .map(|n| {
+                let n = n.to_ascii_lowercase();
+                let p = match pictures.remove(&n) {
+                    Some(p) => Some(p),
+                    None => textures.get_or_insert_with(|| shader::Textures::open(&HostFiles)).material(&HostFiles, &n, None).ok(),
+                };
+                p.map(|p| Image { width: p.width, height: p.height, rgba: p.rgba })
+            })
+            .collect()
     }
 
     fn load_model(path: String) -> Result<Model, String> {

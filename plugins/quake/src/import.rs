@@ -1,9 +1,10 @@
 //! Turns a `.map` into the plugin's output: world brushes, entities, TrenchBroom layers and groups as named groups, and the textures it uses.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::map::{self, MapEntity};
 use crate::mapcraft::plugin::types::{BlendRole, Brush, Entity, Face, Group, Image, MaterialInfo, Output};
+use crate::shader::Textures;
 use crate::wad::{Files, Library, Picture};
 
 /// Deeper nesting than this is a broken file, not a mapper's work.
@@ -68,6 +69,7 @@ fn path(containers: &[Container], index: &HashMap<(bool, &str), usize>, at: usiz
 }
 
 pub fn import(text: &str, files: &dyn Files) -> Result<Import, String> {
+    let textures = Textures::open(files);
     let parsed = map::parse(text)?;
     let mut log = Vec::new();
     let mut world = Vec::new();
@@ -146,26 +148,46 @@ pub fn import(text: &str, files: &dyn Files) -> Result<Import, String> {
         ));
     }
     let (pictures, failed) = library.pictures(files, Some(&used));
-    let missing: Vec<&str> = used.iter().filter(|n| !library.wads.iter().any(|w| w.lumps.iter().any(|l| &l.name == *n))).map(String::as_str).collect();
-    log.push(format!("textures: {} of {} found in {} WADs", pictures.len(), used.len(), library.wads.len()));
-    if library.wads.is_empty() {
-        log.push("no WAD files found: set the SDK's WAD folder or Quake folder, or add WADs under Texture folders (File > SDK Settings)".into());
+    let in_wads = |n: &str| library.wads.iter().any(|w| w.lumps.iter().any(|l| l.name == n));
+    let mut from_game: BTreeMap<String, Picture> = BTreeMap::new();
+    if !textures.game.is_empty() {
+        for name in used.iter().filter(|n| !in_wads(n)) {
+            let picture = textures.material(files, name, None).ok();
+            from_game.extend(picture.map(|p| (name.clone(), p)));
+        }
+    }
+    let missing: Vec<&str> = used.iter().filter(|n| !in_wads(n) && !from_game.contains_key(*n)).map(String::as_str).collect();
+    if textures.game.is_empty() {
+        log.push(format!("textures: {} of {} found in {} WADs", pictures.len(), used.len(), library.wads.len()));
+        if library.wads.is_empty() {
+            log.push("no WAD files found: set the SDK's WAD folder or Quake folder, or add WADs under Texture folders (File > SDK Settings)".into());
+        }
+    } else {
+        log.push(format!(
+            "textures: {} of {} found in {} WADs and {} pk3s",
+            pictures.len() + from_game.len(),
+            used.len(),
+            library.wads.len(),
+            textures.game.pk3s.len()
+        ));
     }
     if library.palette.is_none() && !failed.is_empty() {
         log.push("Quake's palette was not found: set the SDK's Quake folder (the one holding id1)".into());
     }
     if !missing.is_empty() {
-        log.push(format!("not in any WAD: {}", missing.join(", ")));
+        let place = if textures.game.is_empty() { "any WAD" } else { "the game's files" };
+        log.push(format!("not in {place}: {}", missing.join(", ")));
     }
     log.extend(failed.into_iter().take(10).map(|f| format!("texture {f}")));
     let folders = library.folders();
-    let materials = pictures
+    let mut materials: Vec<MaterialInfo> = pictures
         .into_iter()
         .map(|(name, p)| {
             let folder = folders.get(name.as_str()).map(|f| f.to_string());
             material(name, p, folder)
         })
         .collect();
+    materials.extend(from_game.into_iter().map(|(name, p)| material(name, p, None)));
     if !world_keys.is_empty() {
         top.push(Entity { classname: "worldspawn".into(), properties: world_keys, connections: Vec::new(), brushes: Vec::new() });
     }
