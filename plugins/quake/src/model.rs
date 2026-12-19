@@ -1,6 +1,11 @@
 //! Quake's models for the views: `.mdl` meshes (first frame, first skin) and the `.bsp` brush
-//! models items use, read from the user's PAK files or loose files.
+//! models items use, read from the user's PAK files or loose files, and Quake 3's `.md3` meshes from
+//! its pk3s.
 
+use std::collections::HashMap;
+
+use crate::pk3::Game;
+use crate::shader::Textures;
 use crate::wad::{self, Files, Picture};
 
 /// Models are read whole; Quake's largest are well under this.
@@ -16,7 +21,7 @@ const LUXEL: f64 = 16.0;
 /// One texture's triangles: positions, UVs (0 to 1, V down) and three indexes per triangle.
 #[derive(Default)]
 pub struct Part {
-    pub texture: usize,
+    pub texture: Option<usize>,
     pub positions: Vec<[f64; 3]>,
     pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
@@ -67,30 +72,37 @@ fn bspx<'a>(b: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
     b.get(at..at.checked_add(len)?)
 }
 
-/// The file at `path` (such as `progs/ogre.mdl`), loose in a game folder or inside a PAK, id1's first.
+/// The file at `path` (such as `progs/ogre.mdl`), loose in a game folder or inside a PAK, id1's
+/// first, else in Quake 3's `baseq3` or its pk3s.
 pub fn find(files: &dyn Files, path: &str) -> Option<Vec<u8>> {
     let path = path.trim().replace('\\', "/").to_ascii_lowercase();
     let loose = [format!("id1/{path}"), path.clone()].into_iter().filter_map(|p| files.read_range(&p, 0, MAX_FILE)).find(|b| !b.is_empty());
-    loose.or_else(|| {
-        let mut paks: Vec<String> = files.list(&["pak"]);
-        paks.sort_by_key(|p| {
-            let p = p.to_ascii_lowercase();
-            (!p.starts_with("id1/"), p)
-        });
-        paks.iter().find_map(|pak| wad::pak_file(files, pak, &path))
-    })
+    loose
+        .or_else(|| {
+            let mut paks: Vec<String> = files.list(&["pak"]);
+            paks.sort_by_key(|p| {
+                let p = p.to_ascii_lowercase();
+                (!p.starts_with("id1/"), p)
+            });
+            paks.iter().find_map(|pak| wad::pak_file(files, pak, &path))
+        })
+        .or_else(|| Game::open(files, &["md3"]).read(files, &path))
 }
 
 pub fn load(files: &dyn Files, path: &str) -> Result<Model, String> {
-    let data = find(files, path).ok_or_else(|| format!("{path} is not in the Quake folder or its PAK files; set the SDK's Quake folder"))?;
-    let palette = wad::palette(files, &files.list(&["pak"])).ok_or("Quake's palette was not found; set the SDK's Quake folder")?;
+    let data = find(files, path).ok_or_else(|| format!("{path} is not in the game folder or its PAK or pk3 files; set the SDK's game folder"))?;
+    let palette = || wad::palette(files, &files.list(&["pak"])).ok_or("Quake's palette was not found; set the SDK's Quake folder");
     match data.get(..4) {
-        Some(b"IDPO") => mdl(&data, &palette),
+        Some(b"IDPO") => mdl(&data, &palette()?),
         Some(&[29, 0, 0, 0]) => {
             let lit = path.rsplit_once('.').and_then(|(stem, _)| find(files, &format!("{stem}.lit")));
-            bsp(&data, &palette, lit.as_deref())
+            bsp(&data, &palette()?, lit.as_deref())
         }
-        _ => Err(format!("{path} is not a Quake model")),
+        Some(b"IDP3") => {
+            let textures = Textures::open(files);
+            md3(&data, &mut |shader| textures.picture(files, shader, None).ok())
+        }
+        _ => Err(format!("{path} is not a Quake or Quake 3 model")),
     }
 }
 
@@ -134,7 +146,7 @@ pub fn mdl(b: &[u8], palette: &[u8]) -> Result<Model, String> {
         let at = verts + v * 4;
         std::array::from_fn(|k| f64::from(b.get(at + k).copied().unwrap_or(0)) * f64::from(scale[k]) + f64::from(origin[k]))
     };
-    let mut part = Part { positions: Vec::with_capacity(ntris * 3), uvs: Vec::with_capacity(ntris * 3), ..Part::default() };
+    let mut part = Part { texture: Some(0), positions: Vec::with_capacity(ntris * 3), uvs: Vec::with_capacity(ntris * 3), ..Part::default() };
     for t in 0..ntris {
         let at = tris + t * 16;
         let front = i32_at(b, at) != 0;
@@ -354,11 +366,11 @@ pub fn bsp(b: &[u8], palette: &[u8], lit: Option<&[u8]>) -> Result<Model, String
                 }
             });
             let page = lightmap.as_ref().map(|(p, _)| *p);
-            let i = match parts.iter().position(|p| p.texture == texture && p.lightmap == page) {
+            let i = match parts.iter().position(|p| p.texture == Some(texture) && p.lightmap == page) {
                 Some(i) => i,
                 None => {
                     let material = Some(name).filter(|n| !n.is_empty());
-                    parts.push(Part { texture, material, lightmap: page, ..Part::default() });
+                    parts.push(Part { texture: Some(texture), material, lightmap: page, ..Part::default() });
                     parts.len() - 1
                 }
             };
@@ -383,6 +395,46 @@ pub fn bsp(b: &[u8], palette: &[u8], lit: Option<&[u8]>) -> Result<Model, String
             part.lightmap = Some(textures.len() + page);
         }
         textures.extend(pictures);
+    }
+    Ok(Model { parts, textures })
+}
+
+/// The first frame of a Quake 3 `.md3` (IDP3 version 15): every surface, with the picture its shader
+/// shows from `picture`, or gray when it has none.
+pub fn md3(b: &[u8], picture: &mut dyn FnMut(&str) -> Option<Picture>) -> Result<Model, String> {
+    if i32_at(b, 4) != 15 {
+        return Err("is not a version 15 model".into());
+    }
+    let surfaces = count(b, 84, 256)?;
+    let mut at = usize::try_from(i32_at(b, 100)).map_err(|_| "is damaged")?;
+    let (mut parts, mut textures) = (Vec::new(), Vec::new());
+    let mut index_of: HashMap<String, usize> = HashMap::new();
+    for _ in 0..surfaces {
+        let s = b.get(at..).filter(|s| s.get(..4) == Some(b"IDP3".as_slice())).ok_or("has a surface past its end")?;
+        let (shaders, verts, tris) = (count(s, 76, 256)?, count(s, 80, MAX_VERTS)?, count(s, 84, MAX_TRIS)?);
+        let offset = |k: usize| usize::try_from(i32_at(s, k)).map_err(|_| "is damaged".to_string());
+        let (tris_at, shaders_at, st_at, xyz_at, end) = (offset(88)?, offset(92)?, offset(96)?, offset(100)?, offset(104)?);
+        let shader = if shaders > 0 { wad::name_at(s, shaders_at, 64) } else { String::new() };
+        let texture = match index_of.get(&shader) {
+            Some(&t) => t,
+            None => {
+                let gray = || Picture { width: 1, height: 1, rgba: vec![160, 160, 160, 255], full: (1, 1) };
+                textures.push(Some(shader.as_str()).filter(|s| !s.is_empty()).and_then(&mut *picture).unwrap_or_else(gray));
+                index_of.insert(shader, textures.len() - 1);
+                textures.len() - 1
+            }
+        };
+        s.get(xyz_at..xyz_at + verts * 8).zip(s.get(st_at..st_at + verts * 8)).zip(s.get(tris_at..tris_at + tris * 12)).ok_or("is truncated in a surface")?;
+        let positions = (0..verts).map(|v| std::array::from_fn(|k| f64::from(u16_at(s, xyz_at + v * 8 + k * 2) as i16) / 64.0)).collect();
+        let uvs = (0..verts).map(|v| [f32_at(s, st_at + v * 8), f32_at(s, st_at + v * 8 + 4)]).collect();
+        let indices = (0..tris * 3)
+            .map(|k| u32::try_from(i32_at(s, tris_at + k * 4)).ok().filter(|i| (*i as usize) < verts).ok_or("has a triangle past its vertices"))
+            .collect::<Result<Vec<u32>, _>>()?;
+        parts.push(Part { texture: Some(texture), positions, uvs, indices, ..Part::default() });
+        at = at.checked_add(end).filter(|_| end > 0).ok_or("is damaged")?;
+    }
+    if parts.is_empty() {
+        return Err("has no surfaces".into());
     }
     Ok(Model { parts, textures })
 }
@@ -572,5 +624,76 @@ mod tests {
         huge[64..68].copy_from_slice(&i32::MAX.to_le_bytes());
         assert!(mdl(&huge, &palette()).is_err());
         assert!(bsp(&[29, 0, 0, 0], &palette(), None).is_err());
+    }
+
+    fn le(out: &mut Vec<u8>, values: &[i32]) {
+        values.iter().for_each(|v| out.extend(v.to_le_bytes()));
+    }
+
+    fn lef(out: &mut Vec<u8>, values: &[f32]) {
+        values.iter().for_each(|v| out.extend(v.to_le_bytes()));
+    }
+
+    fn name64(out: &mut Vec<u8>, name: &str) {
+        let mut field = [0u8; 64];
+        field[..name.len()].copy_from_slice(name.as_bytes());
+        out.extend(field);
+    }
+
+    /// One triangle, one surface, one frame.
+    fn tiny_md3() -> Vec<u8> {
+        let mut b = b"IDP3".to_vec();
+        le(&mut b, &[15]);
+        name64(&mut b, "tiny");
+        le(&mut b, &[0, 1, 0, 1, 0, 108, 108, 108, 108 + 236]);
+        b.extend(b"IDP3");
+        name64(&mut b, "surface");
+        le(&mut b, &[0, 1, 1, 3, 1, 176, 108, 188, 212, 236]);
+        name64(&mut b, "models/x/Skin.tga");
+        le(&mut b, &[0, 0, 1, 2]);
+        lef(&mut b, &[0.0, 0.0, 1.0, 0.0, 0.5, 1.0]);
+        for [x, y, z] in [[64i16, 0, 0], [0, 128, 0], [0, 0, -32]] {
+            [x, y, z, 0].iter().for_each(|v| b.extend(v.to_le_bytes()));
+        }
+        b
+    }
+
+    #[test]
+    fn reads_an_md3() {
+        let mut asked = Vec::new();
+        let m = md3(&tiny_md3(), &mut |s| {
+            asked.push(s.to_string());
+            Some(Picture { width: 1, height: 1, rgba: vec![9, 8, 7, 255], full: (1, 1) })
+        })
+        .unwrap();
+        assert_eq!(asked, ["models/x/skin.tga"]);
+        assert_eq!(m.parts[0].positions, [[1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, -0.5]]);
+        assert_eq!(m.parts[0].uvs, [[0.0, 0.0], [1.0, 0.0], [0.5, 1.0]]);
+        assert_eq!((m.parts[0].indices.clone(), m.parts[0].texture), (vec![0, 1, 2], Some(0)));
+        assert_eq!(m.textures[0].rgba, [9, 8, 7, 255]);
+        let good = tiny_md3();
+        for cut in 0..good.len() {
+            assert!(md3(&good[..cut], &mut |_| None).is_err(), "cut at {cut}");
+        }
+        let mut past = good.clone();
+        past[108 + 176..108 + 180].copy_from_slice(&7i32.to_le_bytes());
+        assert!(md3(&past, &mut |_| None).is_err());
+    }
+
+    const QUAKE3: &str = "/mnt/SSD/SteamLibrary/steamapps/common/Quake 3 Arena";
+
+    #[test]
+    fn reads_quake3s_own_models_and_maps() {
+        if !std::path::Path::new(QUAKE3).join("baseq3/pak0.pk3").is_file() {
+            eprintln!("skipped: no Quake 3 in {QUAKE3}");
+            return;
+        }
+        let files = crate::wad::tests::Disk(vec![QUAKE3.into()]);
+        for path in ["models/powerups/armor/armor_red.md3", "models/weapons2/rocketl/rocketl.md3", "models/mapobjects/gargoyle.md3"] {
+            let Ok(m) = load(&files, path) else { continue };
+            let gray = m.textures.iter().filter(|t| t.width == 1).count();
+            eprintln!("{path}: {} parts, {} textures ({gray} gray)", m.parts.len(), m.textures.len());
+            assert!(!m.parts.is_empty() && gray < m.textures.len(), "{path}");
+        }
     }
 }

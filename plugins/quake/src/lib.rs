@@ -1,5 +1,5 @@
-//! Quake support for MapCraft: imports and exports `.map` files and decodes the textures in WAD files
-//! and Quake 3's pk3 files.
+//! Quake support for MapCraft: imports and exports `.map` files, decodes the textures in WAD files and
+//! Quake 3's pk3 files, and reads both games' models and compiled maps.
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
@@ -49,7 +49,7 @@ impl Guest for Quake {
             importers: vec![ImporterSpec { id: "map".into(), label: "Quake map".into(), extensions: vec!["map".into()], sdk: Some("quake".into()) }],
             exporters: vec![ExporterSpec { id: "map".into(), label: "Quake map (Valve220)".into(), extensions: vec!["map".into()] }],
             validates: false,
-            models: vec!["mdl".into(), "bsp".into()],
+            models: vec!["mdl".into(), "bsp".into(), "md3".into()],
         }
     }
 
@@ -143,7 +143,7 @@ impl Guest for Quake {
             .parts
             .into_iter()
             .map(|p| ModelPart {
-                texture: Some(p.texture as u32),
+                texture: p.texture.map(|t| t as u32),
                 positions: p.positions.into_iter().map(|[x, y, z]| Vec3 { x, y, z }).collect(),
                 uvs: p.uvs.into_iter().map(|[u, v]| (u, v)).collect(),
                 indices: p.indices,
@@ -161,7 +161,7 @@ impl Guest for Quake {
     }
 
     fn list_models() -> Vec<String> {
-        Vec::new()
+        pk3::Game::open(&HostFiles, &["md3"]).list("models/mapobjects/", &["md3"])
     }
 
     fn compile_issues(_map: MapData, _log: Vec<String>) -> Vec<Issue> {
