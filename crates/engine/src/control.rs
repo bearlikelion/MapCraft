@@ -858,8 +858,9 @@ A generator's output becomes a group, turned `yaw` degrees, that stays editable.
     Tool {
         name: "import",
         description: "Imports a file, such as a Source .bsp, into a new layer with the SDK plugin that reads its extension and returns the import log. \
-The editor also loads game textures and converts the import when the SDK has rules for it; without the editor the map needs an `sdk`.",
-        schema: || object(json!({"path": string()}), &["path"]),
+The editor also loads game textures and converts the import when the SDK has rules for it; without the editor the map needs an `sdk`, \
+and `vars` gives the SDK's folders the plugin reads, such as {\"serioussam\": \"/games/SeriousSamHD/Content/SeriousSamHD\"}.",
+        schema: || object(json!({"path": string(), "vars": {"type": "object", "additionalProperties": string()}}), &["path"]),
         run: needs_editor,
     },
     Tool {

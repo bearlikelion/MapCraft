@@ -129,7 +129,7 @@ impl Server {
         }
     }
 
-    /// Reads a file into a new layer with the plugin of the held map's SDK that imports its extension; game files such as textures are not read.
+    /// Reads a file into a new layer with the plugin of the held map's SDK that imports its extension, the plugin seeing the SDK folders `vars` names.
     fn import(&mut self, a: &Value) -> Result<Value, String> {
         let path = PathBuf::from(control::str_arg(a, "path").map_err(|e| e.to_string())?);
         let id = self.session.sdk.clone().ok_or("the map has no SDK; start one with new and `sdk`")?;
@@ -144,7 +144,10 @@ impl Server {
             None => Host::new(),
         }
         .map_err(|e| e.to_string())?;
-        let vfs = sdk.plugin_vfs(&Default::default());
+        let mut vars: std::collections::BTreeMap<String, String> =
+            a.get("vars").and_then(Value::as_object).into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect();
+        sdk.apply_path_defaults(&mut vars);
+        let vfs = sdk.plugin_vfs(&vars);
         let mut problems = Vec::new();
         for plugin_id in &sdk.manifest.plugins {
             let file = sdk.dir.join("plugins").join(format!("{plugin_id}.wasm"));
