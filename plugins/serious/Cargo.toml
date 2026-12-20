@@ -1,0 +1,16 @@
+[package]
+name = "plugin-serious"
+description = "Serious Sam HD world importer, models and textures for MapCraft"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = { workspace = true }
+glam = { workspace = true }
+miniz_oxide = "0.9"
+valve = { path = "../valve" }

@@ -155,6 +155,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-serious"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "miniz_oxide",
+ "valve",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "plugin-source"
 version = "0.1.0"
 dependencies = [
