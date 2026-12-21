@@ -25,6 +25,8 @@ struct MapCraftBuildOptions {
 	// Prefab maps this build sits inside, outermost first, and the prefab copies the whole map has left.
 	PackedStringArray prefabs_above;
 	std::shared_ptr<int> prefab_budget;
+	// Where this build's prefab sits in the outermost map, in map units.
+	Transform3D prefab_frame;
 	std::function<void(Node *, const String &, const Dictionary &)> on_entity;
 };
 

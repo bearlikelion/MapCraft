@@ -163,6 +163,59 @@ Basis godot_basis(const Basis &p_map) {
 	return TO_GODOT * p_map * TO_GODOT.transposed();
 }
 
+// p_frame places the prefab in the outermost map, whose space origin overrides are in.
+void apply_overrides(const Dictionary &p_doc, const Array &p_overrides, const Transform3D &p_frame) {
+	if (p_overrides.is_empty()) {
+		return;
+	}
+	HashMap<int64_t, Dictionary> entities;
+	Array stack;
+	stack.push_back(Dictionary(p_doc.get("map", Dictionary())).get("root", Dictionary()));
+	while (!stack.is_empty()) {
+		const Dictionary node = stack.pop_back();
+		if (String(node.get("type", "")) == "entity") {
+			entities[int64_t(node.get("id", 0))] = node;
+		}
+		stack.append_array(node.get("children", Array()));
+	}
+	for (int i = 0; i < p_overrides.size(); i++) {
+		const Dictionary change = p_overrides[i];
+		const Variant id = change.get("node", Variant());
+		const Variant key = change.get("key", Variant());
+		Variant value = change.get("value", Variant());
+		const bool removed = value.get_type() == Variant::NIL;
+		if ((id.get_type() != Variant::FLOAT && id.get_type() != Variant::INT) || key.get_type() != Variant::STRING || (!removed && value.get_type() != Variant::STRING)) {
+			continue;
+		}
+		Dictionary *entity = entities.getptr(int64_t(id));
+		if (entity == nullptr) {
+			continue;
+		}
+		if (String(key) == "classname") {
+			if (!removed) {
+				(*entity)["classname"] = value;
+			}
+			continue;
+		}
+		Vector3 origin;
+		if (!removed && String(key) == "origin" && parse_vec3(value, origin)) {
+			origin = p_frame.affine_inverse().xform(origin);
+			value = String::num(origin.x) + " " + String::num(origin.y) + " " + String::num(origin.z);
+		}
+		Array pairs = entity->get("properties", Array());
+		for (int64_t k = pairs.size() - 1; k >= 0; k--) {
+			const Array pair = pairs[k];
+			if (pair.size() == 2 && String(pair[0]) == String(key)) {
+				pairs.remove_at(k);
+			}
+		}
+		if (!removed) {
+			pairs.push_back(Array::make(key, value));
+		}
+		(*entity)["properties"] = pairs;
+	}
+}
+
 // Colors are "R G B" from 0 to 255, as FGD color255 keys store them.
 Color color_key(const Dictionary &p_properties, const String &p_key, const Color &p_default) {
 	Vector3 rgb;
@@ -3004,6 +3057,7 @@ void Builder::add_prefab(const Dictionary &p_prefab) {
 	} else if (*prefab_budget <= 0) {
 		refusal = "is past the map's " + itos(MAX_PREFABS) + " prefab copies";
 	}
+	const Basis turn = map_angles(read_vec3(p_prefab.get("angles", Array())));
 	Node3D *instance = nullptr;
 	if (refusal.is_empty()) {
 		--*prefab_budget;
@@ -3013,9 +3067,16 @@ void Builder::add_prefab(const Dictionary &p_prefab) {
 		nested.prefab_budget = prefab_budget;
 		nested.own_nodes = false;
 		nested.on_entity = nullptr;
+		nested.prefab_frame = options.prefab_frame * Transform3D(turn, origin);
 		instance = memnew(Node3D);
 		instance->set_name(path.get_file().get_basename().validate_node_name());
-		if (mapcraft_build_file(path, instance, nested, refusal) != OK) {
+		Dictionary doc;
+		Error err = mapcraft_read_map(path, doc, refusal);
+		if (err == OK) {
+			apply_overrides(doc, p_prefab.get("overrides", Array()), nested.prefab_frame);
+			err = mapcraft_build(doc, instance, nested, refusal);
+		}
+		if (err != OK) {
 			memdelete(instance);
 			instance = nullptr;
 		}
@@ -3024,7 +3085,7 @@ void Builder::add_prefab(const Dictionary &p_prefab) {
 		UtilityFunctions::push_warning("MapCraft: prefab ", path, " ", refusal, "; left out");
 		return;
 	}
-	instance->set_transform(Transform3D(godot_basis(map_angles(read_vec3(p_prefab.get("angles", Array())))), to_godot(origin)));
+	instance->set_transform(Transform3D(godot_basis(turn), to_godot(origin)));
 	add(parent, instance, true);
 }
 

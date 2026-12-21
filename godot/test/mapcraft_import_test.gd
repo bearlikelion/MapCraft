@@ -37,6 +37,7 @@ func _initialize() -> void:
 	_check_phong()
 	_check_runtime_load()
 	_check_untrusted_prefabs()
+	_check_prefab_overrides()
 	_check_paths_stay_in_project()
 	_check_pack(OS.get_cmdline_user_args())
 	_check_editable_scene(MAP)
@@ -482,6 +483,51 @@ func _check_untrusted_prefabs() -> void:
 		for file: String in DirAccess.get_files_at(dir):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(dir + file))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(MOUNTED_DIR))
+
+
+func _check_prefab_overrides() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(PREFAB_DIR))
+	_write_text(PREFAB_DIR + "piece.mcmap", FileAccess.get_file_as_string(MAP))
+	var doc: Dictionary = JSON.parse_string(_prefab_map(["piece.mcmap", "piece.mcmap"]))
+	var changed: Dictionary = doc["map"]["root"]["children"][0]
+	changed["origin"] = [100, 0, 0]
+	changed["angles"] = [0, 90, 0]
+	changed["overrides"] = [
+		{"node": 11, "key": "course_id", "value": "3"},
+		{"node": 11, "key": "play_sfx", "value": null},
+		{"node": 13, "key": "added", "value": "yes"},
+		{"node": 20, "key": "origin", "value": "100 50 0"},
+		{"node": 123456, "key": "course_id", "value": "9"},
+		{"node": 11, "key": "course_id", "value": 5},
+		{"node": "11", "key": "course_id", "value": "6"},
+		{"node": 11, "value": "7"},
+		"not an override",
+		null,
+	]
+	doc["map"]["root"]["children"][1]["overrides"] = "not a list"
+	_write_text(PREFAB_DIR + "map.mcmap", JSON.stringify(doc))
+	var map: MapCraftMap = MapCraftMap.new()
+	map.map_file = PREFAB_DIR + "map.mcmap"
+	_expect(map.build() == OK, "a map with broken overrides builds")
+	var pieces: Array[Node] = map.get_children().filter(func(node: Node) -> bool: \
+			return node.has_node("zone_start"))
+	_expect(pieces.size() == 2, "both prefab instances build")
+	if pieces.size() == 2:
+		var start: Node = pieces[0].get_node("zone_start")
+		_expect(start.get_meta(&"course_id") == 3, "an override changes its key")
+		_expect(not start.has_meta(&"play_sfx"), "a null override removes its key")
+		_expect(pieces[0].get_node("zone_finish").get_meta(&"added", "") == "yes", \
+				"an override adds a key the prefab lacks")
+		var spot: Node3D = pieces[0].get_node("dest1")
+		_expect((pieces[0].transform * spot.position).is_equal_approx( \
+				Vector3(100.0, 0.0, -50.0) / UNITS_PER_METER), \
+				"an origin override is a place in the map holding the instance")
+		var untouched: Node = pieces[1].get_node("zone_start")
+		_expect(untouched.get_meta(&"course_id") == 0 and untouched.has_meta(&"play_sfx"), \
+				"overrides stay on their own instance")
+	map.free()
+	for file: String in DirAccess.get_files_at(PREFAB_DIR):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PREFAB_DIR + file))
 
 
 # res:// keeps a leading .., so a name in the map could reach a scripted file beside the game.
