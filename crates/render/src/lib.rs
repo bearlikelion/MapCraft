@@ -285,6 +285,8 @@ pub struct Renderer {
     parts: [Part; 2],
     /// Counts the scenes set, so a 2D view knows when its lines changed.
     scene_serial: u64,
+    /// The environment warnings last logged, so a rebuild repeats none.
+    environment_warnings: Vec<String>,
     lights: Vec<Light>,
     ambient: [f32; 3],
     minlight: [f32; 3],
@@ -585,6 +587,7 @@ impl Renderer {
             materials: HashMap::new(),
             parts: Default::default(),
             scene_serial: 0,
+            environment_warnings: Vec::new(),
             lights: Vec::new(),
             ambient: [0.0; 3],
             minlight: [0.0; 3],
@@ -955,8 +958,11 @@ impl Renderer {
 
     /// Uploads the selected nodes' share of a scene built in two, with the lights, sky and shaders of the whole map.
     pub fn set_selected(&mut self, scene: &SceneData) {
-        for warning in &scene.environment_warnings {
-            log::warn!("{warning}");
+        if self.environment_warnings != scene.environment_warnings {
+            for warning in &scene.environment_warnings {
+                log::warn!("{warning}");
+            }
+            self.environment_warnings.clone_from(&scene.environment_warnings);
         }
         self.parts[1] = self.upload(scene);
         self.scene_serial = self.scene_serial.wrapping_add(1);
