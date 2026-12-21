@@ -100,6 +100,15 @@ pub(crate) fn icon_button(ui: &mut egui::Ui, name: &str, label: &str, size: f32,
     IconButton::new(label, Vec2::splat(size), &tool_style()).selected(selected).show(ui, |ui, r, c| icons::paint(ui, name, r, icon, c))
 }
 
+/// A small cross that closes what it stands beside.
+pub(crate) fn close_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    IconButton::new(label, Vec2::splat(18.0), &tool_style()).show(ui, |ui, r, c| {
+        let (r, stroke) = (Rect::from_center_size(r.center(), Vec2::splat(7.0)), Stroke::new(1.5, c));
+        ui.painter().line_segment([r.left_top(), r.right_bottom()], stroke);
+        ui.painter().line_segment([r.right_top(), r.left_bottom()], stroke);
+    })
+}
+
 /// A row of icon toggles of which one is on, like Godot's toolbar modes.
 pub(crate) fn icon_toggles<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, options: &[(T, &str, &str, &str)]) -> bool {
     let mut changed = false;

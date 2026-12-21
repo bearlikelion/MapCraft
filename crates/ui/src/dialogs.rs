@@ -391,7 +391,7 @@ impl MapCraftApp {
         if let Some(revert) = choice {
             self.dialogs.revert = false;
             if let (true, Some(p)) = (revert, self.session.path.clone()) {
-                self.open_now(&p);
+                self.revert_to(&p);
             }
         }
     }
@@ -955,8 +955,8 @@ impl MapCraftApp {
             // A recovered map is unsaved work, not the autosave file itself.
             self.session.path = None;
             self.session.mark_unsaved();
+            self.dialogs.recovery.retain(|r| *r != p);
             self.recovered = Some(p);
-            self.dialogs.recovery.clear();
         } else if discard {
             for p in self.dialogs.recovery.drain(..) {
                 let _ = std::fs::remove_file(p);

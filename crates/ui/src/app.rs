@@ -17,6 +17,7 @@ use mapcraft_sdk::Sdk;
 use crate::dialogs::Dialogs;
 use crate::prefs::Prefs;
 use crate::project::Project;
+use crate::tabs::{Pending, ProjectKey, Tabs, project_key};
 use crate::viewport::{Drag, Tool};
 
 #[derive(Clone, Debug, Default)]
@@ -64,12 +65,6 @@ pub(crate) enum BottomTab {
     Find,
 }
 
-enum Pending {
-    New(Option<String>),
-    Open(PathBuf),
-    Quit,
-}
-
 /// The Sculpt tool's Paint and Blur settings; flow, opacity and spacing run 0 to 1.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PaintBrush {
@@ -93,6 +88,8 @@ const TYPING_PAUSE: f64 = 0.4;
 const CHANGELOG_URL: &str = "https://mapcraft.site/changelog/";
 
 pub(crate) struct CompileJob {
+    /// The tab the map it compiles was in.
+    map: u64,
     rx: mpsc::Receiver<String>,
     cancel: Arc<AtomicBool>,
     done: Arc<AtomicBool>,
@@ -116,8 +113,11 @@ pub struct MapCraftApp {
     pub(crate) browser_material: Option<crate::material_inspector::MaterialInspector>,
     environment_warnings: Vec<String>,
     shader_quit_dialog: bool,
-    shader_quit_approved: bool,
+    pub(crate) shader_quit_approved: bool,
     pub(crate) session: Session,
+    pub(crate) tabs: Tabs,
+    /// The SDK and asset folders `project` was loaded for.
+    pub(crate) loaded_for: Option<ProjectKey>,
     pub(crate) prefs: SettingsStore<Prefs>,
     pub(crate) sdks: Vec<mapcraft_sdk_manager::Installed>,
     pub(crate) project: Project,
@@ -284,7 +284,7 @@ pub struct MapCraftApp {
     pub(crate) sdk_settings_for: Option<Sdk>,
     pub(crate) sdk_manager: crate::sdk_manager::SdkManager,
     pub(crate) updates: crate::updates::Updates,
-    pending: Option<Pending>,
+    pub(crate) pending: Option<Pending>,
     pub(crate) confirm_tools: Option<usize>,
     pub(crate) compile: Option<CompileJob>,
     pub(crate) bake: crate::bake::BakeState,
@@ -300,13 +300,13 @@ pub struct MapCraftApp {
     pub(crate) assets_checked: bool,
     pub(crate) missing_assets: Option<crate::assets::MissingAssets>,
     pub(crate) new_assets: crate::new_asset::NewAssets,
-    last_autosave: Instant,
+    pub(crate) last_autosave: Instant,
     screenshot: Option<PathBuf>,
     sdk_var_overrides: Vec<(String, String)>,
     fresh_install: bool,
-    frame_pending: bool,
+    pub(crate) frame_pending: bool,
     frame: u64,
-    quit_confirmed: bool,
+    pub(crate) quit_confirmed: bool,
     /// Calls from agents through `mapcraft-cli mcp`.
     pub(crate) control: Option<crate::control::Channel>,
     pub(crate) pointfile: Option<Pointfile>,
@@ -363,6 +363,8 @@ impl MapCraftApp {
         let pane = |view| Pane { camera: Camera::new(view), target: None, texture: None, rect: Rect::NOTHING, uv: None };
         let mut app = Self {
             shader_editor: Default::default(),
+            tabs: Tabs::default(),
+            loaded_for: None,
             logic: Default::default(),
             material_inspector: None,
             browser_material: None,
@@ -554,6 +556,7 @@ impl MapCraftApp {
     }
 
     pub(crate) fn load_project(&mut self, sdk_id: Option<String>) {
+        self.loaded_for = Some(project_key(&self.session));
         let mut sdk = sdk_id.as_deref().and_then(|id| self.sdk_by_id(id));
         if let Some(s) = &mut sdk {
             s.user_textures = self.prefs.get().sdk_textures.get(&s.manifest.id).into_iter().flatten().map(PathBuf::from).collect();
@@ -569,15 +572,6 @@ impl MapCraftApp {
         if let Some(d) = vars.get("bake_dir") {
             let _ = std::fs::create_dir_all(d);
         }
-        if let Some(s) = &sdk {
-            self.session.tex.scale = s.manifest.textures.scale;
-            self.session.triggers.clone_from(&s.manifest.triggers);
-            if let Some(d) = &s.manifest.textures.default {
-                self.session.tex.material = d.clone();
-            }
-            self.session.new_brush_material.clone_from(&s.manifest.textures.new_brush);
-            self.session.nodraw = s.manifest.textures.nodraw.clone().unwrap_or_else(|| mapcraft_engine::NODRAW.into());
-        }
         let user_plugins = self.data_dir.as_ref().map(|d| d.join("plugins"));
         // The shown bake outlives the project, so its props stay lit until the next bake shows.
         let vertex_light = std::mem::take(&mut self.project.vertex_light);
@@ -585,8 +579,7 @@ impl MapCraftApp {
         self.project.vertex_light = vertex_light;
         self.bake.material_changed(None);
         self.project.lit = sdk_id.as_ref().and_then(|id| self.prefs.get().material_lit.get(id).cloned()).unwrap_or_default();
-        let skies = self.project.sdk.iter().flat_map(|s| &s.manifest.textures.sky).filter(|p| !p.is_empty());
-        self.session.blend_roles = skies.map(|p| (format!("{p}*"), mapcraft_map::BlendRole::Unblendable)).collect();
+        self.adopt_sdk();
         self.material_list = self.plugin_host.as_ref().and_then(|h| self.project.list_materials_later(h));
         if let Some(dir) = self.material_cache() {
             self.project.add_cached_materials(&dir);
@@ -608,6 +601,21 @@ impl MapCraftApp {
             self.status = format!("Set {} in SDK Settings to load this SDK's materials", missing.join(", "));
         }
         self.scene_dirty = true;
+    }
+
+    /// Gives the shown map what the loaded SDK says about materials and triggers.
+    pub(crate) fn adopt_sdk(&mut self) {
+        if let Some(s) = &self.project.sdk {
+            self.session.tex.scale = s.manifest.textures.scale;
+            self.session.triggers.clone_from(&s.manifest.triggers);
+            if let Some(d) = &s.manifest.textures.default {
+                self.session.tex.material = d.clone();
+            }
+            self.session.new_brush_material.clone_from(&s.manifest.textures.new_brush);
+            self.session.nodraw = s.manifest.textures.nodraw.clone().unwrap_or_else(|| mapcraft_engine::NODRAW.into());
+        }
+        let skies = self.project.sdk.iter().flat_map(|s| &s.manifest.textures.sky).filter(|p| !p.is_empty());
+        self.session.blend_roles = skies.map(|p| (format!("{p}*"), mapcraft_map::BlendRole::Unblendable)).collect();
     }
 
     /// Gives the open map another SDK and reloads the project for it; not an undo step.
@@ -709,37 +717,6 @@ impl MapCraftApp {
         true
     }
 
-    pub(crate) fn new_now(&mut self, sdk: Option<String>) {
-        self.session = Session::default();
-        self.session.grid = self.prefs.get().view.grid;
-        self.session.sdk = sdk.clone();
-        self.prefs.update(|p| p.last_sdk = sdk.clone());
-        self.status = "New map".into();
-        self.pointfile = None;
-        self.load_project(sdk);
-    }
-
-    pub(crate) fn open_now(&mut self, path: &Path) {
-        if let Err(e) = self.open_file(path) {
-            self.status = format!("Cannot open {}: {e}", path.display());
-        }
-    }
-
-    pub(crate) fn open_file(&mut self, path: &Path) -> Result<(), mapcraft_engine::EngineError> {
-        let mut s = Session::open(path)?;
-        s.grid = self.prefs.get().view.grid;
-        let sdk = s.sdk.clone();
-        // Layers are the map's outline, so the tree opens with them unfolded.
-        self.expanded = s.map.nodes().filter(|(_, n)| matches!(n.kind, NodeKind::Layer(_))).map(|(id, _)| id).chain([mapcraft_map::ROOT]).collect();
-        self.session = s;
-        self.pointfile = None;
-        self.prefs.update(|p| p.push_recent(&path.to_string_lossy()));
-        self.status = format!("Opened {}", path.display());
-        self.load_project(sdk);
-        self.frame_pending = true;
-        Ok(())
-    }
-
     pub(crate) fn save(&mut self, save_as: bool) -> bool {
         let path = match (&self.session.path, save_as) {
             (Some(p), false) => p.clone(),
@@ -766,6 +743,9 @@ impl MapCraftApp {
 
     /// Saves to `path`, which becomes the map's path, backing up the file it replaces and dropping this map's autosave.
     pub(crate) fn save_to(&mut self, path: &Path) -> Result<(), mapcraft_engine::EngineError> {
+        if self.open_elsewhere(path) {
+            return Err(mapcraft_engine::EngineError::Refused("that map is open in another tab; close it first"));
+        }
         let old_autosave = self.autosave_path();
         if let Err(e) = rotate_backups(path, self.prefs.get().view.backups) {
             self.output.push(format!("Could not keep a backup of {}: {e}", path.display()));
@@ -777,22 +757,6 @@ impl MapCraftApp {
         self.prefs.update(|p| p.push_recent(&path.to_string_lossy()));
         self.status = format!("Saved {}", path.display());
         Ok(())
-    }
-
-    fn request(&mut self, action: Pending) {
-        if self.session.is_dirty() {
-            self.pending = Some(action);
-        } else {
-            self.run_pending(action);
-        }
-    }
-
-    fn run_pending(&mut self, action: Pending) {
-        match action {
-            Pending::New(sdk) => self.new_now(sdk),
-            Pending::Open(p) => self.open_now(&p),
-            Pending::Quit => self.quit_confirmed = true,
-        }
     }
 
     /// Centers every view on the map's bounds.
@@ -868,6 +832,20 @@ impl MapCraftApp {
         self.used_materials.take();
         if let Some(notice) = self.session.notice.take() {
             self.status = notice;
+        }
+    }
+
+    /// Makes the next rebuild a whole one.
+    pub(crate) fn forget_scene(&mut self) {
+        self.touched.clear();
+        self.reshaped.clear();
+        self.scene_selection = None;
+        self.last_box_from = (BTreeSet::new(), 0);
+    }
+
+    pub(crate) fn revert_to(&mut self, path: &Path) {
+        if let Err(e) = self.open_here(path) {
+            self.status = format!("Cannot open {}: {e}", path.display());
         }
     }
 
@@ -1312,7 +1290,7 @@ impl MapCraftApp {
         if self.shader_editor.is_active() || logic {
             let prefs = self.prefs.get();
             for (shortcut, id) in crate::shortcuts::bindings(prefs.keymap, &prefs.shortcuts) {
-                let save = matches!(id, "file.save" | "file.save_as");
+                let save = matches!(id, "file.save" | "file.save_as" | "file.close" | "file.next_map" | "file.prev_map");
                 let undo = !ctx.egui_wants_keyboard_input() && matches!(id, "edit.undo" | "edit.redo");
                 let panel = logic && !ctx.egui_wants_keyboard_input() && id.starts_with("panel.");
                 if (save || undo || panel) && ctx.input_mut(|input| input.consume_shortcut(&shortcut)) {
@@ -1471,9 +1449,12 @@ impl MapCraftApp {
                 Some(Ok(())) => {}
                 None => self.status = "This system has no data folder.".into(),
             },
+            "file.close" => self.close_shown_tab(),
+            "file.next_map" => self.step_tab(1),
+            "file.prev_map" => self.step_tab(-1),
             "file.revert" => match self.session.path.clone() {
                 Some(_) if self.session.is_dirty() => self.dialogs.revert = true,
-                Some(p) => self.open_now(&p),
+                Some(p) => self.revert_to(&p),
                 None => self.status = "This map has never been saved, so there is nothing to revert to".into(),
             },
             "file.reload_assets" => self.reload_assets(),
@@ -1859,7 +1840,7 @@ impl MapCraftApp {
     }
 
     pub(crate) fn open_dialog_path(&mut self, path: PathBuf) {
-        self.request(Pending::Open(path));
+        self.open_now(&path);
     }
 
     fn make_local(&mut self) {
@@ -1872,7 +1853,7 @@ impl MapCraftApp {
 
     pub(crate) fn open_dialog(&mut self) {
         if let Some(p) = rfd::FileDialog::new().add_filter("MapCraft map", &["mcmap"]).pick_file() {
-            self.request(Pending::Open(p));
+            self.open_now(&p);
         }
     }
 
@@ -1891,7 +1872,7 @@ impl MapCraftApp {
                         let name = path.file_name().map_or(p.clone(), |n| n.to_string_lossy().into_owned());
                         let folder = path.parent().map_or(String::new(), |d| d.display().to_string());
                         if ui.add(crate::icons::button(Some("map"), name).shortcut_text(folder)).clicked() {
-                            self.request(Pending::Open(path));
+                            self.open_now(&path);
                         }
                     }
                 });
@@ -1899,6 +1880,7 @@ impl MapCraftApp {
                 self.action_item(ui, "file.save", "Save");
                 self.action_item(ui, "file.save_as", "Save As…");
                 self.action_item(ui, "file.revert", "Revert");
+                self.action_item(ui, "file.close", "Close");
                 ui.separator();
                 self.import_menu(ui);
                 self.export_menu(ui);
@@ -1990,7 +1972,7 @@ impl MapCraftApp {
                 if ui.button("Create").clicked() {
                     let sdk = self.new_sdk.clone();
                     self.show_new_dialog = false;
-                    self.request(Pending::New(sdk));
+                    self.new_now(sdk);
                 }
             });
             self.show_new_dialog &= open;
@@ -2020,7 +2002,7 @@ impl MapCraftApp {
                     if self.shader_editor.save_all() {
                         self.shader_quit_dialog = false;
                         self.shader_quit_approved = true;
-                        self.request(Pending::Quit);
+                        self.quit_next();
                     } else {
                         self.shader_quit_dialog = false;
                         self.status = "Shader changes were not saved; quitting canceled".into();
@@ -2029,7 +2011,7 @@ impl MapCraftApp {
                 Some(2) => {
                     self.shader_quit_dialog = false;
                     self.shader_quit_approved = true;
-                    self.request(Pending::Quit);
+                    self.quit_next();
                 }
                 Some(_) => {
                     self.shader_quit_dialog = false;
@@ -2039,33 +2021,7 @@ impl MapCraftApp {
                 None => {}
             }
         }
-        if let Some(action) = self.pending.take() {
-            let name = self.session.path.as_ref().and_then(|p| p.file_name()).map_or("Untitled".to_string(), |n| n.to_string_lossy().into_owned());
-            let mut choice = None;
-            egui::Modal::new(egui::Id::new("save-changes")).show(ctx, |ui| {
-                ui.heading(format!("Save changes to {name}?"));
-                ui.horizontal(|ui| {
-                    if ui.button("Save").clicked() {
-                        choice = Some(1);
-                    }
-                    if ui.button("Don't Save").clicked() {
-                        choice = Some(2);
-                    }
-                    if ui.button("Cancel").clicked() {
-                        choice = Some(3);
-                    }
-                });
-            });
-            match choice {
-                Some(1) if self.save(false) => self.run_pending(action),
-                Some(2) => self.run_pending(action),
-                Some(_) => {
-                    self.shader_quit_approved = false;
-                    self.updates.relaunch = false;
-                }
-                None => self.pending = Some(action),
-            }
-        }
+        self.save_changes_dialog(ctx);
         if let Some(i) = self.confirm_tools {
             let mut choice = None;
             egui::Modal::new(egui::Id::new("confirm-tools")).show(ctx, |ui| {
@@ -2366,7 +2322,7 @@ impl MapCraftApp {
             });
             d.store(true, Ordering::Relaxed);
         });
-        self.compile = Some(CompileJob { rx, cancel, done, started: std::time::SystemTime::now(), export, log: Vec::new() });
+        self.compile = Some(CompileJob { map: self.tabs.shown(), rx, cancel, done, started: std::time::SystemTime::now(), export, log: Vec::new() });
         self.pointfile = None;
         self.show_bottom = true;
         self.bottom_tab = BottomTab::Output;
@@ -2409,6 +2365,11 @@ impl MapCraftApp {
             return;
         }
         let Some(job) = self.compile.take() else { return };
+        // Its leak trail and problems name nodes of a map that no longer shows.
+        if job.map != self.tabs.shown() {
+            self.output.push("== the map that ran has another tab; run it again there to see its problems and leak trail ==".into());
+            return;
+        }
         if let Some(trail) = self.session.path.as_deref().and_then(|p| find_pointfile(p, job.started)) {
             self.load_pointfile(&trail);
         }
@@ -2438,33 +2399,30 @@ impl MapCraftApp {
         self.show_bottom = true;
     }
 
-    fn autosave_path(&self) -> Option<PathBuf> {
-        Some(self.data_dir.as_ref()?.join("autosave").join(autosave_name(self.session.path.as_deref(), std::process::id())))
-    }
-
-    fn autosave(&mut self) {
-        let minutes = self.prefs.get().view.autosave_minutes;
-        let due = self.last_autosave.elapsed().as_secs() >= u64::from(minutes) * 60;
-        if minutes == 0 || !self.session.is_dirty() || !due || !matches!(self.drag, Drag::None) {
-            return;
-        }
-        self.last_autosave = Instant::now();
-        let Some(path) = self.autosave_path() else { return };
-        let Some(dir) = path.parent() else { return };
-        let result = std::fs::create_dir_all(dir).map_err(|e| e.to_string()).and_then(|()| {
-            mapcraft_format::save_with(&path, &self.session.map, self.session.sdk.as_deref(), &self.session.view, &self.session.see_through)
-                .map_err(|e| e.to_string())
-        });
-        if let Err(e) = result {
-            self.status = format!("Autosave failed: {e}");
-        }
+    /// The open maps on the left and what fills the center on the right; true when a shader editor does.
+    fn workspace_row(&mut self, ui: &mut egui::Ui) -> bool {
+        let width_id = egui::Id::new("workspace-tabs-width");
+        let width = ui.data(|d| d.get_temp::<f32>(width_id)).unwrap_or(160.0);
+        ui.horizontal(|ui| {
+            let room = (ui.available_width() - width).max(80.0);
+            let strip =
+                egui::ScrollArea::horizontal().id_salt("map-tabs").max_width(room).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            strip.auto_shrink(false).min_scrolled_height(0.0).max_height(24.0).show(ui, |ui| ui.horizontal(|ui| self.map_tabs(ui)));
+            let r = ui.scope(|ui| self.shader_editor.workspace_tabs(ui, &mut self.logic.active));
+            let used = r.response.rect.width() + ui.spacing().item_spacing.x;
+            if (used - width).abs() > 0.5 {
+                ui.data_mut(|d| d.insert_temp(width_id, used));
+                ui.ctx().request_repaint();
+            }
+            r.inner
+        })
+        .inner
     }
 
     fn central(&mut self, ui: &mut egui::Ui) {
         self.hovered_pane = None;
         ui.painter().rect_filled(ui.max_rect(), 0.0, crate::chrome::PANEL);
-        let active =
-            egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| self.shader_editor.workspace_tabs(ui, &mut self.logic.active)).inner;
+        let active = egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| self.workspace_row(ui)).inner;
         if active || self.logic.active {
             for pane in &mut self.panes {
                 pane.rect = Rect::NOTHING;
@@ -2597,8 +2555,8 @@ impl MapCraftApp {
 }
 
 /// The map's autosave name: its name, a hash of its full path and the editor's process, so no two maps or editors share one.
-fn autosave_name(path: Option<&Path>, process: u32) -> String {
-    let Some(p) = path else { return format!("untitled-{process}.autosave.mcmap") };
+pub(crate) fn autosave_name(path: Option<&Path>, tab: u64, process: u32) -> String {
+    let Some(p) = path else { return format!("untitled-{tab}-{process}.autosave.mcmap") };
     let full = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     // FNV-1a rather than std's hasher, whose output may change between Rust releases.
     let hash = full.to_string_lossy().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
@@ -2690,12 +2648,12 @@ impl eframe::App for MapCraftApp {
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.session.click_groups = self.prefs.get().view.click_selects_group;
-        if ctx.input(|i| i.viewport().close_requested()) && !self.quit_confirmed && (self.session.is_dirty() || self.shader_editor.has_unsaved()) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quit_confirmed && (self.any_unsaved() || self.shader_editor.has_unsaved()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if self.shader_editor.has_unsaved() && !self.shader_quit_approved {
                 self.shader_quit_dialog = true;
             } else {
-                self.pending = Some(Pending::Quit);
+                self.quit_next();
             }
         }
         if let Some(url) = self.open_url.take() {
@@ -2796,9 +2754,7 @@ impl eframe::App for MapCraftApp {
         if self.updates.relaunch {
             crate::updates::relaunch();
         }
-        for a in self.autosave_path().into_iter().chain(self.recovered.take()) {
-            let _ = std::fs::remove_file(a);
-        }
+        self.remove_autosaves();
         drop(self.dialogs.running.take());
         if let Some(d) = &self.data_dir {
             crate::dialogs::end_session(d);
@@ -2869,11 +2825,12 @@ mod tests {
     #[test]
     fn maps_sharing_a_name_get_their_own_autosaves() {
         let (a, b) = (Path::new("/maps/one/level.mcmap"), Path::new("/maps/two/level.mcmap"));
-        assert_ne!(autosave_name(Some(a), 1), autosave_name(Some(b), 1), "saving one cannot delete the other's autosave");
-        assert_ne!(autosave_name(Some(a), 1), autosave_name(Some(a), 2), "nor can another editor with the same map open");
-        assert!(autosave_name(Some(a), 1).starts_with("level-"));
-        assert_ne!(autosave_name(None, 1), autosave_name(None, 2), "two editors with unsaved maps keep apart");
-        let name = autosave_name(Some(a), 77);
+        assert_ne!(autosave_name(Some(a), 0, 1), autosave_name(Some(b), 0, 1), "saving one cannot delete the other's autosave");
+        assert_ne!(autosave_name(Some(a), 0, 1), autosave_name(Some(a), 0, 2), "nor can another editor with the same map open");
+        assert!(autosave_name(Some(a), 0, 1).starts_with("level-"));
+        assert_ne!(autosave_name(None, 0, 1), autosave_name(None, 0, 2), "two editors with unsaved maps keep apart");
+        assert_ne!(autosave_name(None, 0, 1), autosave_name(None, 1, 1), "and so do two unsaved maps in one editor");
+        let name = autosave_name(Some(a), 0, 77);
         assert_eq!(crate::dialogs::autosave_owner(&name), Some("77"));
     }
 

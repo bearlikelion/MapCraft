@@ -23,8 +23,8 @@ pub(crate) struct BakeState {
     job: Option<Job>,
     /// The export the shown bake, or the last one that failed, was made from.
     baked: Option<Vec<u8>>,
-    /// The map file the shown bake belongs to.
-    map: Option<PathBuf>,
+    /// The open map the shown bake belongs to, and its file.
+    map: Option<(u64, Option<PathBuf>)>,
     /// [`brush_print`] of the brushes on screen, and of those the shown bake was made from.
     brushes: u64,
     /// Each brush's share of `brushes`, so an edit rereads only the brushes it wrote.
@@ -73,6 +73,8 @@ fn average(p: &mapcraft_render::Picture) -> [f32; 3] {
 
 /// A bake by MapCraft's own baker, running on its own thread.
 struct Native {
+    /// The open map it bakes, and that map's file.
+    map: (u64, Option<PathBuf>),
     job: std::thread::JoinHandle<Result<(mapcraft_light::Lightmap, Vec<String>, Bake), mapcraft_light::BakeError>>,
     progress: Arc<mapcraft_light::Progress>,
     manual: bool,
@@ -138,6 +140,8 @@ fn one_print(id: NodeId, b: &mapcraft_map::Brush) -> u64 {
 }
 
 struct Job {
+    /// The open map it bakes.
+    map: u64,
     rx: mpsc::Receiver<String>,
     done: Arc<AtomicBool>,
     ok: Arc<AtomicBool>,
@@ -265,7 +269,7 @@ impl MapCraftApp {
             let bake = native_parts(&map, &lightmap, &sizes);
             Ok((lightmap, warnings, bake))
         });
-        self.bake.native = Some(Native { job, progress, manual, brushes, print });
+        self.bake.native = Some(Native { map: (self.tabs.shown(), self.session.path.clone()), job, progress, manual, brushes, print });
     }
 
     /// Shows a finished native bake; true while one is still running.
@@ -297,6 +301,16 @@ impl MapCraftApp {
             }
         };
         self.output.extend(warnings.into_iter().map(|w| format!("Lighting: {w}")));
+        if native.map.0 != self.tabs.shown() {
+            if let Some(path) = native.map.1.filter(|_| native.manual).map(|p| p.with_extension("mclight")) {
+                self.status = match std::fs::write(&path, mapcraft_light::write(&lightmap)) {
+                    Ok(()) => format!("Baked lighting into {}", path.display()),
+                    Err(e) => format!("Cannot write {}: {e}", path.display()),
+                };
+                self.bake.last = Some(self.status.clone());
+            }
+            return false;
+        }
         self.bake.shown_print = Some(native.print);
         self.bake.lighting_stale = Some(self.light_print()) != self.bake.shown_print;
         self.bake.shown = Some(native.brushes);
@@ -403,13 +417,21 @@ impl MapCraftApp {
         if manual {
             self.status = "Baking lighting".into();
         }
-        self.bake.job = Some(Job { rx, done, ok, export, file, log, manual, brushes: self.bake.brushes });
+        self.bake.job = Some(Job { map: self.tabs.shown(), rx, done, ok, export, file, log, manual, brushes: self.bake.brushes });
     }
 
     /// Shows a finished bake, and starts the next once edits settle while a view is Lit.
     pub(crate) fn poll_bake(&mut self, ctx: &egui::Context) {
-        if self.bake.map != self.session.path {
-            self.bake.map = self.session.path.clone();
+        let here = (self.tabs.shown(), self.session.path.clone());
+        if self.bake.map.as_ref() != Some(&here) {
+            if self.bake.map.as_ref().is_some_and(|m| m.0 != here.0) {
+                self.bake.queued = false;
+                self.stop_waiting_compile("another map shows now");
+                if let Some(n) = self.bake.native.as_ref().filter(|n| !n.manual) {
+                    n.progress.cancel.store(true, Ordering::Relaxed);
+                }
+            }
+            self.bake.map = Some(here);
             self.bake.baked = None;
             self.bake.albedo.clear();
             self.bake.glow.clear();
@@ -464,6 +486,12 @@ impl MapCraftApp {
                 return;
             }
             let Some(mut job) = self.bake.job.take() else { return };
+            if job.map != self.tabs.shown() {
+                if job.manual {
+                    self.output.push("The lighting of a map in another tab finished baking; bake it again there to see it".into());
+                }
+                return;
+            }
             job.log.extend(job.rx.try_iter());
             self.bake.baked = Some(std::mem::take(&mut job.export));
             if !job.ok.load(Ordering::Relaxed) {

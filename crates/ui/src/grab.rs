@@ -692,6 +692,12 @@ impl MapCraftApp {
         self.session.end_coalesce();
     }
 
+    pub(crate) fn cancel_running_grab(&mut self) {
+        if let Some(g) = self.grab.take() {
+            self.cancel_grab(&g);
+        }
+    }
+
     fn cancel_grab(&mut self, g: &Grab) {
         self.snap_mark = None;
         if g.applied.is_some() {

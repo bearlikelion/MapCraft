@@ -77,6 +77,10 @@ A resize or tilt the placement cannot hold goes in the generator's `stretch`; wh
 Each viewport renders into its own offscreen texture (`render::Target`, 4x MSAA) that egui shows as an image.
 The scene is rebuilt from the map whenever it changes; brush faces are batched by material.
 
+## Open maps
+
+`ui::tabs` keeps one `Session` per open map; the shown one is the app's own, and the others wait with their cameras, selection and undo history.
+
 ## Undo
 
 Every edit is a list of node changes (insert, remove, replace) applied by `engine::Session::apply` as one transaction.

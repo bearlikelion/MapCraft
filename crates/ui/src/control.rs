@@ -140,6 +140,10 @@ fn param_json(p: &ParamSpec) -> Value {
     json!({"id": p.id, "label": p.label, "help": p.help, "default": p.initial, "kind": kind})
 }
 
+fn flag(a: &Value, key: &str) -> bool {
+    a.get(key).and_then(Value::as_bool).unwrap_or_default()
+}
+
 fn class_kind(k: &ClassKind) -> &'static str {
     if *k == ClassKind::Solid { "solid" } else { "point" }
 }
@@ -165,14 +169,23 @@ impl MapCraftApp {
                 if path.exists() {
                     return Err("that file already exists; use open".into());
                 }
-                check_discard(&self.session, a).map_err(msg)?;
-                self.new_now(a.get("sdk").and_then(Value::as_str).map(String::from).or_else(|| self.session.sdk.clone()));
+                let sdk = a.get("sdk").and_then(Value::as_str).map(String::from).or_else(|| self.session.sdk.clone());
+                if !flag(a, "new_tab") {
+                    check_discard(&self.session, a).map_err(msg)?;
+                    self.clear_tab();
+                }
+                self.new_now(sdk);
                 self.session.path = Some(path);
                 Ok(self.info())
             }
             "open" => {
-                check_discard(&self.session, a).map_err(msg)?;
-                self.open_file(Path::new(str_arg(a, "path").map_err(msg)?)).map_err(msg)?;
+                let path = Path::new(str_arg(a, "path").map_err(msg)?);
+                if flag(a, "new_tab") || self.open_elsewhere(path) {
+                    self.open_file(path).map_err(msg)?;
+                } else {
+                    check_discard(&self.session, a).map_err(msg)?;
+                    self.open_here(path).map_err(msg)?;
+                }
                 Ok(self.info())
             }
             "save" => {
@@ -282,6 +295,8 @@ impl MapCraftApp {
         if let Some(o) = v.as_object_mut() {
             o.insert("editor".into(), json!(true));
             o.insert("sdk_loaded".into(), json!(self.project.sdk.is_some()));
+            let tabs = self.open_maps().map(|(id, s)| json!({"path": s.path, "unsaved": s.is_dirty(), "shown": id == self.tabs.shown()}));
+            o.insert("tabs".into(), tabs.collect());
         }
         v
     }

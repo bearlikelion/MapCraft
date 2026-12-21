@@ -98,23 +98,89 @@ fn dropping_a_gltf_adds_its_meshes_as_brushes_in_one_undo_step() {
     assert_eq!(h.state().node_count_for_test(), before);
 }
 
-#[test]
-fn dropping_a_map_opens_it_after_asking_to_save() {
-    let (mut h, settings) = editor();
-    let path = settings.path().join("room.mcmap");
-    let s = h.state_mut().session_for_test();
-    s.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
-    s.save_as(&path).unwrap();
-    s.create_brush(Aabb::new(DVec3::splat(128.0), DVec3::splat(192.0))).unwrap();
-    h.run_steps(1);
-    assert_eq!(h.state().node_count_for_test(), 3);
+/// Saves a map of `count` blocks at `path`.
+fn saved_map(path: &Path, count: usize) {
+    let mut s = mapcraft_engine::Session::default();
+    for i in 0..count {
+        let at = DVec3::X * 128.0 * i as f64;
+        s.create_brush(Aabb::new(at, at + DVec3::splat(64.0))).unwrap();
+    }
+    s.save_as(path).unwrap();
+}
 
-    drop_file(&mut h, &path);
-    assert_eq!(h.state().node_count_for_test(), 3, "unsaved changes are kept until the prompt is answered");
+#[test]
+fn maps_open_in_tabs_that_keep_their_work() {
+    let (mut h, settings) = editor();
+    let (one, two) = (settings.path().join("one.mcmap"), settings.path().join("two.mcmap"));
+    saved_map(&one, 1);
+    saved_map(&two, 2);
+    let tabs = |h: &Harness<MapCraftApp>| h.state().tabs_for_test();
+    drop_file(&mut h, &one);
+    assert_eq!(tabs(&h), (vec!["one".into()], 0), "an untouched new map gives way");
+    let s = h.state_mut().session_for_test();
+    s.create_brush(Aabb::new(DVec3::splat(128.0), DVec3::splat(192.0))).unwrap();
+    s.grid = 4.0;
+    let selected = s.selection.clone();
+    h.state_mut().look_for_test(0, DVec3::splat(900.0), DVec3::ZERO);
+    let camera = h.state().camera_for_test(0);
+    drop_file(&mut h, &two);
+    assert_eq!(tabs(&h), (vec!["one".into(), "two".into()], 1), "a map with unsaved work keeps its tab, with no question asked");
+    let s = h.state_mut().session_for_test();
+    assert_eq!((s.map.len(), s.can_undo(), s.grid), (3, false, 4.0), "the other map has its own undo steps, and the grid carries over");
+
+    drop_file(&mut h, &one);
+    assert_eq!(tabs(&h).1, 0, "opening an open map shows its tab");
+    assert_eq!(h.state().camera_for_test(0), camera, "with the views where they were");
+    let s = h.state_mut().session_for_test();
+    assert_eq!((s.map.len(), s.is_dirty(), &s.selection), (3, true, &selected));
+    assert!(s.save_as(&one).is_ok() && !s.is_dirty());
+    s.undo();
+    assert_eq!(s.map.len(), 2, "and its undo steps");
+
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Tab);
+    h.run_steps(3);
+    assert_eq!(tabs(&h).1, 1, "Ctrl+Tab goes to the next one");
+    h.get_by_label("*one").click();
+    h.run_steps(3);
+    assert_eq!(tabs(&h).1, 0);
+}
+
+#[test]
+fn closing_a_tab_asks_about_unsaved_changes_only() {
+    let (mut h, settings) = editor();
+    let (one, two) = (settings.path().join("one.mcmap"), settings.path().join("two.mcmap"));
+    saved_map(&one, 1);
+    saved_map(&two, 2);
+    drop_file(&mut h, &one);
+    drop_file(&mut h, &two);
+    h.state_mut().session_for_test().create_brush(Aabb::new(DVec3::splat(512.0), DVec3::splat(576.0))).unwrap();
+    h.get_by_label("Close one").click();
+    h.run_steps(3);
+    assert_eq!(h.state().tabs_for_test(), (vec!["two".into()], 0), "a saved map just closes");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
+    h.run_steps(3);
+    assert_eq!(h.state().node_count_for_test(), 4, "unsaved changes are kept until the prompt is answered");
+    h.get_by_label("Cancel").click();
+    h.run_steps(3);
+    assert_eq!(h.state().node_count_for_test(), 4);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
+    h.run_steps(3);
     h.get_by_label("Don't Save").click();
     h.run_steps(3);
-    assert_eq!(h.state().node_count_for_test(), 2, "the saved map opened");
-    assert_eq!(h.state_mut().session_for_test().path.as_deref(), Some(path.as_path()));
+    assert_eq!((h.state().tabs_for_test(), h.state().node_count_for_test()), ((vec!["Untitled".into()], 0), 1), "the last tab leaves a new map");
+    assert_eq!(mapcraft_engine::Session::open(&two).unwrap().map.len(), 3, "and the file as it was");
+}
+
+#[test]
+fn saving_over_a_map_open_in_another_tab_is_refused() {
+    let (mut h, settings) = editor();
+    let (one, two) = (settings.path().join("one.mcmap"), settings.path().join("two.mcmap"));
+    saved_map(&one, 1);
+    saved_map(&two, 2);
+    drop_file(&mut h, &one);
+    drop_file(&mut h, &two);
+    assert!(h.state_mut().save_to_for_test(&one).is_err());
+    assert_eq!(mapcraft_engine::Session::open(&one).unwrap().map.len(), 2);
 }
 
 #[test]

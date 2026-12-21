@@ -27,7 +27,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "new",
         description: "Starts an empty map that `save` writes to `path`, which must not exist yet; the editor keeps the open map's `sdk` when it is omitted.",
-        schema: || object(json!({"path": string(), "sdk": string(), "discard": discard()}), &["path"]),
+        schema: || object(json!({"path": string(), "sdk": string(), "discard": discard(), "new_tab": new_tab()}), &["path"]),
         run: |s, a| {
             let path = Path::new(str_arg(a, "path")?);
             if path.exists() {
@@ -42,8 +42,8 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "open",
-        description: "Opens a .mcmap file, replacing the current map.",
-        schema: || object(json!({"path": string(), "discard": discard()}), &["path"]),
+        description: "Opens a .mcmap file, replacing the current map; in the editor, a map already open in another tab is shown instead.",
+        schema: || object(json!({"path": string(), "discard": discard(), "new_tab": new_tab()}), &["path"]),
         run: |s, a| {
             let path = Path::new(str_arg(a, "path")?);
             check_discard(s, a)?;
@@ -1113,6 +1113,10 @@ fn pairs() -> Value {
 
 fn vec3() -> Value {
     json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "[x, y, z] in inches (39.37 per meter), Z up"})
+}
+
+fn new_tab() -> Value {
+    json!({"type": "boolean", "description": "in the editor, keep the open map in its own tab"})
 }
 
 fn discard() -> Value {

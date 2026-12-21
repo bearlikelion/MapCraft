@@ -33,6 +33,7 @@ mod shader_editor;
 mod shader_params;
 mod shader_syntax;
 mod shortcuts;
+mod tabs;
 mod thumbs;
 mod transform;
 mod updates;
