@@ -429,8 +429,10 @@ impl MapCraftApp {
                 self.run_command("tools.group");
             }
             ui.spacing_mut().text_edit_width = f32::INFINITY;
-            let tip =
-                format!("Name, class, targetname or material; Enter steps through the matches, Down leaves the box  ({})", self.chord("panel.scene_search"));
+            let tip = format!(
+                "Name, class, targetname, model or material; Enter steps through the matches, Down leaves the box  ({})",
+                self.chord("panel.scene_search")
+            );
             let r = search_field(ui, &mut self.tree_search.text, "Search").on_hover_text(tip);
             if std::mem::take(&mut self.tree_search.focus) {
                 let mut state = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
@@ -3473,6 +3475,9 @@ fn search_label(kind: &NodeKind, query: &str) -> Option<String> {
     if find_ci(&label, query).is_some() {
         return Some(label);
     }
+    if let Some(model) = kind.entity().and_then(|e| e.get("model")).filter(|m| find_ci(m, query).is_some()) {
+        return Some(format!("{label} ({model})"));
+    }
     let face = kind.brush()?.faces.iter().find(|f| find_ci(&f.material, query).is_some())?;
     Some(format!("{label} ({})", face.material))
 }
@@ -3508,6 +3513,16 @@ fn highlight(text: &str, query: &str, font: egui::FontId, color: Color32) -> egu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn props_are_found_by_model() {
+        let mut e = mapcraft_map::Entity::new("prop_static");
+        e.set("model", "models/Egypt/fire_pit_model.glb");
+        let kind = NodeKind::Entity(e);
+        assert_eq!(search_label(&kind, "fire_pit").as_deref(), Some("prop_static (models/Egypt/fire_pit_model.glb)"));
+        assert_eq!(search_label(&kind, "prop").as_deref(), Some("prop_static"));
+        assert_eq!(search_label(&kind, "torch"), None);
+    }
 
     #[test]
     fn a_tile_stays_the_same_widget_when_its_preview_arrives() {
