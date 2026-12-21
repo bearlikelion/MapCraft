@@ -34,11 +34,12 @@ pub(crate) struct ArrayDialog {
     offset: [f64; 3],
     rotation: [f64; 3],
     pivot: [f64; 3],
+    live: bool,
 }
 
 impl Default for ArrayDialog {
     fn default() -> Self {
-        Self { open: false, copies: 4, offset: [128.0, 0.0, 0.0], rotation: [0.0; 3], pivot: [0.0; 3] }
+        Self { open: false, copies: 4, offset: [128.0, 0.0, 0.0], rotation: [0.0; 3], pivot: [0.0; 3], live: false }
     }
 }
 
@@ -609,6 +610,7 @@ impl MapCraftApp {
                     d.pivot = [0.0; 3];
                 }
             });
+            ui.checkbox(&mut d.live, "Live").on_hover_text("Keep the copies in a group that follows the originals, with these settings in the inspector");
             apply = ui.add_enabled(center.is_some(), egui::Button::new("Make copies")).clicked();
         });
         self.dialogs.array.open = open;
@@ -616,10 +618,13 @@ impl MapCraftApp {
             return;
         }
         let d = &self.dialogs.array;
-        let (v, p) = (DVec3::from_array(d.rotation), DVec3::from_array(d.pivot));
-        let turn = DQuat::from_rotation_z(v.z.to_radians()) * DQuat::from_rotation_y(v.y.to_radians()) * DQuat::from_rotation_x(v.x.to_radians());
-        let step = DMat4::from_translation(DVec3::from_array(d.offset) + p) * DMat4::from_quat(turn) * DMat4::from_translation(-p);
-        if let Err(e) = self.session.array_selection(d.copies, &step) {
+        let [offset, turn, pivot] = [d.offset, d.rotation, d.pivot].map(DVec3::from_array);
+        let made = if d.live {
+            self.session.array_live(d.copies, offset, turn, pivot).map(|_| ())
+        } else {
+            self.session.array_selection(d.copies, &mapcraft_map::curve::step(offset, turn, pivot))
+        };
+        if let Err(e) = made {
             self.status = e.to_string();
         }
         self.mark_changed();

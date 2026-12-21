@@ -528,17 +528,16 @@ across brushes and within one, as the Vertex tool's Merge by Distance; returns h
     },
     Tool {
         name: "set_curve",
-        description: "Changes a sweep, spin or path array group's settings and rebuilds it: sweep `segments`, `twist`, `scale`; \
-spin `angle`, `steps`, `axis`, `pivot`; array `count`, `spacing`, `yaw_only`.",
+        description: "Changes a sweep, spin, path array or live array group's settings and rebuilds it: sweep `segments`, `twist`, `scale`; \
+spin `angle`, `steps`, `axis`, `pivot`; path array `count`, `spacing`, `yaw_only`; live array `count`, `offset`, `turn` (degrees about X, Y and Z), `pivot`.",
         schema: || {
             let (n, i) = (json!({"type": "number"}), json!({"type": "integer", "minimum": 1, "maximum": 4096}));
-            let props = json!({"id": id(), "segments": i, "twist": n, "scale": n, "angle": n, "steps": i, "axis": vec3(), "pivot": vec3(), "count": i, "spacing": n, "yaw_only": {"type": "boolean"}});
+            let props = json!({"id": id(), "segments": i, "twist": n, "scale": n, "angle": n, "steps": i, "axis": vec3(), "pivot": vec3(), "count": i, "spacing": n, "yaw_only": {"type": "boolean"}, "offset": vec3(), "turn": vec3()});
             object(props, &["id"])
         },
         run: |s, a| {
             let group = id_arg(a, "id")?;
-            let mut op =
-                s.map.get(group).and_then(|n| curve_of(&n.kind)).cloned().ok_or(EngineError::Refused("that node is not a sweep, spin or path array"))?;
+            let mut op = s.map.get(group).and_then(|n| curve_of(&n.kind)).cloned().ok_or(EngineError::Refused("that node is not a sweep, spin or array"))?;
             match &mut op {
                 CurveOp::Sweep { segments, twist, scale, .. } => {
                     *segments = count_or(a, "segments", *segments, 4096)?;
@@ -559,6 +558,14 @@ spin `angle`, `steps`, `axis`, `pivot`; array `count`, `spacing`, `yaw_only`.",
                     *count = count_or(a, "count", *count, 4096)?;
                     *spacing = num_or(a, "spacing", *spacing)?;
                     *yaw_only = a.get("yaw_only").and_then(Value::as_bool).unwrap_or(*yaw_only);
+                }
+                CurveOp::Repeat { copies, offset, turn, pivot, .. } => {
+                    *copies = count_or(a, "count", *copies, 4096)?;
+                    for (key, v) in [("offset", offset), ("turn", turn), ("pivot", pivot)] {
+                        if a.get(key).is_some() {
+                            *v = vec_arg(a, key)?;
+                        }
+                    }
                 }
             }
             s.set_curve(group, op, None)?;

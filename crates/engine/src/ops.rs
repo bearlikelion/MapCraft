@@ -893,10 +893,16 @@ impl Session {
             }
         }
         let inner: BTreeSet<NodeId> = roots.iter().flat_map(|id| self.map.subtree(*id)).collect();
-        for id in inner {
+        for &id in &inner {
             let Some(node) = e.node(id) else { continue };
             let moved = match node.kind.clone() {
-                NodeKind::Group(g) => Some(NodeKind::Group(moved_group(g, m))).filter(|k| *k != node.kind),
+                NodeKind::Group(g) => {
+                    let mut g = moved_group(g, m);
+                    if let Some(op) = g.curve.as_deref_mut().filter(|op| op.sources().iter().all(|s| inner.contains(s))) {
+                        op.carry(m);
+                    }
+                    Some(NodeKind::Group(g)).filter(|k| *k != node.kind)
+                }
                 kind @ NodeKind::Entity(_) if !node.children.is_empty() => transform_kind(kind, m, self.texture_lock, false)?,
                 _ => None,
             };
@@ -1018,7 +1024,7 @@ impl Session {
     /// Copies the selection `count` times, each copy one `step` on from the last (Hammer's Paste Special).
     pub fn array_selection(&mut self, count: usize, step: &DMat4) -> Result<(), EngineError> {
         let roots = self.require_selection()?;
-        if !(1..=256).contains(&count) {
+        if !(1..=mapcraft_map::curve::MAX_COPIES).contains(&count) {
             return Err(EngineError::Refused("make between 1 and 256 copies"));
         }
         let mut e = self.map.edit();

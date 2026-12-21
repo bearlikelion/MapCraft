@@ -164,3 +164,38 @@ fn boolean_groups_switch_in_the_inspector_and_export_only_their_result() {
     assert!(pieces > 2, "the wall is cut into pieces around the hole");
     assert_eq!(text.matches("// brush ").count(), pieces, "the .map holds the pieces and neither the wall nor the cutter");
 }
+
+#[test]
+fn a_live_array_is_made_in_the_dialog_and_a_group_switches_in_the_inspector() {
+    use mapcraft_map::{CurveOp, NodeKind, Operation};
+    let (mut h, settings) = editor();
+    let s = h.state_mut().session_for_test();
+    s.create_brush(Aabb::new(DVec3::new(-128.0, -8.0, 0.0), DVec3::new(512.0, 8.0, 128.0))).unwrap();
+    s.create_brush(Aabb::new(DVec3::new(-96.0, -8.0, 32.0), DVec3::new(-64.0, 8.0, 96.0))).unwrap();
+    s.save_as(&settings.path().join("wall.mcmap")).unwrap();
+    h.state_mut().run_command_for_test("file.switch_sdk");
+    h.run_steps(2);
+    h.get_by_label("Quake").click();
+    h.run_steps(3);
+
+    let hole = h.state_mut().session_for_test().map.nodes().filter(|(_, n)| n.kind.brush().is_some()).last().map(|(id, _)| id).unwrap();
+    h.state_mut().session_for_test().selection = std::collections::BTreeSet::from([hole]);
+    h.state_mut().run_command_for_test("tools.boolean_subtract");
+    h.state_mut().run_command_for_test("tools.array");
+    h.run_steps(3);
+    h.get_by_label("Live").click();
+    h.run_steps(2);
+    h.get_by_label("Make copies").click();
+    h.run_steps(3);
+    let s = h.state_mut().session_for_test();
+    let array = *s.selection.first().unwrap();
+    let kind = |h: &mut Harness<MapCraftApp>| h.state_mut().session_for_test().map.get(array).unwrap().kind.clone();
+    assert!(matches!(kind(&mut h), NodeKind::Group(g) if matches!(g.curve.as_deref(), Some(CurveOp::Repeat { copies: 4, .. }))));
+    assert_eq!(kind(&mut h).operation(), Some(Operation::Subtract), "an array of a cutter cuts");
+    h.get_by_label("Add").click();
+    h.run_steps(2);
+    assert_eq!(kind(&mut h).operation(), Some(Operation::Add), "the inspector switches the group");
+    h.get_by_label("Make real").click();
+    h.run_steps(2);
+    assert!(matches!(kind(&mut h), NodeKind::Group(g) if g.curve.is_none()));
+}

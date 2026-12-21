@@ -395,6 +395,7 @@ impl MapCraftApp {
             CurveOp::Sweep { .. } => ("road", "Sweep"),
             CurveOp::Spin { .. } => ("orbit", "Spin"),
             CurveOp::Array { .. } => ("files", "Array along path"),
+            CurveOp::Repeat { .. } => ("duplicate", "Array"),
         };
         if !self.section(ui, &Section { key: "curve", title, icon: Some((icon, PATH_COLOR)), ..Default::default() }) {
             return;
@@ -405,6 +406,7 @@ impl MapCraftApp {
             CurveOp::Sweep { path, faces, .. } => format!("Sweeps {} along {}", plural(faces.len(), "face"), label(path)),
             CurveOp::Spin { faces, .. } => format!("Spins {}", plural(faces.len(), "face")),
             CurveOp::Array { path, nodes, .. } => format!("Copies {} along {}", plural(nodes.len(), "object"), label(path)),
+            CurveOp::Repeat { nodes, .. } => format!("Copies {}", plural(nodes.len(), "object")),
         };
         let gone = op.sources().iter().filter(|s| map.get(**s).is_none()).count();
         inspect::row(ui, &Prop { label: "Source", key: "source", readonly: Some(""), ..Default::default() }, |ui| inspect::text(ui, &mut source, "", false));
@@ -462,6 +464,21 @@ impl MapCraftApp {
                     r
                 });
             }
+            CurveOp::Repeat { copies, offset, turn, pivot, .. } => {
+                row(ui, "Copies", "How many copies, not counting what they copy", &mut |ui: &mut egui::Ui| {
+                    inspect::num(ui, copies, 1..=mapcraft_map::curve::MAX_COPIES, 1.0, "", None)
+                });
+                let vecs = [
+                    ("Offset", "How far each copy moves from the one before it", offset, inspect::LIMIT, ""),
+                    ("Turn", "Degrees each copy turns from the one before it", turn, inspect::ANGLE_LIMIT, "°"),
+                    ("Pivot", "The point the turns go through", pivot, inspect::LIMIT, ""),
+                ];
+                for (label, tip, value, limit, unit) in vecs {
+                    inspect::row(ui, &Prop { label, key: label, tip, wide: true, ..Default::default() }, |ui| {
+                        inspect::vec(ui, value.as_mut(), inspect::XYZ, -limit..=limit, 1.0, unit, [false; 3]).0
+                    });
+                }
+            }
         }
         if gone > 0 {
             inspect::note(ui, Note::Warn, &format!("{gone} of its sources are gone, so it no longer follows them."));
@@ -472,7 +489,7 @@ impl MapCraftApp {
             }
             self.mark_changed();
         }
-        let tip = format!("Keep the brushes and stop following the path and faces  ({})", self.chord("tools.curve_make_real"));
+        let tip = format!("Keep the brushes and stop following what they came from  ({})", self.chord("tools.curve_make_real"));
         if inspect::actions(ui, &[Action { icon: "Unlinked", label: "Make real", tip: &tip, enabled: true }]).is_some() {
             self.run_action("tools.curve_make_real");
         }

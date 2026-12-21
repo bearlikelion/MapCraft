@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use mapcraft_geom::DVec3;
-use mapcraft_map::{Cordon, Extra, FaceId, Map, Node, NodeId, NodeKind, ROOT, Tag, TagId};
+use mapcraft_map::{Cordon, CurveOp, Extra, FaceId, Group, Map, Node, NodeId, NodeKind, ROOT, Tag, TagId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -265,7 +265,8 @@ pub fn to_string_with(map: &Map, sdk: Option<&str>, view: &Value, see_through: &
         .any(|f| f.blend_layer().is_some() || f.disp.as_ref().is_some_and(|d| !d.blend.is_empty()));
     let shaded = map.nodes().any(|(_, n)| n.shader.is_some());
     let moved = map.nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces).any(|f| f.disp.as_ref().is_some_and(|d| !d.offsets.is_empty()));
-    let stacked = map.nodes().any(|(_, n)| matches!(&n.kind, NodeKind::Group(g) if !g.operation.is_add()));
+    let live = |g: &Group| !g.operation.is_add() || matches!(g.curve.as_deref(), Some(CurveOp::Repeat { .. }));
+    let stacked = map.nodes().any(|(_, n)| matches!(&n.kind, NodeKind::Group(g) if live(g)));
     let mut doc = json!({
         "format": FORMAT,
         "schema_version": if stacked { 6 } else if moved { 5 } else if shaded { 4 } else if boolean { 3 } else if blended { 2 } else { 1 },

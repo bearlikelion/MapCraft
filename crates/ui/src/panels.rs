@@ -2256,6 +2256,7 @@ impl MapCraftApp {
                 CurveOp::Sweep { path, .. } => format!("Sweep along {}", path_name(path)),
                 CurveOp::Spin { .. } => "Spin".to_string(),
                 CurveOp::Array { path, .. } => format!("Array along {}", path_name(path)),
+                CurveOp::Repeat { copies, .. } => format!("Array of {copies}"),
             }
         } else if g.mirror.is_some() {
             "Mirror group".to_string()

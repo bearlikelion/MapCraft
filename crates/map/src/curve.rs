@@ -1,10 +1,10 @@
 //! Bezier paths and what curve groups build from them: faces swept along a path or spun about an
-//! axis into runs of convex brushes, and copies placed along a path.
+//! axis into runs of convex brushes, and copies placed along a path or at even steps.
 
 use std::collections::BTreeSet;
 
 use mapcraft_geom::curve::{self, Measured, Sample, Span};
-use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec2, DVec3, EPSILON, Plane, convex_hull};
+use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec2, DVec3, EPSILON, EulerRot, Plane, convex_hull};
 use serde::{Deserialize, Serialize};
 
 use crate::{Brush, Face, FaceId, NodeId, TexAxis, TexDefaults};
@@ -112,6 +112,23 @@ pub enum CurveOp {
         yaw_only: bool,
         bind: DMat4,
     },
+    /// `copies` more of `nodes`, each one [`step`] on from the one before it.
+    Repeat {
+        nodes: Vec<NodeId>,
+        copies: usize,
+        offset: DVec3,
+        #[serde(default)]
+        turn: DVec3,
+        #[serde(default)]
+        pivot: DVec3,
+    },
+}
+
+/// Turns by `turn` degrees about X, then Y, then Z through `pivot`, then moves by `offset`.
+pub fn step(offset: DVec3, turn: DVec3, pivot: DVec3) -> DMat4 {
+    let [x, y, z] = turn.to_array().map(f64::to_radians);
+    let turn = DQuat::from_rotation_z(z) * DQuat::from_rotation_y(y) * DQuat::from_rotation_x(x);
+    DMat4::from_translation(offset + pivot) * DMat4::from_quat(turn) * DMat4::from_translation(-pivot)
 }
 
 fn one() -> f64 {
@@ -124,6 +141,7 @@ impl CurveOp {
             Self::Sweep { path, faces, .. } => std::iter::once(*path).chain(faces.iter().map(|f| f.0)).collect(),
             Self::Spin { faces, .. } => faces.iter().map(|f| f.0).collect(),
             Self::Array { path, nodes, .. } => std::iter::once(*path).chain(nodes.iter().copied()).collect(),
+            Self::Repeat { nodes, .. } => nodes.clone(),
         }
     }
 
@@ -132,6 +150,21 @@ impl CurveOp {
             Self::Sweep { .. } => "Sweep",
             Self::Spin { .. } => "Spin",
             Self::Array { .. } => "Path Array",
+            Self::Repeat { .. } => "Array",
+        }
+    }
+
+    /// Keeps an array's steps true to its copies when `m` moves them and what they copy together.
+    pub fn carry(&mut self, m: &DMat4) {
+        let Self::Repeat { offset, turn, pivot, .. } = self else { return };
+        let before = DMat3::from_mat4(step(DVec3::ZERO, *turn, DVec3::ZERO));
+        let after = DMat3::from_mat4(*m) * before * DMat3::from_mat4(*m).inverse();
+        if m.is_finite() && after.is_finite() {
+            (*offset, *pivot) = (m.transform_vector3(*offset), m.transform_point3(*pivot));
+            if !after.abs_diff_eq(before, 1e-12) {
+                let (z, y, x) = DQuat::from_mat3(&after).normalize().to_euler(EulerRot::ZYX);
+                *turn = DVec3::new(x, y, z).map(|r| (r.to_degrees() * 1e9).round() / 1e9);
+            }
         }
     }
 }

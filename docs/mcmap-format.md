@@ -18,7 +18,7 @@ This page is the reference for importers such as the Godot extension, a Unity im
 
 - `format` is always `mapcraft.map`.
 - `schema_version` is an integer; readers refuse versions newer than they know.
-  MapCraft writes 6 when some group has `"operation": "subtract"`, so older builds refuse it instead of dropping it.
+  MapCraft writes 6 when some group has `"operation": "subtract"` or a `repeat` curve, so older builds refuse it instead of dropping either.
   Otherwise it writes 5 when some displacement has `offsets` (see Displacements).
   Otherwise it writes 4 when some node carries an embedded `shader` (see Embedded shaders), so older builds refuse it instead of dropping the shaders on save.
   Otherwise it writes 3 when the map has a boolean group (see Boolean groups), so older builds refuse it instead of opening an empty group.
@@ -136,6 +136,7 @@ Its children are written as ordinary nodes, so importers treat it like any other
 - `sweep` (`{path, faces, segments, twist, scale, bind}`): each face in `faces`, a list of `[node id, face id]` pairs, swept along `path` as a run of convex brushes, `segments` of them per curved span; the cross-section turns `twist` degrees and scales to `scale` by the end.
 - `spin` (`{faces, axis, pivot, angle, steps}`): each face turned `angle` degrees about `axis` through `pivot`, one brush per step.
 - `array` (`{path, nodes, count, spacing, yaw_only, bind}`): copies of the subtrees under `nodes` along `path`, `count` of them, or one every `spacing` units when that is above zero, each turned with the path or, with `yaw_only`, only about Z.
+- `repeat` (`{nodes, copies, offset, turn, pivot}`): `copies` of the subtrees under `nodes`, each one step on from the one before it; a step turns by `turn` degrees about X, then Y, then Z through `pivot`, then moves by `offset`.
 
 `bind` is a 4 by 4 matrix, 16 numbers column by column, that places the sources' center in the frame of the path's start; it is what lets the result follow the path when the path moves.
 
