@@ -135,6 +135,8 @@ pub struct MapCraftApp {
     pub(crate) scene_dirty: bool,
     /// Selected nodes edits wrote since the scene was built, whose share of it is all that needs rebuilding.
     pub(crate) touched: BTreeSet<NodeId>,
+    /// Those of `touched` that changed shape, whose phong neighbors redraw too.
+    reshaped: BTreeSet<NodeId>,
     /// The selection the scene was built whole with; `None` when the map draws through prefabs, mirrors, links or booleans.
     scene_selection: Option<BTreeSet<NodeId>>,
     /// When a key last went to the editor, in egui's time.
@@ -372,6 +374,7 @@ impl MapCraftApp {
             render_mode: RenderMode::Textured,
             scene_dirty: true,
             touched: BTreeSet::new(),
+            reshaped: BTreeSet::new(),
             scene_selection: None,
             typed_at: f64::NEG_INFINITY,
             status: gpu_error.unwrap_or_default(),
@@ -810,6 +813,7 @@ impl MapCraftApp {
 
     pub(crate) fn mark_changed(&mut self) {
         let touched = self.session.take_touched();
+        let reshaped = self.session.take_reshaped();
         let (map, selection) = (&self.session.map, &self.session.selection);
         let selected = |id: &NodeId| selection.contains(id) || map.ancestors(*id).iter().any(|a| selection.contains(a));
         // An edit that wrote selected nodes alone, as a drag does each step, leaves the rest of the scene as built.
@@ -817,6 +821,7 @@ impl MapCraftApp {
             Some(t) => {
                 self.snap_stale.extend(&t);
                 self.touched.extend(t);
+                self.reshaped.extend(reshaped);
             }
             None => {
                 self.scene_dirty = true;
@@ -992,13 +997,14 @@ impl MapCraftApp {
         self.update_display();
         let picked = self.shown_faces();
         let touched = std::mem::take(&mut self.touched);
+        let reshaped = std::mem::take(&mut self.reshaped);
         let Some(gpu) = &mut self.gpu else { return };
         let map = self.display.as_ref().map_or(&self.session.map, |(m, _)| m);
         let selection = &self.session.selection;
         // Smoothed normals reach across brushes, so moving a phong brush redraws its neighbors too.
-        let smooth = touched.iter().any(|id| map.get(*id).is_some_and(|n| n.kind.brush().is_some())) && {
+        let smooth = reshaped.iter().any(|id| map.get(*id).is_some_and(|n| n.kind.brush().is_some())) && {
             let phong = mapcraft_map::Phong::of(map);
-            touched.iter().any(|id| phong.covers(*id))
+            reshaped.iter().any(|id| phong.covers(*id))
         };
         // With the selection and every node outside it as the scene was built with, only the selection's share is rebuilt.
         let own = !self.scene_dirty && !smooth && self.display.is_none() && self.scene_selection.as_ref() == Some(selection);
@@ -1030,6 +1036,7 @@ impl MapCraftApp {
         if !own {
             // A whole rebuild shows every edit so far, so none of them counts against the next one.
             self.session.take_touched();
+            self.session.take_reshaped();
         }
     }
 

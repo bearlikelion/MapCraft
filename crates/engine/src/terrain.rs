@@ -189,7 +189,7 @@ impl Session {
         let editable = self.map.editable_nodes();
         let mut out = Vec::new();
         for (id, node) in self.map.nodes() {
-            let Some(b) = node.kind.brush() else { continue };
+            let Some(b) = node.kind.brush().filter(|b| b.has_displacement()) else { continue };
             if !editable.contains(&id) {
                 continue;
             }
@@ -314,15 +314,19 @@ impl Session {
         if matches!(dab.mode, SculptMode::Paint | SculptMode::Blur) {
             return self.paint_blend(dab, &[dab.center], coalesce);
         }
-        let mut targets = self.displacement_targets();
+        let weight = |t: &Target, k: usize| {
+            let off = t.base.get(k).map_or(DVec3::INFINITY, |p| *p - dab.center);
+            dab.falloff.weight((off - t.normal * off.dot(t.normal)).length(), dab.radius)
+        };
+        // Faces the dab misses keep their heights, and any vertex they share with a reached face is out of reach too.
+        let mut targets: Vec<Target> = self.displacement_targets().into_iter().filter(|t| (0..t.base.len()).any(|k| weight(t, k) > 0.0)).collect();
         let original: Vec<Vec<f64>> = targets.iter().map(|t| t.disp.heights.clone()).collect();
         let mut touched = false;
         for t in &mut targets {
             let n = t.disp.size();
             let before = t.disp.heights.clone();
             for k in 0..n * n {
-                let in_plane = (t.base[k] - dab.center) - t.normal * (t.base[k] - dab.center).dot(t.normal);
-                let w = dab.falloff.weight(in_plane.length(), dab.radius);
+                let w = weight(t, k);
                 if w <= 0.0 {
                     continue;
                 }

@@ -38,6 +38,13 @@ pub fn pick_target(map: &Map, hit: NodeId, mode: SelectMode) -> NodeId {
     }
 }
 
+/// Whether two versions of a node are brushes under one parent with the same planes.
+fn same_shape(a: Option<&Node>, b: Option<&Node>) -> bool {
+    let (Some(a), Some(b)) = (a, b) else { return false };
+    let (Some(x), Some(y)) = (a.kind.brush(), b.kind.brush()) else { return false };
+    a.parent == b.parent && x.faces.len() == y.faces.len() && x.faces.iter().zip(&y.faces).all(|(f, g)| f.points == g.points)
+}
+
 /// What a double click on `id` selects: its outermost group, else its entity.
 pub fn whole_object(map: &Map, id: NodeId) -> Option<NodeId> {
     let ancestors = map.ancestors(id);
@@ -142,6 +149,8 @@ pub struct Session {
     pub mesh: Option<MeshFrame>,
     /// Nodes written since [`Session::take_touched`]; `None` when tags or cordons changed too, and until it is first taken.
     touched: Option<BTreeSet<NodeId>>,
+    /// Nodes written since [`Session::take_reshaped`] other than brushes that kept their parent and planes.
+    reshaped: BTreeSet<NodeId>,
     undo: Vec<Transaction>,
     redo: Vec<Transaction>,
     next_serial: u64,
@@ -184,6 +193,7 @@ impl Session {
             stretched: BTreeSet::new(),
             mesh: None,
             touched: None,
+            reshaped: BTreeSet::new(),
             undo: Vec::new(),
             redo: Vec::new(),
             next_serial: 1,
@@ -280,12 +290,22 @@ impl Session {
         self.touched.replace(BTreeSet::new())
     }
 
+    /// The nodes edits wrote since the last call that changed shape, as phong smoothing of their neighbors needs; a sculpt or retexture changes none.
+    pub fn take_reshaped(&mut self) -> BTreeSet<NodeId> {
+        std::mem::take(&mut self.reshaped)
+    }
+
     /// Every change to the map goes through here, so [`Session::take_touched`] misses none.
     fn write(&mut self, changes: Changes) -> Changes {
         if changes.tags.is_some() || changes.cordons.is_some() {
             self.touched = None;
         } else if let Some(t) = &mut self.touched {
             t.extend(changes.nodes.keys());
+        }
+        for (id, new) in &changes.nodes {
+            if !same_shape(self.map.get(*id), new.as_ref()) {
+                self.reshaped.insert(*id);
+            }
         }
         self.map.apply(changes)
     }
@@ -703,6 +723,16 @@ mod tests {
         s.apply("Tags", e.finish());
         assert_eq!(s.take_touched(), None);
         assert_eq!(s.take_touched(), Some(BTreeSet::new()));
+        assert_eq!(s.take_reshaped(), BTreeSet::from([ROOT, a, b]), "made and moved brushes changed shape");
+
+        let mut sculpted = s.map.get(a).and_then(|n| n.kind.brush()).cloned().unwrap();
+        sculpted.faces[0].disp = Some(mapcraft_map::Displacement::new(2, DVec3::ZERO));
+        sculpted.faces[1].material = "dev/wall".into();
+        let mut e = s.map.edit();
+        e.set_kind(a, NodeKind::Brush(sculpted)).unwrap();
+        s.apply("Sculpt", e.finish());
+        assert_eq!(s.take_touched(), Some(BTreeSet::from([a])));
+        assert!(s.take_reshaped().is_empty(), "displacing or retexturing keeps the planes");
     }
 
     #[test]
