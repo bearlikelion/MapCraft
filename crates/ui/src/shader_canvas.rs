@@ -35,14 +35,18 @@ fn position(graph: &Graph, id: usize) -> Pos2 {
     )
 }
 
-fn wire(ui: &egui::Ui, from: Pos2, to: Pos2, color: Color32) {
+pub(crate) fn wire_shape(from: Pos2, to: Pos2, color: Color32) -> egui::epaint::CubicBezierShape {
     let bend = ((to.x - from.x).abs() * 0.5).max(40.0);
-    ui.painter().add(egui::epaint::CubicBezierShape::from_points_stroke(
+    egui::epaint::CubicBezierShape::from_points_stroke(
         [from, from + Vec2::new(bend, 0.0), to - Vec2::new(bend, 0.0), to],
         false,
         Color32::TRANSPARENT,
         Stroke::new(2.0, color),
-    ));
+    )
+}
+
+fn wire(ui: &egui::Ui, from: Pos2, to: Pos2, color: Color32) {
+    ui.painter().add(wire_shape(from, to, color));
 }
 
 fn connect(graph: &mut Graph, source: usize, input: Input) -> Result<(), String> {

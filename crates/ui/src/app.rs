@@ -110,6 +110,7 @@ pub(crate) struct Pointfile {
 
 pub struct MapCraftApp {
     pub(crate) shader_editor: crate::shader_editor::ShaderEditor,
+    pub(crate) logic: crate::logic::LogicView,
     pub(crate) material_inspector: Option<crate::material_inspector::MaterialInspector>,
     /// The Materials panel's editor for the picked material when it is a PBR material.
     pub(crate) browser_material: Option<crate::material_inspector::MaterialInspector>,
@@ -360,6 +361,7 @@ impl MapCraftApp {
         let pane = |view| Pane { camera: Camera::new(view), target: None, texture: None, rect: Rect::NOTHING, uv: None };
         let mut app = Self {
             shader_editor: Default::default(),
+            logic: Default::default(),
             material_inspector: None,
             browser_material: None,
             environment_warnings: Vec::new(),
@@ -858,6 +860,7 @@ impl MapCraftApp {
         }
         self.bake.changed();
         self.targets.take();
+        self.logic.changed();
         self.selected.take();
         self.used_materials.take();
         if let Some(notice) = self.session.notice.take() {
@@ -1018,6 +1021,7 @@ impl MapCraftApp {
 
     pub(crate) fn rebuild_scene(&mut self) {
         self.targets.take();
+        self.logic.changed();
         self.boxes.take();
         self.selected.take();
         self.used_materials.take();
@@ -1301,12 +1305,14 @@ impl MapCraftApp {
             self.grab_input(ctx);
             return;
         }
-        if self.shader_editor.is_active() {
+        let logic = self.logic_active();
+        if self.shader_editor.is_active() || logic {
             let prefs = self.prefs.get();
             for (shortcut, id) in crate::shortcuts::bindings(prefs.keymap, &prefs.shortcuts) {
                 let save = matches!(id, "file.save" | "file.save_as");
                 let undo = !ctx.egui_wants_keyboard_input() && matches!(id, "edit.undo" | "edit.redo");
-                if (save || undo) && ctx.input_mut(|input| input.consume_shortcut(&shortcut)) {
+                let panel = logic && !ctx.egui_wants_keyboard_input() && id.starts_with("panel.");
+                if (save || undo || panel) && ctx.input_mut(|input| input.consume_shortcut(&shortcut)) {
                     self.run_action(id);
                 }
             }
@@ -1679,6 +1685,7 @@ impl MapCraftApp {
             "panel.models" => self.left_tab = LeftTab::Models,
             "panel.shaders" => self.left_tab = LeftTab::Shaders,
             "panel.history" => self.left_tab = LeftTab::History,
+            "panel.logic" => self.toggle_logic(),
             "panel.output" => self.show_bottom = !self.show_bottom,
             "inspector.smart_edit" => self.smart_edit = !self.smart_edit,
             "shape.next" => {
@@ -2453,10 +2460,15 @@ impl MapCraftApp {
     fn central(&mut self, ui: &mut egui::Ui) {
         self.hovered_pane = None;
         ui.painter().rect_filled(ui.max_rect(), 0.0, crate::chrome::PANEL);
-        let active = egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| self.shader_editor.workspace_tabs(ui)).inner;
-        if active {
+        let active =
+            egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| self.shader_editor.workspace_tabs(ui, &mut self.logic.active)).inner;
+        if active || self.logic.active {
             for pane in &mut self.panes {
                 pane.rect = Rect::NOTHING;
+            }
+            if !active {
+                self.logic_view(ui);
+                return;
             }
             let errors = self.shader_errors();
             let out =
@@ -2733,7 +2745,7 @@ impl eframe::App for MapCraftApp {
             egui::Panel::bottom("output").resizable(true).default_size(160.0).show(ui, |ui| self.bottom_panel(ui));
         }
         egui::Panel::left("left").resizable(true).default_size(260.0).show(ui, |ui| self.left_panel(ui));
-        if !self.shader_editor.is_active() {
+        if !self.shader_editor.is_active() && !self.logic.active {
             egui::Panel::left("tools").resizable(false).exact_size(44.0).show(ui, |ui| self.tool_palette(ui));
         }
         egui::Panel::right("inspector").resizable(true).default_size(300.0).min_size(240.0).show(ui, |ui| self.inspector(ui));

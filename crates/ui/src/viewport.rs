@@ -801,14 +801,10 @@ impl MapCraftApp {
         for sel in &self.session.selection {
             let Some(e) = map.get(*sel).and_then(|n| n.kind.entity()) else { continue };
             let class = self.project.game.class(&e.classname);
-            let is_link = |k: &str| match &class {
-                Some(c) => c.property(k).is_some_and(|p| p.ty == "target_destination"),
-                None => ["target", "parentname", "respawn", "landmark"].contains(&k),
-            };
             let names: Vec<&str> = e
                 .properties
                 .iter()
-                .filter(|(k, _)| is_link(k))
+                .filter(|(k, _)| crate::logic::is_link_key(class.as_ref(), k))
                 .map(|(_, v)| v.as_str())
                 .chain(e.connections.iter().map(|c| c.target.as_str()))
                 .filter(|n| !n.is_empty())

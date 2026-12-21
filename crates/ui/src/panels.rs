@@ -1956,6 +1956,7 @@ impl MapCraftApp {
         }
         let outputs: Vec<(String, String)> = class.map(|c| c.outputs.iter().map(|o| (o.name.clone(), o.description.clone())).collect()).unwrap_or_default();
         let filtering = inspect::filtering(ui);
+        let marked = self.logic.marked(&self.session.selection);
         let mut dirty = false;
         let mut remove = None;
         for (i, c) in e.connections.iter_mut().enumerate() {
@@ -1968,7 +1969,7 @@ impl MapCraftApp {
                     } else {
                         egui::Frame::new()
                             .fill(ui.visuals().faint_bg_color)
-                            .stroke(egui::Stroke::new(1.0, LINE))
+                            .stroke(egui::Stroke::new(1.0, if marked == Some(i) { crate::chrome::ACCENT } else { LINE }))
                             .corner_radius(4)
                             .inner_margin(4)
                             .show(ui, |ui| connection_rows(ui, c, &number, &outputs, targets, &inputs))
@@ -1988,14 +1989,7 @@ impl MapCraftApp {
         if inspect::actions(ui, &[Action { icon: "plus", label: "Add output", tip: "Wire one of this entity's outputs to another entity", enabled: true }])
             .is_some()
         {
-            e.connections.push(Connection {
-                output: outputs.first().map(|(n, _)| n.clone()).unwrap_or_default(),
-                target: String::new(),
-                input: String::new(),
-                param: String::new(),
-                delay: 0.0,
-                times_to_fire: -1,
-            });
+            e.connections.push(crate::logic::new_connection(class, String::new()));
             dirty = true;
         }
         dirty

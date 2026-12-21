@@ -16,6 +16,7 @@ mod icons;
 mod inspect;
 mod keys;
 mod ktx2;
+mod logic;
 mod material_inspector;
 mod measure;
 mod menus;

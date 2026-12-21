@@ -197,11 +197,18 @@ impl ShaderEditor {
         self.open && !self.viewport
     }
 
-    /// Returns whether an editor occupies the central workspace.
-    pub(crate) fn workspace_tabs(&mut self, ui: &mut egui::Ui) -> bool {
-        ui.horizontal_wrapped(|ui| {
-            if ui.selectable_label(!self.open || self.viewport, "Viewport").clicked() {
-                self.viewport = true;
+    pub(crate) fn show_viewport(&mut self) {
+        self.viewport = true;
+    }
+
+    /// Returns whether a shader editor occupies the central workspace; `logic` is whether the Logic Graph does otherwise.
+    pub(crate) fn workspace_tabs(&mut self, ui: &mut egui::Ui, logic: &mut bool) -> bool {
+        ui.horizontal(|ui| {
+            for (label, graph) in [("Viewport", false), ("Logic Graph", true)] {
+                if ui.selectable_label(!self.is_active() && *logic == graph, label).clicked() {
+                    self.show_viewport();
+                    *logic = graph;
+                }
             }
             if self.open {
                 if ui.selectable_label(!self.viewport && self.material_mode, "Material").clicked() {
@@ -654,7 +661,7 @@ mod tests {
                         editor.shader_list(ui, session, errors);
                     });
                     ui.vertical(|ui| {
-                        if editor.workspace_tabs(ui) {
+                        if editor.workspace_tabs(ui, &mut false) {
                             editor.content(ui, session, errors);
                         }
                     });

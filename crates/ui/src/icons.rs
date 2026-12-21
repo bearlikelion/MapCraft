@@ -278,6 +278,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "panel.shaders" => "wave",
         "panel.history" => "clock",
         "panel.output" => "window_terminal",
+        "panel.logic" => "lightning_bolt",
         "run.bake_lighting" => "lightbulb",
         "run.auto_bake" => "lightning_bolt",
         "run.again" => "fast_forward",

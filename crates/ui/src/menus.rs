@@ -171,6 +171,7 @@ const VIEW: &[Row] = &[
             Named("panel.shaders", "Shaders"),
             Named("panel.history", "History"),
             Named("panel.output", "Output"),
+            Named("panel.logic", "Logic Graph"),
         ],
     ),
     Separator,

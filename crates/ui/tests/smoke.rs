@@ -2829,3 +2829,36 @@ fn the_blender_preset_grabs_turns_and_toggles_the_vertex_tool() {
     h.run_steps(2);
     assert_eq!(h.state().node_count_for_test(), 1, "X deletes");
 }
+
+#[test]
+fn the_logic_graph_connects_and_disconnects_entities() {
+    use mapcraft_map::{Entity, NodeKind, ROOT};
+    let (mut h, _settings) = editor();
+    let s = h.state_mut().session_for_test();
+    let mut e = s.map.edit();
+    let relay = e.insert(ROOT, NodeKind::Entity(Entity::new("logic_relay"))).unwrap();
+    let door = e.insert(ROOT, NodeKind::Entity(Entity::new("func_door"))).unwrap();
+    let c = e.finish();
+    s.apply("setup", c);
+    s.selection = [relay, door].into();
+    let outputs = |h: &mut Harness<MapCraftApp>| h.state_mut().session_for_test().map.get(relay).and_then(|n| n.kind.entity()).unwrap().connections.clone();
+    h.run_steps(2);
+    h.get_by_label("Logic Graph").click();
+    h.run_steps(3);
+    let (from, to) = (h.get_by_label("Logic node logic_relay").rect(), h.get_by_label("Logic node func_door").rect());
+    drag(&mut h, Pos2::new(from.right(), from.top() + 14.0), to.center());
+    let made = outputs(&mut h);
+    assert_eq!((made.len(), made[0].target.as_str()), (1, "func_door_1"), "a wire dropped on a node connects them and names the target");
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert!(outputs(&mut h).is_empty(), "Delete removes the wire just made");
+    assert!(h.query_by_label("Logic node func_door_1").is_some(), "and leaves what it led to in view");
+    h.state_mut().run_command_for_test("edit.undo");
+    h.state_mut().run_command_for_test("edit.undo");
+    h.run_steps(2);
+    let door = h.state_mut().session_for_test().map.get(door).and_then(|n| n.kind.entity()).cloned().unwrap();
+    assert_eq!(door.get("targetname"), None, "undoing the connection takes the name back too");
+    h.get_by_label("Viewport").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Logic node func_door").is_none());
+}

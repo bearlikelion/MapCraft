@@ -184,6 +184,7 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("panel.shaders", "Shaders Panel", "Ctrl+7"),
     ("panel.history", "History Panel", "Ctrl+8"),
     ("panel.output", "Output Panel", "Ctrl+5"),
+    ("panel.logic", "Logic Graph", ""),
     ("inspector.smart_edit", "Smart Edit", "Ctrl+Alt+E"),
     ("shape.next", "Next Block Shape", "Alt+B"),
     ("clip.next_side", "Next Clip Side", "Ctrl+Enter"),
