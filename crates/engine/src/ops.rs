@@ -925,12 +925,28 @@ impl Session {
     }
 
     /// Moves each selected object onto the grid without reshaping it: its brushes' lowest corner,
-    /// or a point entity's or prefab's origin, lands on the nearest grid point.
+    /// or a point entity's or prefab's origin, lands on the nearest grid point. A plain group or
+    /// layer snaps each thing in it; generated, mirrored, linked, curve and boolean groups move as one.
     pub fn snap_selection_to_grid(&mut self) -> Result<(), EngineError> {
         self.require_selection()?;
-        let roots: Vec<NodeId> = self.selection.iter().copied().filter(|id| !self.map.ancestors(*id).iter().any(|a| self.selection.contains(a))).collect();
+        let mut open: Vec<NodeId> = self.selection.iter().copied().filter(|id| !self.map.ancestors(*id).iter().any(|a| self.selection.contains(a))).collect();
+        let mut seen = BTreeSet::new();
+        let mut objects = Vec::new();
+        while let Some(id) = open.pop() {
+            let Some(n) = self.map.get(id).filter(|_| seen.insert(id)) else { continue };
+            let plain = match &n.kind {
+                NodeKind::Layer(_) => true,
+                NodeKind::Group(g) => g.generator.is_none() && g.mirror.is_none() && g.link.is_none() && g.curve.is_none() && !g.boolean,
+                _ => false,
+            };
+            if plain {
+                open.extend(&n.children);
+            } else {
+                objects.push(id);
+            }
+        }
         let mut e = self.map.edit();
-        for id in roots {
+        for id in objects {
             let leaves = self.leaves_of([id]);
             let corner = leaves.iter().filter_map(|l| self.map.get(*l)?.kind.brush()?.bounds().ok()).reduce(|a, b| a.union(&b)).map(|b| b.min);
             let origin = || {
@@ -2089,8 +2105,10 @@ mod tests {
         s.grid = 16.0;
         let loose = s.create_brush(Aabb::new(DVec3::new(3.0, 5.0, 0.0), DVec3::new(67.0, 69.0, 64.0))).unwrap();
         let ent = s.create_point_entity("info_player_start", DVec3::new(10.0, 30.0, 7.0), vec![]).unwrap();
-        let inner = s.create_brush(Aabb::new(DVec3::new(100.0, 100.0, 0.0), DVec3::new(140.0, 140.0, 40.0))).unwrap();
-        s.selection = BTreeSet::from([inner]);
+        let inner = s.create_brush(Aabb::new(DVec3::new(96.0, 96.0, 0.0), DVec3::new(140.0, 140.0, 40.0))).unwrap();
+        let off = s.create_brush(Aabb::new(DVec3::new(150.0, 150.0, 4.0), DVec3::new(170.0, 170.0, 24.0))).unwrap();
+        let prop = s.create_point_entity("prop_static", DVec3::new(201.0, 203.0, 2.0), vec![]).unwrap();
+        s.selection = BTreeSet::from([inner, off, prop]);
         let group = s.group_selection().unwrap();
         s.select_all();
         assert_eq!(s.selection, BTreeSet::from([loose, ent, group]));
@@ -2098,7 +2116,9 @@ mod tests {
         let bounds = |s: &Session, id| s.map.get(id).unwrap().kind.brush().unwrap().bounds().unwrap();
         assert_eq!((bounds(&s, loose).min, bounds(&s, loose).max), (DVec3::ZERO, DVec3::splat(64.0)), "moved, not reshaped");
         assert_eq!(s.map.get(ent).unwrap().kind.entity().unwrap().origin(), Some(DVec3::new(16.0, 32.0, 0.0)));
-        assert_eq!(bounds(&s, inner).min, DVec3::new(96.0, 96.0, 0.0), "a group moves as one by its lowest corner");
+        assert_eq!(bounds(&s, inner).min, DVec3::new(96.0, 96.0, 0.0), "a plain group snaps each thing in it");
+        assert_eq!(bounds(&s, off).min, DVec3::new(144.0, 144.0, 0.0), "even when its lowest corner is already on the grid");
+        assert_eq!(s.map.get(prop).unwrap().kind.entity().unwrap().origin(), Some(DVec3::new(208.0, 208.0, 0.0)));
         let undo = s.undo_label().map(str::to_string);
         s.snap_selection_to_grid().unwrap();
         assert_eq!(s.undo_label().map(str::to_string), undo, "snapping what is on the grid adds no undo step");
