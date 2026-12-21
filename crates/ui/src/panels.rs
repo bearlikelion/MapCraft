@@ -286,7 +286,7 @@ impl MapCraftApp {
                     rows.push((id, d.min(64), Some(i)));
                 }
             }
-            if (shown.is_some() || self.expanded.contains(&id)) && depth < 64 {
+            if (shown.is_some() || self.expanded.contains(&id)) && depth < 64 && !self.session.map.is_terrain(id) {
                 stack.extend(n.children.iter().rev().map(|c| (*c, depth + 1)));
             }
         }
@@ -544,7 +544,10 @@ impl MapCraftApp {
                 let Some(n) = self.session.map.get(id) else { continue };
                 let hit = found.get(&id);
                 let label = hit.cloned().unwrap_or_else(|| n.kind.label());
-                let selected = self.session.selection.contains(&id) || (id == ROOT && world_shown);
+                let terrain = self.session.map.is_terrain(id);
+                let selected = self.session.selection.contains(&id)
+                    || (id == ROOT && world_shown)
+                    || (terrain && n.children.iter().any(|c| self.session.selection.contains(c)));
                 let (row, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click_and_drag());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label.clone()));
                 let painter = ui.painter_at(row);
@@ -556,13 +559,14 @@ impl MapCraftApp {
 
                 let chevron = Rect::from_min_size(egui::pos2(row.left() + 2.0 + depth as f32 * 14.0, row.top()), egui::vec2(16.0, ROW));
                 let meshes = shown.is_none() && n.children.is_empty() && self.editable_children(id) && self.prop_model(id).is_some();
+                let kids = !n.children.is_empty() && !terrain;
                 let unfolded = match &shown {
-                    Some(s) => n.children.iter().any(|c| s.contains(c)),
-                    None => self.expanded.contains(&id) && (!n.children.is_empty() || meshes),
+                    Some(s) => kids && n.children.iter().any(|c| s.contains(c)),
+                    None => self.expanded.contains(&id) && (kids || meshes),
                 };
                 if shown.is_some() && unfolded {
                     crate::chrome::chevron(&painter, chevron, crate::chrome::TEXT_WEAK, true);
-                } else if shown.is_none() && (!n.children.is_empty() || meshes) {
+                } else if shown.is_none() && (kids || meshes) {
                     let r = ui.interact(chevron, ui.id().with(("tree-chevron", id.0)), egui::Sense::click());
                     let c = if r.hovered() { crate::chrome::TEXT } else { crate::chrome::TEXT_WEAK };
                     crate::chrome::chevron(&painter, chevron, c, unfolded);
@@ -571,7 +575,7 @@ impl MapCraftApp {
                     }
                 }
                 let icon = Rect::from_min_size(egui::pos2(chevron.right(), row.top()), egui::vec2(16.0, ROW));
-                let (name, tint) = inspect::node_icon_for(&self.project, &n.kind);
+                let (name, tint) = if terrain { icons::TERRAIN } else { inspect::node_icon_for(&self.project, &n.kind) };
                 icons::paint(ui, name, icon, icons::SIZE, if n.hidden { tint.gamma_multiply(0.5) } else { tint });
 
                 let eye = Rect::from_min_size(egui::pos2(row.right() - 24.0, row.top()), egui::vec2(20.0, ROW));
@@ -2232,6 +2236,7 @@ impl MapCraftApp {
         let map = &self.session.map;
         let copy = g.link.as_ref().and_then(|l| l.source);
         let path_name = |p: &NodeId| map.get(*p).map_or("a deleted path".to_string(), |n| format!("{} {}", n.kind.label(), p.0));
+        let terrain = map.is_terrain(id);
         let subtitle = if let Some(made) = &g.generator {
             let spec =
                 self.project.plugins.iter().find(|p| p.manifest.id == made.plugin).and_then(|p| p.manifest.commands.iter().find(|c| c.id == made.command));
@@ -2253,16 +2258,23 @@ impl MapCraftApp {
             let ops: Vec<Operation> = map.get(id).map_or(Vec::new(), |n| n.children.iter().filter_map(|c| mapcraft_map::boolean::source_op(map, *c)).collect());
             let cuts = ops.iter().filter(|o| !o.is_add()).count();
             format!("Boolean: {} add, {cuts} subtract", ops.len() - cuts)
+        } else if terrain {
+            let n = map.get(id).map_or(0, |n| n.children.len());
+            format!("Terrain of {n} displacement{}", if n == 1 { "" } else { "s" })
         } else {
             children_text(map.get(id).map_or(0, |n| n.children.len()))
         };
-        let icon = self.node_icon_of(&NodeKind::Group(Group {
-            generator: g.generator.clone(),
-            mirror: g.mirror,
-            curve: g.curve.clone(),
-            boolean: g.boolean,
-            ..Group::default()
-        }));
+        let icon = if terrain {
+            icons::TERRAIN
+        } else {
+            self.node_icon_of(&NodeKind::Group(Group {
+                generator: g.generator.clone(),
+                mirror: g.mirror,
+                curve: g.curve.clone(),
+                boolean: g.boolean,
+                ..Group::default()
+            }))
+        };
         let buttons = if g.curve.is_none() && copy.is_none() { vec![self.active_button(id)] } else { Vec::new() };
         let mut name = g.name.clone();
         let out = inspect::header(ui, icon, Title::Edit(&mut name, "Group name"), "", &buttons, |ui| {

@@ -298,6 +298,9 @@ pub(crate) fn select_mode_icon(mode: mapcraft_engine::SelectMode) -> &'static st
     action_icon(id).unwrap_or("help")
 }
 
+/// A group of displaced brushes, shown as one terrain.
+pub(crate) const TERRAIN: (&str, Color32) = ("mountains", BRUSH);
+
 /// The icon and color a node kind shows in the scene tree, like Godot's class icons.
 pub(crate) fn node_icon(kind: &NodeKind, entity_color: Option<Color32>) -> (&'static str, Color32) {
     match kind {

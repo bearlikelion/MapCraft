@@ -172,6 +172,15 @@ impl Map {
         out
     }
 
+    /// A group holding only displaced brushes, which the editor shows and picks as one terrain.
+    pub fn is_terrain(&self, id: NodeId) -> bool {
+        self.get(id).is_some_and(|n| {
+            matches!(n.kind, NodeKind::Group(_))
+                && !n.children.is_empty()
+                && n.children.iter().all(|c| self.get(*c).and_then(|c| c.kind.brush()).is_some_and(|b| b.faces.iter().any(|f| f.disp.is_some())))
+        })
+    }
+
     /// Nodes that are drawn and picked: not hidden, carrying no hidden tag, under no hidden
     /// parent, and while a cordon is active, touching one.
     pub fn visible_nodes(&self) -> BTreeSet<NodeId> {

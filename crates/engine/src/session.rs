@@ -10,10 +10,10 @@ use crate::EngineError;
 /// What a click selects (Hammer's selection modes).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SelectMode {
-    /// The hit itself, a double click its outermost group, else its entity (TrenchBroom); [`Session::click_groups`] swaps the two.
+    /// The hit itself or its terrain, a double click its outermost group, else its entity (TrenchBroom); [`Session::click_groups`] swaps the two.
     #[default]
     Groups,
-    /// The brush's entity, else the brush; groups are ignored.
+    /// The brush's entity or terrain, else the brush; other groups are ignored.
     Objects,
     /// The brush itself.
     Solids,
@@ -23,13 +23,18 @@ pub enum SelectMode {
 pub fn pick_target(map: &Map, hit: NodeId, mode: SelectMode) -> NodeId {
     let ancestors = map.ancestors(hit);
     let entity = ancestors.first().copied().filter(|p| map.get(*p).is_some_and(|n| matches!(n.kind, NodeKind::Entity(_))));
+    let terrain = ancestors.first().copied().filter(|p| map.is_terrain(*p));
     match mode {
         SelectMode::Solids => hit,
-        SelectMode::Objects => entity.unwrap_or(hit),
+        SelectMode::Objects => entity.or(terrain).unwrap_or(hit),
         // A generator's brushes are rebuilt on every edit, so a click takes the generator instead.
-        SelectMode::Groups => {
-            ancestors.iter().rev().copied().find(|a| map.get(*a).is_some_and(|n| matches!(&n.kind, NodeKind::Group(g) if g.generator.is_some()))).unwrap_or(hit)
-        }
+        SelectMode::Groups => ancestors
+            .iter()
+            .rev()
+            .copied()
+            .find(|a| map.get(*a).is_some_and(|n| matches!(&n.kind, NodeKind::Group(g) if g.generator.is_some())))
+            .or(terrain)
+            .unwrap_or(hit),
     }
 }
 
@@ -800,6 +805,26 @@ mod tests {
         let c = e.finish();
         s.apply("Generate", c);
         assert_eq!(pick_target(&s.map, part, SelectMode::Groups), made, "a generator's parts are picked as the generator");
+
+        let NodeKind::Brush(mut patch) = cube() else { return };
+        if let Some(f) = patch.faces.first_mut() {
+            f.disp = Some(mapcraft_map::Displacement::new(2, DVec3::ZERO));
+        }
+        let mut e = s.map.edit();
+        let terrain = e.insert(ROOT, NodeKind::Group(Group::default())).unwrap();
+        let a = e.insert(terrain, NodeKind::Brush(patch.clone())).unwrap();
+        e.insert(terrain, NodeKind::Brush(patch)).unwrap();
+        let c = e.finish();
+        s.apply("Terrain", c);
+        assert!(s.map.is_terrain(terrain) && !s.map.is_terrain(g));
+        assert_eq!(pick_target(&s.map, a, SelectMode::Groups), terrain, "a click takes the whole terrain");
+        assert_eq!(pick_target(&s.map, a, SelectMode::Objects), terrain);
+        assert_eq!(pick_target(&s.map, a, SelectMode::Solids), a);
+        let mut e = s.map.edit();
+        e.insert(terrain, cube()).unwrap();
+        let c = e.finish();
+        s.apply("Add a plain brush", c);
+        assert!(!s.map.is_terrain(terrain), "a plain brush makes it an ordinary group");
     }
 
     #[test]
