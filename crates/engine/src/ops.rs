@@ -681,15 +681,30 @@ impl Session {
         Ok(fragments_box(&mapcraft_format::fragment_from_str(text)?))
     }
 
-    /// Pastes clipboard text under the active parent, offset by `delta`, and selects the copies.
+    /// Pastes clipboard text offset by `delta` and selects the copies.
     pub fn paste(&mut self, text: &str, delta: DVec3) -> Result<(), EngineError> {
         let frags = mapcraft_format::fragment_from_str(text)?;
+        let parent = self.paste_parent(&frags);
         let mut e = self.map.edit();
-        let roots = insert_fragments(&mut e, self.active_parent, frags, &DMat4::from_translation(delta), self.texture_lock)?;
+        let roots = insert_fragments(&mut e, parent, frags, &DMat4::from_translation(delta), self.texture_lock)?;
         let c = e.finish();
         self.apply("Paste", c);
         self.selection = roots.into_iter().collect();
         Ok(())
+    }
+
+    /// Where pasted `frags` go: the active parent once one is set, else beside the selection when its nodes share a parent that can hold them.
+    fn paste_parent(&self, frags: &[mapcraft_format::Fragment]) -> NodeId {
+        if self.active_parent != ROOT {
+            return self.active_parent;
+        }
+        let mut parents = self.selection.iter().map(|id| self.map.get(*id).and_then(|n| n.parent));
+        let Some(Some(first)) = parents.next() else { return ROOT };
+        let holds = self.map.get(first).is_some_and(|p| {
+            let built = matches!(&p.kind, NodeKind::Group(g) if g.generator.is_some() || g.curve.is_some());
+            !built && frags.iter().filter(|f| !matches!(f.kind, NodeKind::World(_))).all(|f| p.kind.can_contain(&f.kind))
+        });
+        if holds && parents.all(|p| p == Some(first)) { first } else { ROOT }
     }
 
     /// Edits every selected face in one undo step.
@@ -1850,6 +1865,29 @@ mod tests {
         assert_ne!(pasted, b);
         assert_eq!(s.map.get(pasted).unwrap().kind.brush().unwrap().bounds().unwrap().center(), aim, "and the paste lands there");
         assert!(Session::clipboard_bounds("not mapcraft at all").is_err(), "text that is not MapCraft's asks for nothing");
+    }
+
+    #[test]
+    fn a_paste_lands_beside_the_selection() {
+        let mut s = Session::default();
+        let b = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+        s.selection = BTreeSet::from([b]);
+        let group = s.group_selection().unwrap();
+        s.selection = BTreeSet::from([b]);
+        let text = s.copy_selection().unwrap();
+        let parent = |s: &Session| s.selection.iter().map(|id| s.map.get(*id).unwrap().parent).collect::<Vec<_>>();
+        s.paste(&text, DVec3::X * 64.0).unwrap();
+        assert_eq!(parent(&s), vec![Some(group)], "the copy joins the copied brush's group");
+        s.paste(&text, DVec3::X * 128.0).unwrap();
+        assert_eq!(parent(&s), vec![Some(group)], "and so does the next, beside the last copy");
+        s.selection.clear();
+        s.paste(&text, DVec3::Y * 64.0).unwrap();
+        assert_eq!(parent(&s), vec![Some(ROOT)], "with nothing selected it goes to the world");
+        let layer = s.create_layer("Detail").unwrap();
+        s.active_parent = layer;
+        s.selection = BTreeSet::from([b]);
+        s.paste(&text, DVec3::Y * 128.0).unwrap();
+        assert_eq!(parent(&s), vec![Some(layer)], "a chosen parent for new objects still wins");
     }
 
     #[test]
