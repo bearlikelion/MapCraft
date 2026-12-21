@@ -76,6 +76,8 @@ A resize or tilt the placement cannot hold goes in the generator's `stretch`; wh
 
 Each viewport renders into its own offscreen texture (`render::Target`, 4x MSAA) that egui shows as an image.
 The scene is rebuilt from the map whenever it changes; brush faces are batched by material.
+2D views fill floors by height (`render::heights`): each pixel steps down through the surfaces under it until one has headroom, and a small picture of the whole map decides whether it has a roof and which heights the colors span.
+That picture is taken again only once a drag ends, so the colors hold still while something moves.
 
 ## Open maps
 

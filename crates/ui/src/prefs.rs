@@ -76,6 +76,8 @@ pub struct ViewPrefs {
     pub fly_speed: f64,
     /// Draw each brush in its own color in the 2D views, as Hammer does.
     pub colorize: bool,
+    /// The 2D views fill floors with a color by height; off, they draw a wireframe.
+    pub heights_2d: bool,
     pub snap_grid: bool,
     /// How many degrees the Rotate tool turns in one step; 0 turns freely with the pointer.
     pub rotate_step: f64,
@@ -131,6 +133,7 @@ impl Default for ViewPrefs {
             history_steps: 50,
             fly_speed: 512.0,
             colorize: true,
+            heights_2d: true,
             snap_grid: true,
             rotate_step: 15.0,
             snap_vertices: true,

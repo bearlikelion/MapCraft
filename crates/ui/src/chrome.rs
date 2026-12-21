@@ -635,6 +635,19 @@ impl MapCraftApp {
                     ui.label(RichText::new(["x", "y", "z"][axis]).color(AXIS[axis]).monospace());
                 }
                 ui.label(RichText::new(format!("1:{:.2}", 1.0 / cam.zoom.max(1e-6))).color(TEXT_WEAK).monospace()).on_hover_text("Map units per pixel");
+                let heights = self.prefs.get().view.heights_2d;
+                let looks = [(true, "Heights", "view.heights_2d"), (false, "Wireframe", "view.render_wireframe")];
+                let (label, id) = if heights { (looks[0].1, looks[0].2) } else { (looks[1].1, looks[1].2) };
+                let current = icons::icon(icons::action_icon(id).unwrap_or("help")).tint(TEXT_WEAK).alt_text(format!("2D look: {label}"));
+                ui.menu_button(current, |ui| {
+                    for (on, l, id) in looks {
+                        if ui.add(icons::check_item(heights == on, icons::action_icon(id), l)).clicked() && heights != on {
+                            self.run_action("view.heights_2d");
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(format!("2D views: {label}  ({} over the view)", self.chord("view.render_cycle")));
                 let step = self.view_grid(index);
                 if step > self.session.grid {
                     let tip = format!("Zoomed out, this view draws a line every {step} units; it still snaps to the {} grid", self.session.grid);

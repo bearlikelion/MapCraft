@@ -173,6 +173,7 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("view.sky", "Show Sky", ""),
     ("view.nodraw", "Show Nodraw", ""),
     ("view.grid_3d", "Show Grid in 3D", ""),
+    ("view.heights_2d", "Heights in 2D Views", ""),
     ("view.colorize", "Color Brushes by Object", "Ctrl+Alt+C"),
     ("view.show_fps", "Show FPS", ""),
     ("view.slope", "Color by Slope", "Ctrl+Alt+5"),

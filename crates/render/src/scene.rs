@@ -30,6 +30,14 @@ pub struct LineVertex {
     pub color: [f32; 4],
 }
 
+/// A triangle corner of the surfaces a 2D view fills by height.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct PlanVertex {
+    pub pos: [f32; 3],
+    pub normal: [f32; 3],
+}
+
 /// A light for the Lit render mode, laid out as the shader reads it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -153,6 +161,12 @@ pub struct SceneData {
     pub decals: BTreeMap<BatchKey, Vec<MeshVertex>>,
     /// Faces with tool materials (triggers, clips) and untextured brush entity faces, drawn see-through after everything else.
     pub translucent: Vec<MeshVertex>,
+    /// The surfaces of brushes that show in the game or hold its sky, which 2D views fill by height.
+    pub plan: Vec<PlanVertex>,
+    /// Point entities, which 2D views filled by height draw as dots.
+    pub dots: Vec<LineVertex>,
+    /// Outlines of the brush entities `plan` leaves out, such as triggers.
+    pub marks: Vec<LineVertex>,
     pub lights: Vec<Light>,
     /// Linear ambient color a light entity's `_ambient` asks for.
     pub ambient: [f32; 3],
@@ -197,6 +211,19 @@ const ORIGIN_MARK: f64 = 8.0;
 fn linear(c: [u8; 3]) -> [f32; 4] {
     let f = |v: u8| (f32::from(v) / 255.0).powf(2.2);
     [f(c[0]), f(c[1]), f(c[2]), 1.0]
+}
+
+/// Whether a 2D view filled by height shows a brush: it draws in the game, is a block nobody painted yet,
+/// or holds the sky up like a roof.
+fn in_plan(map: &Map, node: &mapcraft_map::Node, b: &mapcraft_map::Brush, of_entity: bool) -> bool {
+    let shows = |f: &Face| b.draws(f) && !(of_entity && f.material.is_empty());
+    let sky = |f: &Face| is_tool_material(&f.material) && f.material.to_ascii_lowercase().contains("sky");
+    let trigger = || {
+        let owner = node.parent.and_then(|p| map.get(p)).and_then(|n| n.kind.entity());
+        owner.is_some_and(|e| e.classname.get(..7).is_some_and(|c| c.eq_ignore_ascii_case("trigger")))
+    };
+    let unpainted = |f: &Face| !of_entity && f.material.eq_ignore_ascii_case("tools/skip");
+    b.faces.iter().any(|f| shows(f) || sky(f) || unpainted(f)) && !trigger()
 }
 
 /// A bright color of its own for each brush, so neighbors stand apart in 2D views (Hammer's
@@ -342,6 +369,7 @@ fn build(
                 let edge = if selected { SELECTED_EDGE } else { entity_color.unwrap_or(world) };
                 let displaced: BTreeMap<usize, Vec<DVec3>> = b.displaced(&solid).into_iter().collect();
                 let draws = b.faces.iter().any(|f| b.draws(f));
+                let planned = in_plan(map, node, b, entity_color.is_some());
                 for (index, (face, winding)) in b.faces.iter().zip(&solid.faces).enumerate() {
                     let Some(w) = winding else { continue };
                     // A displaced brush shows only its displaced faces, as Source compiles it.
@@ -416,6 +444,13 @@ fn build(
                             let tinted = |k| MeshVertex { tint: slope_tint(t).unwrap_or(tint), ..v(k) };
                             [tinted(t[0]), tinted(t[1]), tinted(t[2])]
                         }));
+                        if planned {
+                            for [a, b, c] in d.triangles() {
+                                let up = (grid[b] - grid[a]).cross(grid[c] - grid[a]);
+                                let normal = if up.dot(plane_normal) < 0.0 { -up } else { up }.normalize_or(plane_normal).as_vec3().to_array();
+                                scene.plan.extend([a, b, c].map(|k| PlanVertex { pos: grid[k].as_vec3().to_array(), normal }));
+                            }
+                        }
                         let n = d.size();
                         for k in 0..n * n {
                             for next in [(k % n + 1 < n).then_some(k + 1), (k + n < n * n).then_some(k + n)].into_iter().flatten() {
@@ -437,9 +472,19 @@ fn build(
                     for i in 1..w.0.len().saturating_sub(1) {
                         verts.extend([v(w.0[0]), v(w.0[i]), v(w.0[i + 1])]);
                     }
+                    let first = edges.len();
                     for i in 0..w.0.len() {
                         edges.push(LineVertex::new(w.0[i], edge));
                         edges.push(LineVertex::new(w.0[(i + 1) % w.0.len()], edge));
+                    }
+                    if planned {
+                        let p = |p: DVec3| PlanVertex { pos: p.as_vec3().to_array(), normal };
+                        for i in 1..w.0.len().saturating_sub(1) {
+                            scene.plan.extend([p(w.0[0]), p(w.0[i]), p(w.0[i + 1])]);
+                        }
+                    } else if entity_color.is_some() && !(selected || face_selected) {
+                        // Faint, since a ported map holds triggers by the thousand.
+                        scene.marks.extend(edges.iter().skip(first).map(|l| LineVertex { color: [l.color[0], l.color[1], l.color[2], 0.4], ..*l }));
                     }
                 }
             }
@@ -457,6 +502,7 @@ fn build(
                     let color = linear(style.color(&e.classname).unwrap_or(POINT_ENTITY));
                     let (min, max) = entity_bounds(style, e);
                     let edge = if selected { SELECTED_EDGE } else { color };
+                    scene.dots.push(LineVertex::new(origin, edge));
                     if let Some(model) = style.model(e) {
                         let at = entity_transform(e);
                         let clip = selected.then(|| playing_clip(&model, e)).flatten();
@@ -831,6 +877,19 @@ mod tests {
     use mapcraft_map::{Brush, Entity, ROOT, TexDefaults};
 
     use super::*;
+
+    #[test]
+    fn unpainted_blocks_show_in_the_height_views() {
+        let planned = |material: &str| {
+            let mut map = Map::new();
+            let mut e = map.edit();
+            let tex = TexDefaults { material: material.into(), scale: 1.0 };
+            e.insert(ROOT, NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::ZERO, DVec3::splat(64.0)), &tex))).unwrap();
+            map.apply(e.finish());
+            build_scene(&map, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &NoStyle, false, None).plan.len()
+        };
+        assert_eq!(["brick", "tools/skip", "tools/clip"].map(planned), [36, 36, 0]);
+    }
 
     #[test]
     fn shaded_brushes_get_their_own_batches() {

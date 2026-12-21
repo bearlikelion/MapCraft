@@ -7,6 +7,7 @@ mod camera;
 mod environment;
 mod gltf_map;
 mod godot_shader;
+mod heights;
 mod model;
 mod scene;
 mod sheet;
@@ -167,6 +168,13 @@ struct Part {
     selected_edges: Option<(wgpu::Buffer, u32)>,
     decals: Vec<Batch>,
     translucent: Option<(wgpu::Buffer, u32)>,
+    plan: Option<(wgpu::Buffer, u32)>,
+    dots: Option<(wgpu::Buffer, u32)>,
+    marks: Option<(wgpu::Buffer, u32)>,
+    /// The plan's bounds.
+    bounds: Option<mapcraft_geom::Aabb>,
+    /// Where some of the point entities stand, to tell whether a roof covers the map.
+    samples: Vec<DVec3>,
 }
 
 /// Triangles of a compiled map in one material, with the light its compiler baked into them.
@@ -237,6 +245,8 @@ pub struct Target {
     globals_bind: wgpu::BindGroup,
     /// [`flat_key`] of the 2D picture it holds, so the same one is not drawn again.
     flat: std::cell::Cell<Option<u64>>,
+    /// Made when a 2D view first shows heights.
+    plan: std::cell::OnceCell<heights::PlanTarget>,
 }
 
 pub struct Renderer {
@@ -285,6 +295,16 @@ pub struct Renderer {
     parts: [Part; 2],
     /// Counts the scenes set, so a 2D view knows when its lines changed.
     scene_serial: u64,
+    /// Counts the unselected shares set, so an edit to the selection leaves the height colors as they are.
+    rest_serial: u64,
+    surveys: heights::Surveys,
+    heights_look: Option<heights::Heights>,
+    /// 2D views fill floors with a color by height; off, they draw a wireframe.
+    pub heights: bool,
+    /// Off while a drag runs, so the colors 2D views give heights hold still until it ends.
+    pub settled: bool,
+    /// The map's scale, by which 2D views tell a floor with headroom from the top of a wall under a roof.
+    pub units_per_meter: f64,
     /// The environment warnings last logged, so a rebuild repeats none.
     environment_warnings: Vec<String>,
     lights: Vec<Light>,
@@ -544,6 +564,7 @@ impl Renderer {
             ..Default::default()
         });
 
+        let heights_look = heights::Heights::new(device, &globals_layout);
         let flat = texture(device, queue, 1, 1, &[128, 128, 255, 255], wgpu::TextureFormat::Rgba8Unorm);
         let rough = texture(device, queue, 1, 1, &[255, 255, 0, 255], wgpu::TextureFormat::Rgba8Unorm);
         let bind = |albedo: &wgpu::TextureView| material_bind_group(device, &texture_layout, &sampler, albedo, &flat, &rough, None).0;
@@ -587,6 +608,12 @@ impl Renderer {
             materials: HashMap::new(),
             parts: Default::default(),
             scene_serial: 0,
+            rest_serial: 0,
+            surveys: Default::default(),
+            heights_look,
+            heights: false,
+            settled: true,
+            units_per_meter: 39.37,
             environment_warnings: Vec::new(),
             lights: Vec::new(),
             ambient: [0.0; 3],
@@ -949,11 +976,13 @@ impl Renderer {
     pub fn set_scene(&mut self, scene: &SceneData) {
         self.parts[0] = Part::default();
         self.set_selected(scene);
+        self.rest_serial = self.rest_serial.wrapping_add(1);
     }
 
     /// Uploads the unselected nodes' share of a scene built in two; [`Self::set_selected`] gives the other share.
     pub fn set_rest(&mut self, scene: &SceneData) {
         self.parts[0] = self.upload(scene);
+        self.rest_serial = self.rest_serial.wrapping_add(1);
     }
 
     /// Uploads the selected nodes' share of a scene built in two, with the lights, sky and shaders of the whole map.
@@ -1008,6 +1037,11 @@ impl Renderer {
             selected_edges: lines(&scene.selected_edges),
             translucent: (!scene.translucent.is_empty())
                 .then(|| (buffer("translucent", bytemuck::cast_slice(&scene.translucent)), scene.translucent.len() as u32)),
+            plan: (!scene.plan.is_empty()).then(|| (buffer("plan", bytemuck::cast_slice(&scene.plan)), scene.plan.len() as u32)),
+            dots: lines(&scene.dots),
+            marks: lines(&scene.marks),
+            bounds: mapcraft_geom::Aabb::from_points(scene.plan.iter().map(|v| DVec3::from(v.pos.map(f64::from)))),
+            samples: scene.dots.iter().step_by(scene.dots.len() / 512 + 1).map(|d| DVec3::from(d.pos.map(f64::from))).collect(),
         }
     }
 
@@ -1102,12 +1136,16 @@ impl Renderer {
             layout: &self.globals_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }],
         });
-        Target { size, msaa, depth, texture, view, display, screen, screen_view, globals, globals_bind, flat: Default::default() }
+        Target { size, msaa, depth, texture, view, display, screen, screen_view, globals, globals_bind, flat: Default::default(), plan: Default::default() }
     }
 
     /// Copies a rendered target back as tightly packed RGBA rows, waiting for the GPU.
     pub fn read_rgba(&self, target: &Target) -> Option<Vec<u8>> {
-        let [w, h] = target.size;
+        self.read_texels(&target.texture, target.size)
+    }
+
+    /// A texture's rows of four byte texels, waiting for the GPU.
+    fn read_texels(&self, texture: &wgpu::Texture, [w, h]: [u32; 2]) -> Option<Vec<u8>> {
         let row = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
@@ -1117,7 +1155,7 @@ impl Renderer {
         });
         let mut enc = self.device.create_command_encoder(&Default::default());
         enc.copy_texture_to_buffer(
-            target.texture.as_image_copy(),
+            texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
@@ -1164,7 +1202,8 @@ impl Renderer {
     /// Draws the scene into `target`; `grid` is the grid spacing, `overlay` lines draw on top.
     pub fn render(&self, target: &Target, camera: &Camera, mode: RenderMode, grid: Option<f64>, overlay: &[LineVertex]) {
         let size = DVec2::new(f64::from(target.size[0]), f64::from(target.size[1]));
-        let key = camera.is_2d().then(|| flat_key(self.scene_serial, camera, size, grid, overlay));
+        let survey = self.heights_look.as_ref().filter(|_| self.heights && camera.is_2d()).map(|h| self.survey(h, camera.view));
+        let key = camera.is_2d().then(|| flat_key(self.scene_serial, survey.map(|s| s.scene), camera, size, grid, overlay));
         if target.flat.replace(key) == key && key.is_some() {
             return;
         }
@@ -1234,6 +1273,14 @@ impl Renderer {
                 floor_lines(&mut extra, camera, g);
             }
         }
+        let grid_lines = extra.len();
+        if survey.is_some() {
+            // The same lines again, darkening the floors that cover the grid.
+            extra.extend_from_within(..);
+            for v in extra.iter_mut().skip(grid_lines) {
+                v.color = [0.0, 0.0, 0.0, (v.color.iter().take(3).sum::<f32>() * 1.5).min(0.4)];
+            }
+        }
         let grid_buf = (!extra.is_empty()).then(|| {
             self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("grid"),
@@ -1250,6 +1297,7 @@ impl Renderer {
         });
 
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("viewport") });
+        let heights = survey.is_some_and(|s| self.plan_view(&mut encoder, target, camera, &s));
         {
             let bg = if camera.is_2d() { wgpu::Color::BLACK } else { wgpu::Color { r: 0.02, g: 0.025, b: 0.035, a: 1.0 } };
             let solid = !camera.is_2d() && mode != RenderMode::Wireframe;
@@ -1268,7 +1316,16 @@ impl Renderer {
             if let Some(b) = &grid_buf {
                 pass.set_pipeline(&self.overlay_pipeline);
                 pass.set_vertex_buffer(0, b.slice(..));
-                pass.draw(0..extra.len() as u32, 0..1);
+                pass.draw(0..grid_lines as u32, 0..1);
+            }
+            if heights {
+                self.draw_plan(&mut pass, target);
+                if let Some(b) = &grid_buf {
+                    pass.set_pipeline(&self.overlay_pipeline);
+                    pass.set_vertex_buffer(0, b.slice(..));
+                    pass.draw(grid_lines as u32..extra.len() as u32, 0..1);
+                }
+                self.draw_plan_marks(&mut pass, target);
             }
             // See-through batches draw last without writing depth, so whatever lies behind them is already drawn.
             // With `depth_only` the solid batches only lay down depth, so the shading after runs once a pixel instead of once a layer.
@@ -1362,11 +1419,12 @@ impl Renderer {
             }
             if camera.is_2d() || mode == RenderMode::Wireframe {
                 pass.set_pipeline(if camera.is_2d() { &self.overlay_pipeline } else { &self.line_pipeline });
-                for (b, n) in self.parts.iter().filter_map(|p| p.edges.as_ref()) {
+                for (b, n) in self.parts.iter().filter(|_| !heights).filter_map(|p| p.edges.as_ref()) {
                     pass.set_vertex_buffer(0, b.slice(..));
                     pass.draw(0..*n, 0..1);
                 }
-                for (points, lines, n) in self.parts.iter().filter_map(|p| p.wire.as_ref()) {
+                // With the heights only the selected share's models keep their lines.
+                for (points, lines, n) in self.parts.iter().skip(usize::from(heights)).filter_map(|p| p.wire.as_ref()) {
                     pass.set_vertex_buffer(0, points.slice(..));
                     pass.set_index_buffer(lines.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..*n, 0, 0..1);
@@ -1461,10 +1519,10 @@ impl Globals {
     }
 }
 
-/// A hash of all a 2D view draws: the scene's lines, the grid and the overlay, as the camera sees them.
-fn flat_key(scene: u64, camera: &Camera, size: DVec2, grid: Option<f64>, overlay: &[LineVertex]) -> u64 {
+/// A hash of all a 2D view draws: the scene's lines, the scene its height colors were picked for, the grid and the overlay, as the camera sees them.
+fn flat_key(scene: u64, heights: Option<u64>, camera: &Camera, size: DVec2, grid: Option<f64>, overlay: &[LineVertex]) -> u64 {
     let mut h = DefaultHasher::new();
-    (scene, grid.map(f64::to_bits), camera.view_proj(size).to_cols_array().map(f64::to_bits)).hash(&mut h);
+    (scene, heights, grid.map(f64::to_bits), camera.view_proj(size).to_cols_array().map(f64::to_bits)).hash(&mut h);
     bytemuck::cast_slice::<_, u8>(overlay).hash(&mut h);
     h.finish()
 }
@@ -1718,20 +1776,21 @@ mod tests {
     fn a_2d_view_is_drawn_again_only_when_what_it_shows_changes() {
         let (top, size) = (Camera::new(View::Top), DVec2::new(640.0, 480.0));
         let line = [LineVertex::new(DVec3::ZERO, [1.0; 4]), LineVertex::new(DVec3::X, [1.0; 4])];
-        let key = flat_key(1, &top, size, Some(16.0), &line);
-        assert_eq!(key, flat_key(1, &top, size, Some(16.0), &line));
+        let key = flat_key(1, None, &top, size, Some(16.0), &line);
+        assert_eq!(key, flat_key(1, None, &top, size, Some(16.0), &line));
         let moved = [line[0], LineVertex::new(DVec3::Y, [1.0; 4])];
         let panned = Camera { center: DVec2::new(8.0, 0.0), ..top };
         let zoomed = Camera { zoom: top.zoom * 2.0, ..top };
         let others = [
-            flat_key(2, &top, size, Some(16.0), &line),
-            flat_key(1, &panned, size, Some(16.0), &line),
-            flat_key(1, &zoomed, size, Some(16.0), &line),
-            flat_key(1, &top, DVec2::new(800.0, 480.0), Some(16.0), &line),
-            flat_key(1, &top, size, Some(32.0), &line),
-            flat_key(1, &top, size, None, &line),
-            flat_key(1, &top, size, Some(16.0), &moved),
-            flat_key(1, &top, size, Some(16.0), &[]),
+            flat_key(2, None, &top, size, Some(16.0), &line),
+            flat_key(1, Some(1), &top, size, Some(16.0), &line),
+            flat_key(1, None, &panned, size, Some(16.0), &line),
+            flat_key(1, None, &zoomed, size, Some(16.0), &line),
+            flat_key(1, None, &top, DVec2::new(800.0, 480.0), Some(16.0), &line),
+            flat_key(1, None, &top, size, Some(32.0), &line),
+            flat_key(1, None, &top, size, None, &line),
+            flat_key(1, None, &top, size, Some(16.0), &moved),
+            flat_key(1, None, &top, size, Some(16.0), &[]),
         ];
         assert!(others.iter().all(|k| *k != key), "a new scene, pan, zoom, size, grid or overlay draws again");
     }

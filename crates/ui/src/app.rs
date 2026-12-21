@@ -1584,6 +1584,9 @@ impl MapCraftApp {
             "view.paste_at_pointer" => {
                 self.prefs.update(|p| p.view.paste_at_pointer = !p.view.paste_at_pointer);
             }
+            "view.heights_2d" => {
+                self.prefs.update(|p| p.view.heights_2d = !p.view.heights_2d);
+            }
             "view.link_zoom" => {
                 self.prefs.update(|p| p.view.link_zoom = !p.view.link_zoom);
             }
@@ -1649,6 +1652,10 @@ impl MapCraftApp {
                     self.status = e.to_string();
                 }
                 self.mark_changed();
+            }
+            // Over a 2D view the key changes that view's look.
+            "view.render_cycle" if self.hovered_pane.and_then(|i| self.panes.get(i)).is_some_and(|p| p.camera.is_2d() && p.uv.is_none()) => {
+                self.run_action("view.heights_2d");
             }
             "view.render_cycle" => {
                 self.render_mode = match self.render_mode {

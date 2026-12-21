@@ -266,6 +266,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "view.grid_3d" => "grid_perspective",
         "view.show_fps" => "gauge",
         "view.paste_at_pointer" => "clipboard",
+        "view.heights_2d" => "mountains",
         "view.colorize" => "palette",
         "view.snap_grid" => "magnet",
         "view.snap_vertices" => "mesh_quad",

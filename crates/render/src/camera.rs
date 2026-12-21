@@ -1,5 +1,8 @@
 use mapcraft_geom::{DMat4, DVec2, DVec3, DVec4, WORLD_EXTENT};
 
+/// How much of a 2D view's depth one unit toward the viewer takes; the origin lies at 0.5.
+pub(crate) const FLAT_DEPTH: f64 = 1.0 / (WORLD_EXTENT * 8.0);
+
 /// Which way a viewport looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum View {
@@ -76,12 +79,11 @@ impl Camera {
             _ => {
                 let (r, u, t) = self.view.axes();
                 let (sx, sy) = (2.0 * self.zoom / size.x.max(1.0), 2.0 * self.zoom / size.y.max(1.0));
-                let depth = 1.0 / (WORLD_EXTENT * 8.0);
                 // Rows map world to (right, up, toward-viewer) then scale into clip space.
                 DMat4::from_cols(
-                    DVec4::new(r.x * sx, u.x * sy, t.x * depth, 0.0),
-                    DVec4::new(r.y * sx, u.y * sy, t.y * depth, 0.0),
-                    DVec4::new(r.z * sx, u.z * sy, t.z * depth, 0.0),
+                    DVec4::new(r.x * sx, u.x * sy, t.x * FLAT_DEPTH, 0.0),
+                    DVec4::new(r.y * sx, u.y * sy, t.y * FLAT_DEPTH, 0.0),
+                    DVec4::new(r.z * sx, u.z * sy, t.z * FLAT_DEPTH, 0.0),
                     DVec4::new(-self.center.x * sx, -self.center.y * sy, 0.5, 1.0),
                 )
             }
