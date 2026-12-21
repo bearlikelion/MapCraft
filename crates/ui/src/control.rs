@@ -138,7 +138,7 @@ fn param_json(p: &ParamSpec) -> Value {
         ParamKind::Text => json!({"type": "text"}),
         ParamKind::Material => json!({"type": "material"}),
     };
-    json!({"id": p.id, "label": p.label, "help": p.help, "default": p.initial, "kind": kind})
+    json!({"id": p.id, "group": p.group, "label": p.label, "help": p.help, "default": p.initial, "kind": kind})
 }
 
 fn flag(a: &Value, key: &str) -> bool {

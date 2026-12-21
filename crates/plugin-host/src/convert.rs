@@ -52,6 +52,8 @@ pub struct CommandSpec {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParamSpec {
     pub id: String,
+    /// The heading it goes under, from a label such as `Trim/Depth`; empty for none.
+    pub group: String,
     pub label: String,
     pub help: String,
     pub kind: ParamKind,
@@ -101,6 +103,22 @@ fn range(a: f64, b: f64) -> (f64, f64) {
     (a.min(b), a.max(b))
 }
 
+/// The heading before a label's last slash, and the rest of the label.
+fn split_label(label: &str) -> (String, String) {
+    let (group, name) = label.rsplit_once('/').map(|(g, n)| (g.trim(), n.trim())).filter(|(g, n)| !g.is_empty() && !n.is_empty()).unwrap_or(("", label));
+    (group.to_string(), name.to_string())
+}
+
+#[cfg(test)]
+#[test]
+fn a_slash_in_a_label_names_its_heading() {
+    let split = |l| split_label(l);
+    assert_eq!(split("Trim/Depth"), ("Trim".into(), "Depth".into()));
+    for plain in ["Depth", "/Depth", "Depth/", "/", ""] {
+        assert_eq!(split(plain), (String::new(), plain.into()));
+    }
+}
+
 pub(crate) fn manifest(m: t::Manifest) -> Manifest {
     let commands = m
         .commands
@@ -113,9 +131,11 @@ pub(crate) fn manifest(m: t::Manifest) -> Manifest {
             params: c
                 .params
                 .into_iter()
-                .map(|p| ParamSpec {
+                .map(|p| (split_label(&p.label), p))
+                .map(|((group, label), p)| ParamSpec {
                     id: p.id,
-                    label: p.label,
+                    group,
+                    label,
                     help: p.help,
                     initial: value_json(p.initial),
                     kind: match p.kind {

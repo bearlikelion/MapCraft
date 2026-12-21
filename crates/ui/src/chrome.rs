@@ -16,6 +16,8 @@ use crate::viewport::{Drag, Tool};
 pub const BG: Color32 = Color32::from_rgb(18, 19, 22);
 pub const PANEL: Color32 = Color32::from_rgb(29, 31, 35);
 pub const HEADER: Color32 = Color32::from_rgb(36, 39, 44);
+/// Behind the rows of an inspector section.
+pub const CARD: Color32 = Color32::from_rgb(33, 35, 40);
 pub const WIDGET: Color32 = Color32::from_rgb(45, 49, 56);
 pub const HOVER: Color32 = Color32::from_rgb(56, 61, 70);
 pub const PRESSED: Color32 = Color32::from_rgb(68, 74, 84);

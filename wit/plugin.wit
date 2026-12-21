@@ -38,6 +38,8 @@ interface types {
 
     record param-spec {
         id: string,
+        /// A slash puts the setting under a heading, such as `Trim/Depth`.
+        /// A heading named after an option of a choice, such as `Spiral`, shows only while that option is picked.
         label: string,
         help: string,
         kind: param-kind,

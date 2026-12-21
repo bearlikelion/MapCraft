@@ -374,7 +374,7 @@ impl MapCraftApp {
 
     pub(crate) fn path_body(&mut self, ui: &mut egui::Ui, id: NodeId) {
         let Some(NodeKind::Path(p)) = self.session.map.get(id).map(|n| n.kind.clone()) else { return };
-        if self.section(ui, &Section { key: "path", title: "Shape", ..Default::default() }) {
+        if self.section(ui, &Section { key: "path", title: "Shape", icon: Some(("itinerary", crate::chrome::TEXT_WEAK)), ..Default::default() }) {
             let mut closed = p.closed;
             let out = inspect::row(ui, &Prop { label: "Closed", key: "closed", tip: "Join the last point back to the first", ..Default::default() }, |ui| {
                 inspect::toggle(ui, &mut closed, false, "Closed")

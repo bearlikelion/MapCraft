@@ -77,6 +77,11 @@ A displacement on a face without exactly four corners is kept but draws and expo
 A command with `generator: true` puts its output in a group that remembers the plugin, the command, the parameters and where the group sits.
 Selecting the group shows the parameters in the inspector; changing one runs the command again and replaces the group's contents, as one undo step per edit.
 Moving or turning the group moves the generator with it.
+
+A slash in a parameter's label puts it under a heading in the inspector: `Trim/Depth` is **Depth** under **Trim**.
+Headings come in the order their first parameters do, after the parameters without one, and material parameters without a heading go under **Materials**.
+A heading named after an option of a choice parameter, such as `Spiral`, shows only while that option is picked.
+
 The output can hold entities with their own brushes too, such as the Surf Ramp's `func_illusionary` trim.
 Exporters and engine importers see ordinary brushes and entities, so a map made with a generator does not need the plugin to load.
 

@@ -11,8 +11,11 @@ use mapcraft_plugin_host::{ParamKind, ParamSpec};
 use serde_json::{Value, json};
 
 use crate::app::MapCraftApp;
-use crate::chrome::{ACCENT, AXIS, BG, ERROR, HEADER, HOVER, LINE, TEXT, TEXT_WEAK, WARN, icon_button};
+use craft_settings::SettingsStore;
+
+use crate::chrome::{ACCENT, AXIS, BG, CARD, ERROR, HEADER, HOVER, LINE, PANEL, TEXT, TEXT_WEAK, WARN, WIDGET, icon_button};
 use crate::icons;
+use crate::prefs::Prefs;
 
 const ROW_H: f32 = 22.0;
 pub(crate) const ROW_GAP: f32 = 2.0;
@@ -26,6 +29,11 @@ const LABEL_FIT: f32 = 0.6;
 const LABEL_PAD: f32 = 4.0;
 const SLOT: f32 = 18.0;
 const HEADER_ICON: f32 = 20.0;
+/// How far a section's card reaches past its rows.
+const CARD_PAD: f32 = 3.0;
+/// The fewest sections worth a row of names to jump to, and the most names that still show the groups inside them.
+const NAV_MIN: usize = 3;
+const NAV_MAX: usize = 14;
 const THUMB: f32 = 18.0;
 pub(crate) const LIMIT: f64 = 1e6;
 pub(crate) const ANGLE_LIMIT: f64 = 3600.0;
@@ -114,6 +122,8 @@ pub(crate) struct Section<'a> {
     pub tip: &'a str,
     pub icon: Option<(&'a str, Color32)>,
     pub closed: bool,
+    /// A group of rows inside another section.
+    pub sub: bool,
     /// An icon button at the bar's right end.
     pub action: Option<HeaderButton<'a>>,
 }
@@ -239,11 +249,148 @@ pub(crate) fn filtering(ui: &Ui) -> bool {
     !filter_text(ui).is_empty()
 }
 
-pub(crate) fn filter_box(ui: &mut Ui, text: &mut String) {
+/// A section bar drawn this frame.
+#[derive(Clone, Debug, PartialEq)]
+struct Mark {
+    key: String,
+    title: String,
+    sub: bool,
+    fold: String,
+    open: bool,
+    top: f32,
+}
+
+/// What the inspector drew, for the row of section names, the cards behind the sections and Only Changed.
+#[derive(Clone, Default)]
+struct Nav {
+    /// Section bars belong to the inspector rather than to a dialog.
+    active: bool,
+    salt: u64,
+    marks: Vec<Mark>,
+    drawing: Vec<Mark>,
+    /// The section to unfold and scroll to.
+    jump: Option<String>,
+    /// The visible height of the scrolled rows.
+    view: (f32, f32),
+    card: Option<(egui::layers::ShapeIdx, f32)>,
+    changed_only: bool,
+    /// Rows seen changed since the selection last did, so one dragged back to its default stays under the pointer.
+    kept: std::collections::BTreeSet<String>,
+    rows: usize,
+}
+
+fn nav<R>(ui: &Ui, f: impl FnOnce(&mut Nav) -> R) -> R {
+    ui.data_mut(|d| f(d.get_temp_mut_or_default::<Nav>(Id::new("inspector-nav"))))
+}
+
+/// Whether a row or group shows: always, unless Only Changed is on and it was never seen changed.
+fn stays(ui: &Ui, name: &str, changed: bool) -> bool {
+    nav(ui, |n| {
+        if !n.active || !n.changed_only {
+            return true;
+        }
+        if changed {
+            n.kept.insert(name.to_string());
+        }
+        changed || n.kept.contains(name)
+    })
+}
+
+/// How many settings a group holds and how many of them were changed; `None` when Only Changed hides it.
+pub(crate) fn group_badge(ui: &Ui, key: &str, changed: usize, all: usize) -> Option<String> {
+    stays(ui, key, changed > 0).then(|| if changed > 0 { format!("{changed} of {all} changed") } else { all.to_string() })
+}
+
+/// Names of the sections below, each a click away, once there are enough to get lost in.
+pub(crate) fn begin(ui: &mut Ui, salt: u64, changed_only: bool) {
+    let (marks, view) = nav(ui, |n| {
+        if n.salt != salt || n.changed_only != changed_only {
+            n.kept.clear();
+        }
+        (n.active, n.salt, n.changed_only, n.rows, n.card) = (true, salt, changed_only, 0, None);
+        n.drawing.clear();
+        (n.marks.clone(), n.view)
+    });
+    let all = marks.len() <= NAV_MAX;
+    let names: Vec<(usize, &Mark)> = marks.iter().enumerate().filter(|(_, m)| all || !m.sub).collect();
+    if names.len() >= NAV_MIN {
+        ui.add_space(3.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+            for (i, m) in names {
+                let end = marks.get(i + 1).map_or(f32::INFINITY, |next| next.top);
+                let shown = m.top < view.1 && end > view.0;
+                if section_name(ui, &m.title, shown).clicked() {
+                    nav(ui, |n| n.jump = Some(m.key.clone()));
+                    ui.ctx().request_repaint();
+                }
+            }
+        });
+        ui.add_space(3.0);
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width().max(0.0), 1.0), Sense::hover());
+        ui.painter().rect_filled(line, 0.0, LINE);
+    }
+}
+
+fn section_name(ui: &mut Ui, title: &str, shown: bool) -> Response {
+    let font = egui::FontId::proportional(12.0);
+    let size = ui.painter().layout_no_wrap(title.to_string(), font.clone(), TEXT).size();
+    let (rect, r) = ui.allocate_exact_size(vec2(size.x + 12.0, 20.0), Sense::click());
+    let name = format!("Go to {title}");
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name.as_str()));
+    let fill = match (r.hovered(), shown) {
+        (true, _) => HOVER,
+        (false, true) => WIDGET,
+        (false, false) => PANEL,
+    };
+    ui.painter().rect_filled(rect, 3.0, fill);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, title, font, if shown || r.hovered() { TEXT } else { TEXT_WEAK });
+    r.on_hover_text(name)
+}
+
+/// Closes the last section's card and keeps what was drawn for the next frame's [`begin`].
+pub(crate) fn end(ui: &mut Ui) {
+    end_card(ui);
+    let view = ui.clip_rect();
+    let (empty, moved) = nav(ui, |n| {
+        let names = |marks: &[Mark]| marks.iter().map(|m| (m.key.clone(), m.title.clone())).collect::<Vec<_>>();
+        let moved = names(&n.marks) != names(&n.drawing) || n.view != (view.top(), view.bottom());
+        n.marks = std::mem::take(&mut n.drawing);
+        (n.view, n.active, n.jump) = ((view.top(), view.bottom()), false, None);
+        (n.changed_only && n.rows == 0, moved)
+    });
+    if empty {
+        note(ui, Note::Info, "Nothing here was changed from its default.");
+    }
+    if moved {
+        ui.ctx().request_repaint();
+    }
+}
+
+fn end_card(ui: &Ui) {
+    let Some((shape, top)) = nav(ui, |n| n.card.take()) else { return };
+    let x = ui.max_rect().x_range().expand(CARD_PAD);
+    let rect = Rect::from_x_y_ranges(x, top..=ui.min_rect().bottom() + CARD_PAD);
+    ui.painter().set(shape, egui::Shape::rect_filled(rect, 4.0, CARD));
+}
+
+pub(crate) fn filter_box(ui: &mut Ui, text: &mut String, changed_only: &mut bool, prefs: &mut SettingsStore<Prefs>) {
     let r = ui
-        .scope(|ui| {
-            ui.spacing_mut().text_edit_width = ui.available_width();
-            crate::panels::search_field(ui, text, "Filter properties")
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().text_edit_width = (ui.available_width() - 52.0).max(0.0);
+            let r = crate::panels::search_field(ui, text, "Filter properties");
+            ui.add_space(2.0);
+            if icon_button(ui, "pencil", "Only Changed", 23.0, *changed_only).on_hover_text("Show only the settings changed from their default").clicked() {
+                *changed_only = !*changed_only;
+            }
+            let marks: Vec<Mark> = nav(ui, |n| n.marks.iter().filter(|m| !m.sub).cloned().collect());
+            let open = marks.iter().any(|m| m.open);
+            let label = if open { "Fold All" } else { "Unfold All" };
+            if icon_button(ui, "arrow_double_vertical", label, 23.0, false).on_hover_text(format!("{label} sections")).clicked() {
+                prefs.update(|p| p.inspector_folds.extend(marks.into_iter().map(|m| (m.fold, !open))));
+            }
+            r
         })
         .inner;
     if !text.is_empty() {
@@ -312,58 +459,14 @@ pub(crate) fn header(ui: &mut Ui, icon: (&str, Color32), title: Title, tip: &str
 }
 
 impl MapCraftApp {
-    /// A foldable section bar; returns whether its rows show. While filtering nothing is drawn.
+    /// A foldable section bar; returns whether its rows show.
     pub(crate) fn section(&mut self, ui: &mut Ui, s: &Section) -> bool {
         self.section_with(ui, s).0
     }
 
     /// A section bar that also returns whether its action button was clicked.
     pub(crate) fn section_with(&mut self, ui: &mut Ui, s: &Section) -> (bool, bool) {
-        if filtering(ui) {
-            return (true, false);
-        }
-        ui.add_space(SECTION_GAP);
-        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(0.0), SECTION_H), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::CollapsingHeader, true, s.title));
-        let fold = format!("{}:{}", s.key, s.closed);
-        let open = self.prefs.get().inspector_folds.get(&fold).copied().unwrap_or(!s.closed);
-        let painter = ui.painter();
-        painter.rect_filled(rect, 3.0, if resp.hovered() { HOVER } else { HEADER });
-        let chevron = Rect::from_min_size(rect.min + vec2(2.0, 0.0), vec2(16.0, SECTION_H));
-        crate::chrome::chevron(painter, chevron, TEXT_WEAK, open);
-        let mut x = chevron.right() + 2.0;
-        if let Some((name, tint)) = s.icon {
-            icons::paint(ui, name, Rect::from_min_size(pos2(x, rect.top()), vec2(16.0, SECTION_H)), 16.0, tint);
-            x += 20.0;
-        }
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        let mut right = rect.right() - 8.0;
-        let mut acted = false;
-        if let Some(b) = &s.action {
-            let r = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(20.0));
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
-            acted = icon_button(&mut child, b.icon, b.label, 20.0, b.on).on_hover_text(b.tip).clicked();
-            right = r.left() - 6.0;
-        }
-        if !s.badge.is_empty() {
-            let badge = ui.painter().text(pos2(right, rect.center().y), egui::Align2::RIGHT_CENTER, &s.badge, font, TEXT_WEAK);
-            right = badge.left() - 8.0;
-        }
-        let title = egui::WidgetText::from(RichText::new(s.title).strong()).into_galley(
-            ui,
-            Some(egui::TextWrapMode::Truncate),
-            (right - x).max(0.0),
-            egui::TextStyle::Body,
-        );
-        ui.painter().galley(pos2(x, rect.center().y - title.size().y / 2.0), title, TEXT);
-        let resp = if s.tip.is_empty() { resp } else { resp.on_hover_text(s.tip) };
-        if resp.clicked() {
-            self.prefs.update(|p| {
-                p.inspector_folds.insert(fold, !open);
-            });
-            return (!open, acted);
-        }
-        (open, acted)
+        section_bar(ui, &mut self.prefs, s)
     }
 
     pub(crate) fn node_icon_of(&self, kind: &NodeKind) -> (&'static str, Color32) {
@@ -433,6 +536,87 @@ impl MapCraftApp {
         }
         out
     }
+}
+
+/// Draws a section's bar and returns whether its rows show and whether its action button was clicked. While filtering nothing is drawn.
+pub(crate) fn section_bar(ui: &mut Ui, prefs: &mut SettingsStore<Prefs>, s: &Section) -> (bool, bool) {
+    if filtering(ui) {
+        return (true, false);
+    }
+    let fold = format!("{}:{}", s.key, s.closed);
+    let jumped = nav(ui, |n| n.active && n.jump.take_if(|j| j == s.key).is_some());
+    let stored = prefs.get().inspector_folds.get(&fold).copied().unwrap_or(!s.closed);
+    // Only Changed opens the groups it leaves, so nothing changed hides in one.
+    let open = stored || jumped || (s.sub && nav(ui, |n| n.active && n.changed_only));
+    if jumped && !stored {
+        prefs.update(|p| {
+            p.inspector_folds.insert(fold.clone(), true);
+        });
+    }
+    if !s.sub {
+        end_card(ui);
+        ui.add_space(SECTION_GAP);
+    }
+    let h = if s.sub { ROW_H } else { SECTION_H };
+    let card = ui.painter().add(egui::Shape::Noop);
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(0.0), h), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::CollapsingHeader, true, s.title));
+    if jumped {
+        ui.scroll_to_rect(rect.expand2(vec2(0.0, SECTION_GAP)), Some(Align::TOP));
+    }
+    nav(ui, |n| {
+        if n.active {
+            n.drawing.push(Mark { key: s.key.into(), title: s.title.into(), sub: s.sub, fold: fold.clone(), open, top: rect.top() });
+            if !s.sub {
+                n.card = Some((card, rect.top()));
+            }
+        }
+    });
+    let painter = ui.painter();
+    let bar = if s.sub { rect } else { rect.expand2(vec2(CARD_PAD, 0.0)) };
+    if s.sub {
+        painter.hline(bar.x_range(), bar.top(), egui::Stroke::new(1.0, LINE));
+        if resp.hovered() {
+            painter.rect_filled(bar, 3.0, HOVER);
+        }
+    } else {
+        painter.rect_filled(bar, 4.0, if resp.hovered() { HOVER } else { WIDGET });
+    }
+    let chevron = Rect::from_min_size(rect.min + vec2(2.0, 0.0), vec2(16.0, h));
+    crate::chrome::chevron(painter, chevron, TEXT_WEAK, open);
+    let mut x = chevron.right() + 2.0;
+    if let Some((name, tint)) = s.icon {
+        icons::paint(ui, name, Rect::from_min_size(pos2(x, rect.top()), vec2(16.0, h)), 16.0, tint);
+        x += 20.0;
+    }
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let mut right = rect.right() - 6.0;
+    let mut acted = false;
+    if let Some(b) = &s.action {
+        let r = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(20.0));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+        acted = icon_button(&mut child, b.icon, b.label, 20.0, b.on).on_hover_text(b.tip).clicked();
+        right = r.left() - 6.0;
+    }
+    if !s.badge.is_empty() {
+        let badge = ui.painter().text(pos2(right, rect.center().y), egui::Align2::RIGHT_CENTER, &s.badge, font, TEXT_WEAK);
+        right = badge.left() - 8.0;
+    }
+    let title = egui::WidgetText::from(RichText::new(s.title).strong()).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        (right - x).max(0.0),
+        egui::TextStyle::Body,
+    );
+    ui.painter().galley(pos2(x, rect.center().y - title.size().y / 2.0), title, TEXT);
+    let resp = if s.tip.is_empty() { resp } else { resp.on_hover_text(s.tip) };
+    if resp.clicked() {
+        prefs.update(|p| {
+            p.inspector_folds.insert(fold, !open);
+        });
+        return (!open, acted);
+    }
+    (open, acted)
 }
 
 /// The label cell: inset label text, an optional icon, and the revert or remove slot at its right end.
@@ -517,18 +701,27 @@ fn join(a: &str, b: &str) -> String {
     }
 }
 
+/// Whether the filter and Only Changed leave a row in.
+fn shows(ui: &Ui, p: &Prop) -> bool {
+    matches(&filter_text(ui), p.label, p.key) && stays(ui, &format!("{}:{}", p.key, p.label), p.val != Val::Default)
+}
+
 /// One property: the label column then the value cell, or the value on its own line when wide.
+/// A bar at the left marks one changed from its default.
 pub(crate) fn row(ui: &mut Ui, p: &Prop, value: impl FnOnce(&mut Ui) -> Response) -> RowOut {
-    if !matches(&filter_text(ui), p.label, p.key) {
+    if !shows(ui, p) {
         return RowOut::default();
     }
+    nav(ui, |n| n.rows += 1);
     let w = ui.available_width().max(0.0);
     let enabled = p.readonly.is_none();
-    let (label, slot, pasted, r) = if p.wide {
-        let (label, slot, pasted) = label_cell(ui, p, w);
-        let r = ui.allocate_ui_with_layout(vec2(w, ROW_H), Layout::left_to_right(Align::Center), |ui| ui.add_enabled_ui(enabled, value).inner).inner;
-        (label, slot, pasted, r)
-    } else {
+    let back = ui.painter().add(egui::Shape::Noop);
+    let drawn = ui.scope(|ui| {
+        if p.wide {
+            let (label, slot, pasted) = label_cell(ui, p, w);
+            let r = ui.allocate_ui_with_layout(vec2(w, ROW_H), Layout::left_to_right(Align::Center), |ui| ui.add_enabled_ui(enabled, value).inner).inner;
+            return (label, slot, pasted, r);
+        }
         ui.horizontal(|ui| {
             let (label, slot, pasted) = label_cell(ui, p, fitted_width(ui, w));
             let rest = ui.available_width().max(0.0);
@@ -536,7 +729,16 @@ pub(crate) fn row(ui: &mut Ui, p: &Prop, value: impl FnOnce(&mut Ui) -> Response
             (label, slot, pasted, r)
         })
         .inner
-    };
+    });
+    let rect = drawn.response.rect;
+    if ui.rect_contains_pointer(rect) {
+        ui.painter().set(back, egui::Shape::rect_filled(rect.expand2(vec2(CARD_PAD, 1.0)), 2.0, HEADER));
+    }
+    if p.slot == Slot::Revert {
+        let bar = Rect::from_min_max(pos2(rect.left() - CARD_PAD, rect.top() + 1.0), pos2(rect.left() - CARD_PAD + 2.0, rect.bottom() - 1.0));
+        ui.painter().rect_filled(bar, 1.0, ACCENT);
+    }
+    let (label, slot, pasted, r) = drawn.inner;
     let pasted = pasted.or_else(|| p.vector.and_then(|text| value_menu(&r, text))).filter(|_| enabled);
     let r = r.labelled_by(label);
     RowOut { changed: r.changed(), slot, pasted }
@@ -567,7 +769,7 @@ pub(crate) fn raw_row(ui: &mut Ui, key: &mut String, value: &mut String) -> RowO
 
 /// A field for a new key's name and an Add key button; true when the key should be added.
 pub(crate) fn add_key_row(ui: &mut Ui, key: &mut String, items: &[(String, String)]) -> bool {
-    if filtering(ui) {
+    if filtering(ui) || nav(ui, |n| n.active && n.changed_only) {
         return false;
     }
     let w = ui.available_width().max(0.0);
@@ -1207,9 +1409,31 @@ fn bounds(min: f64, max: f64) -> (f64, f64) {
     (lo.min(hi), lo.max(hi))
 }
 
-/// Rows for a plugin command's parameters, materials last; true when a value changed.
+/// The groups of a command's parameters in the order they come, the ungrouped ones first and materials without a group last.
+fn param_groups(specs: &[ParamSpec]) -> Vec<(&str, Vec<&ParamSpec>)> {
+    let group = |p: &ParamSpec| p.group.is_empty() && p.kind == ParamKind::Material;
+    let (materials, others): (Vec<&ParamSpec>, Vec<&ParamSpec>) = specs.iter().partition(|p| group(p));
+    let mut out: Vec<(&str, Vec<&ParamSpec>)> = vec![("", Vec::new())];
+    for (name, p) in others.into_iter().map(|p| (p.group.as_str(), p)).chain(materials.into_iter().map(|p| ("Materials", p))) {
+        match out.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, rows)) => rows.push(p),
+            None => out.push((name, vec![p])),
+        }
+    }
+    out.retain(|(_, rows)| !rows.is_empty());
+    out
+}
+
+/// Whether group `name` belongs to an option some choice does not have picked, such as Spiral's settings on a grid.
+fn unused_group(specs: &[ParamSpec], values: &Value, name: &str) -> bool {
+    let own = |p: &&ParamSpec| matches!(&p.kind, ParamKind::Choice(options) if options.iter().any(|o| o == name));
+    specs.iter().find(own).is_some_and(|p| values.get(&p.id).unwrap_or(&p.initial).as_str() != Some(name))
+}
+
+/// Rows for a plugin command's parameters under their groups' headings; true when a value changed.
 pub(crate) fn param_rows(
     ui: &mut Ui,
+    prefs: &mut SettingsStore<Prefs>,
     salt: impl Hash + std::fmt::Debug,
     specs: &[ParamSpec],
     values: &mut Value,
@@ -1220,14 +1444,20 @@ pub(crate) fn param_rows(
         *values = json!({});
     }
     let base = Id::new(salt);
-    let (plain, materials): (Vec<&ParamSpec>, Vec<&ParamSpec>) = specs.iter().partition(|p| p.kind != ParamKind::Material);
     let mut changed = false;
-    for p in plain {
-        changed |= param_row(ui, base, p, values, current_material, thumb);
-    }
-    if !materials.is_empty() {
-        subheading(ui, None, "Materials");
-        for p in materials {
+    for (name, rows) in param_groups(specs) {
+        if !name.is_empty() {
+            if unused_group(specs, values, name) && !filtering(ui) {
+                continue;
+            }
+            let key = format!("params.{name}");
+            let differ = rows.iter().filter(|p| param_differs(p, values)).count();
+            let Some(badge) = group_badge(ui, &key, differ, rows.len()) else { continue };
+            if !section_bar(ui, prefs, &Section { key: &key, title: name, badge, sub: true, ..Default::default() }).0 {
+                continue;
+            }
+        }
+        for p in rows {
             changed |= param_row(ui, base, p, values, current_material, thumb);
         }
     }
@@ -1254,6 +1484,10 @@ fn param_row(ui: &mut Ui, base: Id, p: &ParamSpec, values: &mut Value, current_m
         slot: if differs { Slot::Revert } else { Slot::None },
         ..Default::default()
     };
+    // An id scope takes up a gap even when its row is hidden.
+    if !shows(ui, &prop) {
+        return false;
+    }
     let id = base.with(&p.id);
     let mut new: Option<Value> = None;
     let out = ui
@@ -1395,6 +1629,31 @@ mod tests {
     fn once(f: impl FnMut(&mut Ui)) {
         let ctx = egui::Context::default();
         ctx.run_ui(Default::default(), f).textures_delta.clear();
+    }
+
+    #[test]
+    fn settings_group_in_order_and_follow_the_picked_option() {
+        let spec = |id: &str, group: &str, kind: ParamKind, initial: Value| ParamSpec {
+            id: id.into(),
+            group: group.into(),
+            label: id.into(),
+            help: String::new(),
+            kind,
+            initial,
+        };
+        let number = |id: &str, group: &str| spec(id, group, ParamKind::Toggle, json!(false));
+        let specs = [
+            number("rise", "Spiral"),
+            spec("pattern", "", ParamKind::Choice(vec!["Grid".into(), "Spiral".into()]), json!("Grid")),
+            spec("top", "", ParamKind::Material, json!("")),
+            number("rows", "Grid"),
+            number("turns", "Spiral"),
+        ];
+        let groups: Vec<(&str, Vec<&str>)> = param_groups(&specs).into_iter().map(|(n, rows)| (n, rows.iter().map(|p| p.id.as_str()).collect())).collect();
+        assert_eq!(groups, [("", vec!["pattern"]), ("Spiral", vec!["rise", "turns"]), ("Grid", vec!["rows"]), ("Materials", vec!["top"])]);
+        let unused = |values: Value| ["Spiral", "Grid", "Materials"].map(|g| unused_group(&specs, &values, g));
+        assert_eq!(unused(json!({})), [true, false, false], "nothing set picks the starting option");
+        assert_eq!(unused(json!({"pattern": "Spiral"})), [false, true, false]);
     }
 
     #[test]

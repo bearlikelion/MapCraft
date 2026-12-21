@@ -82,7 +82,7 @@ impl MapCraftApp {
             ui.set_width(320.0);
             egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = inspect::ROW_GAP;
-                inspect::param_rows(ui, ("dialog", &d.command.id), &d.command.params, &mut d.params, &material, &mut thumb);
+                inspect::param_rows(ui, &mut self.prefs, ("dialog", &d.command.id), &d.command.params, &mut d.params, &material, &mut thumb);
             });
             if d.command.generator {
                 ui.label(egui::RichText::new("Makes a group you can change later from the inspector.").weak().small());
@@ -564,8 +564,8 @@ impl MapCraftApp {
             Action { icon: "arrow_counterclockwise", label: "Use default", tip: "Put every setting back to its default", enabled: differs },
             Action { icon: "trash_can", label: "Forget default", tip: "Go back to the plugin's own defaults", enabled: own },
         ];
-        let clicked = inspect::actions(ui, &items);
-        match clicked {
+        let (ids, items): (Vec<usize>, Vec<Action>) = items.into_iter().enumerate().filter(|(_, a)| a.enabled).unzip();
+        match inspect::actions(ui, &items).and_then(|i| ids.get(i)) {
             Some(0) => self.prefs.update(|p| {
                 p.generator_defaults.insert(key, params.clone());
             }),
@@ -634,7 +634,7 @@ impl MapCraftApp {
     /// The picked generator's placement and parameters while the block tool is placing it.
     pub(crate) fn shape_body(&mut self, ui: &mut egui::Ui) {
         let Some(mut shape) = self.plugin_shape.take() else { return };
-        if self.section(ui, &Section { key: "shape.placement", title: "Placement", ..Default::default() }) {
+        if self.section(ui, &Section { key: "shape.placement", title: "Placement", icon: Some(("location", crate::chrome::TEXT_WEAK)), ..Default::default() }) {
             inspect::row(ui, &Prop { label: "Facing", key: "yaw", tip: "Degrees the shape turns about Z", ..Default::default() }, |ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(ui, "arrow_counterclockwise", "Turn 90°", 22.0, false).on_hover_text("Turn a quarter turn counter-clockwise").clicked() {
@@ -645,12 +645,12 @@ impl MapCraftApp {
                 .inner
             });
         }
-        if self.section(ui, &Section { key: "shape.params", title: "Parameters", ..Default::default() }) {
+        if self.section(ui, &Section { key: "shape.params", title: "Parameters", icon: Some(("sliders", crate::chrome::TEXT_WEAK)), ..Default::default() }) {
             let material = self.session.tex.material.clone();
             let ctx = ui.ctx().clone();
             let (project, thumbs) = (&self.project, &mut self.thumbs);
             let mut thumb = |name: &str| inspect::material_thumb(project, thumbs, &ctx, name);
-            inspect::param_rows(ui, ("shape", &shape.command.id), &shape.command.params, &mut shape.params, &material, &mut thumb);
+            inspect::param_rows(ui, &mut self.prefs, ("shape", &shape.command.id), &shape.command.params, &mut shape.params, &material, &mut thumb);
             self.default_actions(ui, &shape.plugin, &mut shape.command, &mut shape.params);
         }
         self.plugin_shape = Some(shape);
@@ -734,7 +734,7 @@ impl MapCraftApp {
         let ctx = ui.ctx().clone();
         let (project, thumbs) = (&self.project, &mut self.thumbs);
         let mut thumb = |name: &str| inspect::material_thumb(project, thumbs, &ctx, name);
-        let mut changed = inspect::param_rows(ui, ("gen", id.0), &spec.params, &mut params, &material, &mut thumb);
+        let mut changed = inspect::param_rows(ui, &mut self.prefs, ("gen", id.0), &spec.params, &mut params, &material, &mut thumb);
         changed |= self.default_actions(ui, &generator.plugin, &mut spec, &mut params);
         if !changed {
             return;
@@ -1042,6 +1042,7 @@ mod tests {
     fn own_defaults_replace_the_plugins() {
         let param = |id: &str, initial: f64| ParamSpec {
             id: id.into(),
+            group: String::new(),
             label: String::new(),
             help: String::new(),
             kind: ParamKind::Number { min: 0.0, max: 4096.0, step: 1.0 },

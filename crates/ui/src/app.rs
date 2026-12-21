@@ -259,6 +259,8 @@ pub struct MapCraftApp {
     pub(crate) status_shown: (String, Instant, bool),
     pub(crate) keys: crate::keys::Presses,
     pub(crate) inspector_filter: String,
+    /// The inspector hides settings at their default.
+    pub(crate) inspector_changed: bool,
     /// The class description shows under the inspector header.
     pub(crate) inspector_help: bool,
     /// The widget focused last frame; a change ends the inspector's undo coalescing.
@@ -474,6 +476,7 @@ impl MapCraftApp {
             status_shown: (String::new(), Instant::now(), false),
             keys: Default::default(),
             inspector_filter: String::new(),
+            inspector_changed: false,
             inspector_help: false,
             inspector_focus: None,
             snap_points: None,
@@ -1702,6 +1705,7 @@ impl MapCraftApp {
             "panel.logic" => self.toggle_logic(),
             "panel.output" => self.show_bottom = !self.show_bottom,
             "inspector.smart_edit" => self.smart_edit = !self.smart_edit,
+            "inspector.changed_only" => self.inspector_changed = !self.inspector_changed,
             "shape.next" => {
                 self.shape = crate::chrome::next_shape(self.shape);
                 self.pick_plugin_shape(None);

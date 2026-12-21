@@ -297,6 +297,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "help.check_updates" => "arrows_clockwise",
         "help.changelog" => "list_unordered",
         "inspector.smart_edit" => "text_input",
+        "inspector.changed_only" => "pencil",
         "shape.next" => "box",
         "sculpt.raise" => "arrow_up",
         "sculpt.lower" => "arrow_down",

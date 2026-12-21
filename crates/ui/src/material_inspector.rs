@@ -236,7 +236,7 @@ impl crate::app::MapCraftApp {
     }
 
     pub(crate) fn material_body(&mut self, ui: &mut egui::Ui) {
-        if !self.section(ui, &Section { key: "material.pbr", title: "PBR material", ..Default::default() }) {
+        if !self.section(ui, &Section { key: "material.pbr", title: "PBR material", icon: Some(("sphere", crate::chrome::TEXT_WEAK)), ..Default::default() }) {
             return;
         }
         let Some(inspector) = &mut self.material_inspector else { return };

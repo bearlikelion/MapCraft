@@ -51,6 +51,11 @@ impl InspectorView {
     }
 }
 
+/// Whether none of `ents` sets `p` to something other than its default.
+fn at_default(ents: &[(NodeId, Entity)], p: &Property) -> bool {
+    ents.iter().all(|(_, e)| find_key(e, &p.name).is_none_or(|(_, v)| p.default.as_deref().is_some_and(|d| inspect::same(v, d))))
+}
+
 /// Property edits gathered while the rows draw, applied once they are done.
 #[derive(Default)]
 struct EntityEdits {
@@ -331,7 +336,7 @@ impl MapCraftApp {
 
     /// The picked mesh's changes, edited in place of its prop's keys.
     fn mesh_inspector(&mut self, ui: &mut egui::Ui, id: NodeId, name: &str) {
-        if !self.section(ui, &Section { key: "mesh.transform", title: "Mesh", ..Default::default() }) {
+        if !self.section(ui, &Section { key: "mesh.transform", title: "Mesh", icon: Some(("arrow_axes", TEXT_WEAK)), ..Default::default() }) {
             return;
         }
         let before = self.mesh_edit(id, name);
@@ -1033,7 +1038,7 @@ impl MapCraftApp {
     }
 
     fn shader_section(&mut self, ui: &mut egui::Ui, ids: &[NodeId]) {
-        if self.section(ui, &Section { key: "shader", title: "Shader", ..Default::default() }) {
+        if self.section(ui, &Section { key: "shader", title: "Shader", icon: Some(("code", TEXT_WEAK)), ..Default::default() }) {
             self.shader_actions(ui, ids);
         }
     }
@@ -1058,7 +1063,8 @@ impl MapCraftApp {
             Action { icon: "trash_can", label: "Remove shader", tip: "", enabled: !shaded.is_empty() },
             Action { icon: "selection_square", label: "Select same shader", tip: "Select every brush with this shader", enabled: !sky && !shaded.is_empty() },
         ];
-        match inspect::actions(ui, &items) {
+        let (ids, items): (Vec<usize>, Vec<Action>) = items.into_iter().enumerate().filter(|(_, a)| a.enabled).unzip();
+        match inspect::actions(ui, &items).and_then(|i| ids.get(i)) {
             Some(0) => self.run_action("shader.add"),
             Some(1) => {
                 if let Some(id) = shaded.first() {
@@ -1546,11 +1552,15 @@ impl MapCraftApp {
         self.inspector_focus = focus;
         let view = self.inspector_view();
         self.view_header(ui, &view);
-        inspect::filter_box(ui, &mut self.inspector_filter);
+        let mut changed_only = self.inspector_changed;
+        inspect::filter_box(ui, &mut self.inspector_filter, &mut changed_only, &mut self.prefs);
+        self.inspector_changed = changed_only;
+        inspect::begin(ui, view.salt(), changed_only);
         self.uv_panel.rect = Rect::NOTHING;
         egui::ScrollArea::vertical().id_salt(("inspector", view.salt())).auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = inspect::ROW_GAP;
             self.view_body(ui, &view);
+            inspect::end(ui);
         });
         inspect::end_filter(ui);
     }
@@ -1741,7 +1751,7 @@ impl MapCraftApp {
         let mut e = original.clone();
         let mut dirty = false;
 
-        if point && self.section(ui, &Section { key: "entity.transform", title: "Transform", ..Default::default() }) {
+        if point && self.section(ui, &Section { key: "entity.transform", title: "Transform", icon: Some(("arrow_axes", TEXT_WEAK)), ..Default::default() }) {
             let origin = class.as_ref().and_then(|c| c.property("origin")).cloned().unwrap_or_else(|| Property { name: "origin".into(), ..Default::default() });
             self.fgd_row(ui, &ents, &Property { ty: "origin".into(), ..origin }, Some("Origin"), &targets, &mut edits);
             if angles {
@@ -1750,7 +1760,7 @@ impl MapCraftApp {
             }
         }
 
-        if self.section(ui, &Section { key: "entity.properties", title: "Properties", ..Default::default() }) {
+        if self.section(ui, &Section { key: "entity.properties", title: "Properties", icon: Some(("list_unordered", TEXT_WEAK)), ..Default::default() }) {
             let mut items = Vec::new();
             if single && !self.smart_edit {
                 let mut remove = None;
@@ -1785,18 +1795,12 @@ impl MapCraftApp {
                             first.make_ascii_uppercase();
                         }
                         let key = format!("entity.group.{}", name.to_lowercase());
-                        let section = Section { key: &key, title: &title, badge: rows.len().to_string(), closed: true, ..Default::default() };
-                        let mut group = |ui: &mut egui::Ui| {
-                            if self.section(ui, &section) {
-                                for p in &rows {
-                                    self.fgd_row(ui, &ents, p, None, &targets, &mut edits);
-                                }
+                        let changed = rows.iter().filter(|p| !at_default(&ents, p)).count();
+                        let Some(badge) = inspect::group_badge(ui, &key, changed, rows.len()) else { continue };
+                        if self.section(ui, &Section { key: &key, title: &title, badge, closed: true, sub: true, ..Default::default() }) {
+                            for p in &rows {
+                                self.fgd_row(ui, &ents, p, None, &targets, &mut edits);
                             }
-                        };
-                        if inspect::filtering(ui) {
-                            group(ui);
-                        } else {
-                            ui.indent(("entity-group", &key), group);
                         }
                     }
                     items = c.properties.iter().filter(|p| find_key(&original, &p.name).is_none()).map(|p| (p.name.clone(), p.display.clone())).collect();
@@ -1879,7 +1883,7 @@ impl MapCraftApp {
             ents.iter().map(|(_, e)| find_key(e, &p.name).map(|(_, v)| v.to_string()).or_else(|| p.default.clone()).unwrap_or_default()).collect();
         let first = values.first().cloned().unwrap_or_default();
         let mixed = values.iter().any(|v| !inspect::same(v, &first));
-        let default = ents.iter().all(|(_, e)| find_key(e, &p.name).is_none_or(|(_, v)| p.default.as_deref().is_some_and(|d| inspect::same(v, d))));
+        let default = at_default(ents, p);
         let names: BTreeSet<&str> = targets.iter().map(|(n, _)| n.as_str()).collect();
         let warn = !mixed && mapcraft_engine::is_broken_link(Some(&self.project.game), Some(&p.ty), &names, &p.name, &first);
         let wide = inspect::fgd_wide(p, &values);
@@ -1990,7 +1994,17 @@ impl MapCraftApp {
         if count == 0 && class.is_none_or(|c| c.outputs.is_empty()) {
             return false;
         }
-        if !self.section(ui, &Section { key: "entity.outputs", title: "Outputs", badge: count.to_string(), closed: count == 0, ..Default::default() }) {
+        if !self.section(
+            ui,
+            &Section {
+                key: "entity.outputs",
+                title: "Outputs",
+                icon: Some(("lightning_bolt", TEXT_WEAK)),
+                badge: count.to_string(),
+                closed: count == 0,
+                ..Default::default()
+            },
+        ) {
             return false;
         }
         let outputs: Vec<(String, String)> = class.map(|c| c.outputs.iter().map(|o| (o.name.clone(), o.description.clone())).collect()).unwrap_or_default();
@@ -2039,7 +2053,17 @@ impl MapCraftApp {
         if inputs.is_empty() && class.is_none_or(|c| c.inputs.is_empty()) {
             return;
         }
-        if !self.section(ui, &Section { key: "entity.inputs", title: "Inputs", badge: inputs.len().to_string(), closed: true, ..Default::default() }) {
+        if !self.section(
+            ui,
+            &Section {
+                key: "entity.inputs",
+                title: "Inputs",
+                icon: Some(("bullseye", TEXT_WEAK)),
+                badge: inputs.len().to_string(),
+                closed: true,
+                ..Default::default()
+            },
+        ) {
             return;
         }
         if inputs.is_empty() {
@@ -2091,7 +2115,10 @@ impl MapCraftApp {
         if ids.is_empty() {
             return;
         }
-        if !self.section(ui, &Section { key: "brushes", title: "Brushes", badge: ids.len().to_string(), closed, ..Default::default() }) {
+        if !self.section(
+            ui,
+            &Section { key: "brushes", title: "Brushes", icon: Some(("cube", TEXT_WEAK)), badge: ids.len().to_string(), closed, ..Default::default() },
+        ) {
             return;
         }
         let sum = self.selected(|s| &mut s.faces, || std::rc::Rc::new(FaceSummary::of(&self.session.map, &ids)));
@@ -2257,7 +2284,7 @@ impl MapCraftApp {
 
     fn layer_body(&mut self, ui: &mut egui::Ui, id: NodeId) {
         let Some(NodeKind::Layer(mut l)) = self.session.map.get(id).map(|n| n.kind.clone()) else { return };
-        if !self.section(ui, &Section { key: "layer", title: "Layer", ..Default::default() }) {
+        if !self.section(ui, &Section { key: "layer", title: "Layer", icon: Some(("layers", TEXT_WEAK)), ..Default::default() }) {
             return;
         }
         let tip = "Importers and compiles skip this layer: reference geometry such as an imported map you are zoning";
@@ -2504,7 +2531,7 @@ impl MapCraftApp {
     fn prefab_body(&mut self, ui: &mut egui::Ui, id: NodeId) {
         let Some(NodeKind::Prefab(p)) = self.session.map.get(id).map(|n| n.kind.clone()) else { return };
         let mut edited = p.clone();
-        if self.section(ui, &Section { key: "prefab.transform", title: "Transform", ..Default::default() }) {
+        if self.section(ui, &Section { key: "prefab.transform", title: "Transform", icon: Some(("arrow_axes", TEXT_WEAK)), ..Default::default() }) {
             let pasted = |out: inspect::RowOut| out.pasted.and_then(|t| inspect::vec3_of(&t, false));
             let text = inspect::spaced(&edited.origin.to_array());
             let out = inspect::row(ui, &Prop { label: "Origin", key: "origin", wide: true, vector: Some(&text), ..Default::default() }, |ui| {
@@ -2628,7 +2655,7 @@ impl MapCraftApp {
         };
 
         self.uv_section(ui);
-        if self.section(ui, &Section { key: "face.material", title: "Surface", ..Default::default() }) {
+        if self.section(ui, &Section { key: "face.material", title: "Surface", icon: Some(("swatches", TEXT_WEAK)), ..Default::default() }) {
             let materials = face_materials(faces.iter().map(|(_, f)| f));
             let mixed = materials.len() != 1;
             let picked = material_row(ui, &self.project, &mut self.thumbs, &mut self.prefs, &self.session.tex.material, &materials);
@@ -2653,7 +2680,7 @@ impl MapCraftApp {
             }
         }
 
-        if self.section(ui, &Section { key: "face.align", title: "Alignment", ..Default::default() }) {
+        if self.section(ui, &Section { key: "face.align", title: "Alignment", icon: Some(("angle", TEXT_WEAK)), ..Default::default() }) {
             let differs = |f: &dyn Fn(&Face) -> f64| faces.iter().any(|(_, x)| f(x) != f(&first));
             let shown_offset = [first.u.offset, first.v.offset];
             let shown_scale = [first.u.scale, first.v.scale];

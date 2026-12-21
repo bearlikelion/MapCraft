@@ -2012,12 +2012,13 @@ fn showing_the_inspector_writes_nothing() {
 #[test]
 fn io_sections_show_only_for_classes_with_io() {
     use mapcraft_geom::DVec3;
+    use mapcraft_map::NodeKind;
     let settings = tempfile::tempdir().unwrap();
     let sdk = settings.path().join("data/sdks/io-test");
     std::fs::create_dir_all(&sdk).unwrap();
     std::fs::write(sdk.join("sdk.toml"), "id = \"io-test\"\nname = \"IO Test\"\nfgd = [\"io.fgd\"]\n").unwrap();
     let fgd = "@BaseClass = Targetname [ targetname(target_source) : \"Name\" input Kill(void) : \"\" output OnUser1(void) : \"\" ]\n\
-        @PointClass base(Targetname) = logic_relay : \"\" []\n\
+        @PointClass base(Targetname) = logic_relay : \"\" [ first(string) : \"First key\" second(string) : \"Second key\" ]\n\
         @PointClass = info_marker : \"\" []";
     std::fs::write(sdk.join("io.fgd"), fgd).unwrap();
     let options = Options { settings_dir: Some(settings.path().to_path_buf()), ..Options::default() };
@@ -2039,6 +2040,28 @@ fn io_sections_show_only_for_classes_with_io() {
     s.selection = std::collections::BTreeSet::from([relay]);
     h.run_steps(2);
     assert!(h.query_by_label("Outputs").is_some() && h.query_by_label("Inputs").is_some(), "inherited I/O shows both sections");
+
+    assert!(h.query_by_label("Add output").is_none(), "an entity without outputs has the section folded");
+    h.get_by_label("Go to Outputs").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Add output").is_some(), "a click on its name unfolds a section");
+    h.get_by_label("Fold All").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Add output").is_none() && h.query_by_label("First key").is_none(), "every section folds");
+    h.get_by_label("Unfold All").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Add output").is_some() && h.query_by_label("First key").is_some(), "and unfolds again");
+
+    let s = h.state_mut().session_for_test();
+    let mut e = s.map.get(relay).unwrap().kind.entity().unwrap().clone();
+    e.set("second", "2");
+    s.set_kind(relay, NodeKind::Entity(e), "Set", None).unwrap();
+    h.get_by_label("Only Changed").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("First key").is_none() && h.query_by_label("Second key").is_some(), "only what was changed shows");
+    h.get_by_label("Revert Second key").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Second key").is_some(), "a row put back to its default stays until the selection changes");
 }
 
 fn type_keys(h: &mut Harness<MapCraftApp>, label: &str, keys: &[&str]) {
