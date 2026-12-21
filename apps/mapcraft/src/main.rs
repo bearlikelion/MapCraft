@@ -9,7 +9,8 @@ use mapcraft_ui::{MapCraftApp, Options};
 const ICON: &[u8] = include_bytes!("../assets/mapcraft-256.png");
 
 fn main() -> eframe::Result<()> {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    // The Vulkan loader reports duplicate system layers as warnings on every start.
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,wgpu_hal::vulkan::instance=error")).init();
     let mut options = Options::default();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
