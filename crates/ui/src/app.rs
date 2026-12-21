@@ -146,7 +146,9 @@ pub struct MapCraftApp {
     pub(crate) status: String,
     pub(crate) output: Vec<String>,
     pub(crate) issues: Vec<Issue>,
+    /// What the upper and lower halves of the left panel show.
     pub(crate) left_tab: LeftTab,
+    pub(crate) asset_tab: LeftTab,
     pub(crate) bottom_tab: BottomTab,
     pub(crate) show_bottom: bool,
     pub(crate) material_filter: String,
@@ -390,6 +392,7 @@ impl MapCraftApp {
             output: Vec::new(),
             issues: Vec::new(),
             left_tab: LeftTab::Scene,
+            asset_tab: LeftTab::Materials,
             bottom_tab: BottomTab::Output,
             show_bottom: false,
             material_filter: String::new(),
@@ -1484,7 +1487,7 @@ impl MapCraftApp {
             "tools.shader_editor" | "tools.shader_graph" => self.shader_editor.open_graph(),
             "tools.shader_script" => {
                 self.shader_editor.open_script();
-                self.left_tab = LeftTab::Shaders;
+                self.asset_tab = LeftTab::Shaders;
             }
             "edit.search" => self.dialogs.search = Some(crate::dialogs::CommandSearch::default()),
             "tools.transform" => self.dialogs.transform.open = true,
@@ -1680,10 +1683,10 @@ impl MapCraftApp {
                 self.tree_search.focus = true;
             }
             "panel.tags" => self.left_tab = LeftTab::Tags,
-            "panel.materials" => self.left_tab = LeftTab::Materials,
-            "panel.entities" => self.left_tab = LeftTab::Entities,
-            "panel.models" => self.left_tab = LeftTab::Models,
-            "panel.shaders" => self.left_tab = LeftTab::Shaders,
+            "panel.materials" => self.asset_tab = LeftTab::Materials,
+            "panel.entities" => self.asset_tab = LeftTab::Entities,
+            "panel.models" => self.asset_tab = LeftTab::Models,
+            "panel.shaders" => self.asset_tab = LeftTab::Shaders,
             "panel.history" => self.left_tab = LeftTab::History,
             "panel.logic" => self.toggle_logic(),
             "panel.output" => self.show_bottom = !self.show_bottom,

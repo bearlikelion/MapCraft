@@ -206,27 +206,44 @@ fn boolean_row(ui: &mut egui::Ui, mut op: Option<Operation>) -> Option<Operation
 }
 
 impl MapCraftApp {
+    /// What the map holds above, and what can go into it below.
     pub(crate) fn left_panel(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (tab, label, id) in [
-                (LeftTab::Scene, "Scene", "panel.scene"),
-                (LeftTab::Tags, "Tags", "panel.tags"),
+        const LEAST: f32 = 90.0;
+        let height = ui.available_height();
+        let assets = egui::Panel::bottom("assets").resizable(true).default_size(height * 0.5).size_range(LEAST..=(height - LEAST).max(LEAST));
+        assets.frame(egui::Frame::NONE.inner_margin(egui::Margin { top: 6, ..egui::Margin::ZERO })).show(ui, |ui| {
+            let tabs = [
                 (LeftTab::Materials, "Materials", "panel.materials"),
                 (LeftTab::Entities, "Entities", "panel.entities"),
                 (LeftTab::Models, "Models", "panel.models"),
                 (LeftTab::Shaders, "Shaders", "panel.shaders"),
-                (LeftTab::History, "History", "panel.history"),
-            ] {
+            ];
+            // A panel shrinks around what it holds, which changes from tab to tab.
+            ui.set_min_height(ui.available_height());
+            self.panel_tabs(ui, &tabs, self.asset_tab);
+            ui.push_id("assets", |ui| self.panel_content(ui, self.asset_tab));
+        });
+        let tabs = [(LeftTab::Scene, "Scene", "panel.scene"), (LeftTab::Tags, "Tags", "panel.tags"), (LeftTab::History, "History", "panel.history")];
+        self.panel_tabs(ui, &tabs, self.left_tab);
+        self.panel_content(ui, self.left_tab);
+    }
+
+    fn panel_tabs(&mut self, ui: &mut egui::Ui, tabs: &[(LeftTab, &str, &str)], current: LeftTab) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (tab, label, id) in tabs {
                 let chord = self.chord(id);
                 let tip = if chord.is_empty() { label.to_string() } else { format!("{label}  ({chord})") };
-                if icon_button(ui, icons::action_icon(id).unwrap_or("help"), label, 26.0, self.left_tab == tab).on_hover_text(tip).clicked() {
+                if icon_button(ui, icons::action_icon(id).unwrap_or("help"), label, 26.0, current == *tab).on_hover_text(tip).clicked() {
                     self.run_action(id);
                 }
             }
         });
         ui.separator();
-        match self.left_tab {
+    }
+
+    fn panel_content(&mut self, ui: &mut egui::Ui, tab: LeftTab) {
+        match tab {
             LeftTab::Scene => self.scene_tree(ui),
             LeftTab::Tags => self.tags_panel(ui),
             LeftTab::Materials => self.material_browser(ui),
@@ -1024,7 +1041,7 @@ impl MapCraftApp {
             Some(1) => {
                 if let Some(id) = shaded.first() {
                     self.shader_editor.edit(*id);
-                    self.left_tab = LeftTab::Shaders;
+                    self.asset_tab = LeftTab::Shaders;
                 }
             }
             Some(2) => self.run_action("shader.remove"),

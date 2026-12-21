@@ -2527,9 +2527,13 @@ fn the_replace_materials_window_picks_both_materials_from_its_browsers() {
     };
     let all = |h: &mut Harness<MapCraftApp>, id, name: &str| materials_of(h, id).iter().all(|m| m == name);
     assert!(waiting(&h), "nothing is picked yet");
-    assert!(tile(&h, &new, false).is_none(), "Find lists only what the map uses");
+    // Left of 300 lies the Materials panel, which shows the same tiles.
+    let find = |h: &Harness<MapCraftApp>, name: &str| {
+        h.query_all_by_label(name).map(|n| n.rect()).find(|r| r.left() > 300.0 && r.right() < 800.0 && r.width() > 48.0 && r.height() > 48.0)
+    };
+    assert!(find(&h, &new).is_none(), "Find lists only what the map uses");
 
-    let at = tile(&h, &old, false).expect("Find shows the material the brushes use");
+    let at = find(&h, &old).expect("Find shows the material the brushes use").center();
     click(&mut h, at);
     assert!(waiting(&h), "Replace waits for the material to put in its place");
     let at = tile(&h, &new, true).expect("Replace with shows every material");
