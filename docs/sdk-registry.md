@@ -83,7 +83,7 @@ Entries in a remote registry always resolve to URLs, so a remote registry can ne
 
 ## Logos
 
-An SDK folder may hold `logo.png` or `logo.jpg`; 460 by 215 pixels, the shape of a Steam header image, fits the card best.
+An SDK folder may hold `logo.png` or `logo.jpg`; 460 by 215 pixels fits the card best.
 The SDK Manager shows it on the SDK's card; an installed SDK shows its own file, and a registry entry the file its `logo` names.
 Only PNG and JPEG load, of at most 1 MiB and 4096 pixels a side.
 Logos load in the background and are kept in the `logos` folder of the user's data folder, so each one downloads once per SDK version.
