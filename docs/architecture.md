@@ -57,10 +57,11 @@ Moving a mirror group moves its plane; Make Mirror Real inserts the derived half
 
 ## Boolean groups
 
-A group can carry the `boolean` flag; each brush directly inside it carries an `Operation`, Add or Subtract, which reshaping keeps (`map::boolean`).
-Its result, each Add brush less every Subtract brush as convex pieces, is derived like a mirror half, so it is never stale and undo needs nothing extra.
-`map::mirror::expand` gives the map as games get it: the pieces replace the group's own brushes, and the `.mcmap` writer saves them as `derived` children with the own brushes in `sources`, which the reader turns back into children.
-`map::mirror::expand_live`, which `engine::flatten` runs for the views, keeps the own brushes and puts the pieces in a derived group inside, so the renderer draws the own brushes as outlines and a click on a piece reaches the Add brush it came from.
+A group can carry the `boolean` flag; each brush and group inside it carries an `Operation`, Add or Subtract, which reshaping keeps (`map::boolean`).
+Expansion runs mirrors first, innermost to outermost, then linked copies, then booleans, so a group inside a boolean group takes part with everything it stands for, and a boolean group inside another is worked out before the outer one uses its result.
+Its result, everything that adds less everything that subtracts as convex pieces, is derived like a mirror half, so it is never stale and undo needs nothing extra.
+`map::mirror::expand` gives the map as games get it: the pieces replace the brushes they came from, each in the same group, and the `.mcmap` writer saves them as `derived` children with the own brushes in `sources`, which the reader turns back into children.
+`map::mirror::expand_live`, which `engine::flatten` runs for the views, keeps the own brushes and puts the pieces in a derived group beside them, so the renderer draws the own brushes as outlines and a click on a piece reaches the Add brush it came from.
 Exports, compiles and plugin checks take `engine::flatten_for_game` instead, so plugins never see a Subtract brush.
 
 ## Plugins

@@ -1182,8 +1182,12 @@ impl Session {
             let Some(node) = e.node(id).cloned() else { continue };
             let (NodeKind::Group(_), Some(parent)) = (&node.kind, node.parent) else { continue };
             let index = e.node(parent).and_then(|p| p.children.iter().position(|c| *c == id)).unwrap_or(0);
+            let cuts = matches!(&node.kind, NodeKind::Group(g) if !g.operation.is_add()) && mapcraft_map::boolean::group_of(&self.map, id).is_some();
             for (i, child) in node.children.iter().enumerate() {
                 e.reparent(*child, parent, Some(index + i))?;
+                if cuts {
+                    crate::boolean::set_op(&mut e, *child, mapcraft_map::Operation::Subtract)?;
+                }
                 freed.insert(*child);
             }
             e.remove(id)?;

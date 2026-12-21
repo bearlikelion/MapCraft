@@ -188,6 +188,23 @@ pub(crate) struct TreeSearch {
     next: usize,
 }
 
+/// The Add and Subtract switch of what takes part in a boolean group; the operation it was switched to.
+fn boolean_row(ui: &mut egui::Ui, mut op: Option<Operation>) -> Option<Operation> {
+    let options = [
+        (Some(Operation::Add), "Add", "Fills its shape; what subtracts in the group cuts it"),
+        (Some(Operation::Subtract), "Subtract", "Cuts its shape out of what adds in the group and lines the hole with its faces"),
+    ];
+    let mut switched = false;
+    inspect::row(ui, &Prop { label: "Boolean", key: "boolean", tip: "What this does in its boolean group", wide: true, ..Default::default() }, |ui| {
+        let mut r = ui.scope(|ui| switched = MapCraftApp::segmented(ui, &mut op, &options)).response;
+        if switched {
+            r.mark_changed();
+        }
+        r
+    });
+    op.filter(|_| switched)
+}
+
 impl MapCraftApp {
     pub(crate) fn left_panel(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
@@ -2072,23 +2089,11 @@ impl MapCraftApp {
             r
         });
         let map = &self.session.map;
-        let ops: BTreeSet<Option<Operation>> = self.session.selection.iter().map(|id| mapcraft_map::boolean::source_op(map, *id)).collect();
-        let mut op = ops.first().copied().flatten().filter(|_| ops.len() == 1);
-        let mut switched = false;
-        if !ops.contains(&None) {
-            let options = [
-                (Some(Operation::Add), "Add", "Fills its shape; the group's Subtract brushes cut it"),
-                (Some(Operation::Subtract), "Subtract", "Cuts its shape out of the group's Add brushes and lines the hole with its faces"),
-            ];
-            let tip = "What the brush does in its boolean group";
-            inspect::row(ui, &Prop { label: "Boolean", key: "boolean", tip, wide: true, ..Default::default() }, |ui| {
-                let mut r = ui.scope(|ui| switched = Self::segmented(ui, &mut op, &options)).response;
-                if switched {
-                    r.mark_changed();
-                }
-                r
-            });
-        }
+        let selected = &self.session.selection;
+        let lone_group = selected.len() == 1 && selected.iter().any(|id| map.get(*id).is_some_and(|n| matches!(n.kind, NodeKind::Group(_))));
+        let ops: BTreeSet<Option<Operation>> = selected.iter().map(|id| mapcraft_map::boolean::part_op(map, *id)).collect();
+        // A lone group has the row in its own Boolean section.
+        let op = if lone_group || ops.contains(&None) { None } else { boolean_row(ui, ops.first().copied().flatten().filter(|_| ops.len() == 1)) };
         let picked = material_row(ui, &self.project, &mut self.thumbs, &mut self.prefs, &self.session.tex.material, &materials);
         let mut scale = first_scale;
         let scale_prop = Prop { label: "Texture scale", key: "scale", val: if mixed_scale { Val::Mixed } else { Val::Set }, ..Default::default() };
@@ -2113,9 +2118,7 @@ impl MapCraftApp {
         if retyped && let Some(class) = pick {
             self.make_brush_class(class);
         }
-        if let (true, Some(op)) = (switched, op) {
-            self.run_command(if op.is_add() { "tools.boolean_add" } else { "tools.boolean_subtract" });
-        }
+        self.switch_boolean(op);
         if picked.bucket {
             self.run_command("tools.apply_material");
         }
@@ -2257,7 +2260,7 @@ impl MapCraftApp {
         } else if g.mirror.is_some() {
             "Mirror group".to_string()
         } else if g.boolean {
-            let ops: Vec<Operation> = map.get(id).map_or(Vec::new(), |n| n.children.iter().filter_map(|c| mapcraft_map::boolean::source_op(map, *c)).collect());
+            let ops: Vec<Operation> = map.get(id).map_or(Vec::new(), |n| n.children.iter().filter_map(|c| map.get(*c)?.kind.operation()).collect());
             let cuts = ops.iter().filter(|o| !o.is_add()).count();
             format!("Boolean: {} add, {cuts} subtract", ops.len() - cuts)
         } else if terrain {
@@ -2274,6 +2277,7 @@ impl MapCraftApp {
                 mirror: g.mirror,
                 curve: g.curve.clone(),
                 boolean: g.boolean,
+                operation: g.operation,
                 ..Group::default()
             }))
         };
@@ -2301,9 +2305,7 @@ impl MapCraftApp {
         if let Some(op) = g.curve.as_deref().cloned() {
             self.curve_section(ui, id, op);
         }
-        if g.boolean {
-            self.boolean_section(ui);
-        }
+        self.boolean_section(ui, id, &g);
         let link = g.link.as_deref().copied();
         if let Some(link) = link {
             self.link_section(ui, id, link);
@@ -2369,9 +2371,30 @@ impl MapCraftApp {
         }
     }
 
-    fn boolean_section(&mut self, ui: &mut egui::Ui) {
-        let tip = "Its Add brushes less its Subtract brushes; games get only the result.";
+    fn switch_boolean(&mut self, op: Option<Operation>) {
+        if let Some(op) = op {
+            self.run_command(if op.is_add() { "tools.boolean_add" } else { "tools.boolean_subtract" });
+        }
+    }
+
+    /// What a group does in the boolean group around it, and Apply for a boolean group.
+    fn boolean_section(&mut self, ui: &mut egui::Ui, id: NodeId, g: &Group) {
+        let map = &self.session.map;
+        let part = mapcraft_map::boolean::part_op(map, id);
+        if part.is_none() && !g.boolean {
+            return;
+        }
+        let cuts = |c: &NodeId| map.get(*c).and_then(|n| n.kind.operation()).is_some_and(|o| !o.is_add());
+        let mixed = !g.boolean && part == Some(Operation::Add) && map.get(id).is_some_and(|n| n.children.iter().any(cuts));
+        let tip = "Everything that adds less everything that subtracts; games get only the result.";
         if !self.section(ui, &Section { key: "boolean", title: "Boolean", tip, icon: Some(("box_wireframe", icons::BOOLEAN)), ..Default::default() }) {
+            return;
+        }
+        if part.is_some() {
+            let op = boolean_row(ui, part.filter(|_| !mixed));
+            self.switch_boolean(op);
+        }
+        if !g.boolean {
             return;
         }
         let tip = format!("Replace the brushes with the result as plain brushes  ({})", self.chord("tools.boolean_apply"));

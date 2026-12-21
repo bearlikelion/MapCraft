@@ -18,7 +18,9 @@ This page is the reference for importers such as the Godot extension, a Unity im
 
 - `format` is always `mapcraft.map`.
 - `schema_version` is an integer; readers refuse versions newer than they know.
-  MapCraft writes 4 when some node carries an embedded `shader` (see Embedded shaders), so older builds refuse it instead of dropping the shaders on save.
+  MapCraft writes 6 when some group has `"operation": "subtract"`, so older builds refuse it instead of dropping it.
+  Otherwise it writes 5 when some displacement has `offsets` (see Displacements).
+  Otherwise it writes 4 when some node carries an embedded `shader` (see Embedded shaders), so older builds refuse it instead of dropping the shaders on save.
   Otherwise it writes 3 when the map has a boolean group (see Boolean groups), so older builds refuse it instead of opening an empty group.
   Otherwise it writes 2 when some displacement carries blend data (`blend` weights or a second layer, see Displacements), so older builds refuse a painted map instead of dropping its paint on save; every other map is written as 1.
 - `sdk` is the id of the SDK the map was made with and may be missing.
@@ -36,7 +38,7 @@ Every node has an `id` (unique integer), a `type`, and optionally `children`, `t
 |---|---|---|
 | `world` | `classname` (`worldspawn`), `properties` | anything except `world` |
 | `layer` | `name`, `color`, `omit_from_export` | groups, entities, brushes, prefabs, paths |
-| `group` | `name`, `generator`, `mirror`, `link`, `curve`, `boolean` | groups, entities, brushes, prefabs, paths |
+| `group` | `name`, `generator`, `mirror`, `link`, `curve`, `boolean`, `operation` | groups, entities, brushes, prefabs, paths |
 | `entity` | `classname`, `properties`, `connections` | brushes (a brush entity) or none (a point entity) |
 | `brush` | `faces`, `operation` | none |
 | `prefab` | `path`, `origin`, `angles`, `overrides` | none |
@@ -101,18 +103,23 @@ A copy of a group that holds copies gets those copies' contents too, and a copy 
 
 ## Boolean groups
 
-A group with `"boolean": true` cuts and adds brushes: its own brushes each carry an `operation`, `"add"` (the default, left out) or `"subtract"`, and the group stands for every Add brush less every Subtract brush.
-The writer emits that result as ordinary convex brushes in the group's `children`, each flagged `"derived": true`, with ids and face ids numbered after the map's own.
-The group's own brushes go in `sources`, a list of nodes beside `children` that importers skip.
+A group with `"boolean": true` cuts and adds brushes: the brushes and groups in it each carry an `operation`, `"add"` (the default, left out) or `"subtract"`, and the group stands for everything that adds less everything that subtracts.
+The writer emits that result as ordinary convex brushes, each flagged `"derived": true`, with ids and face ids numbered after the map's own.
+Each piece is among the `children` of the group its Add brush is in: the boolean group itself, or a group inside it.
+The brushes it was made from go in `sources`, a list of nodes beside `children` that importers skip.
+A group inside that held only cutters goes in `sources` whole.
 Importers need not know about booleans: walking `children` as usual gives the result and never a Subtract brush.
 MapCraft reads `sources` back as the group's first children, drops the derived ones, and builds the result again.
 
 How the result is made:
 
-- Each Add brush is cut by each Subtract brush in turn; the order of the brushes does not matter.
+- A group inside takes part with every brush it stands for, its mirrored half or linked contents included; one that is itself a boolean group is worked out first and takes part with its result.
+- Every brush of a group whose `operation` is `"subtract"` cuts; in any other group each brush does what its own `operation` says.
+- `operation` means nothing outside a boolean group.
+- Each brush that adds is cut by each one that subtracts in turn; the order does not matter.
   Add brushes are not merged with each other, so two that overlap give pieces that overlap.
 - A face opened by a cut is the Subtract brush's face turned around, with its material and texture axes.
-- Other children of the group, such as entities and groups, are written as usual and take no part.
+- Entities, prefabs and paths in it, at any depth, are written as usual and take no part.
 - A linked copy of a boolean group cuts its copied brushes the same way.
 
 ## Paths and curve groups

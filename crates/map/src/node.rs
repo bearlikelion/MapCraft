@@ -62,6 +62,15 @@ impl NodeKind {
         }
     }
 
+    /// What a brush or group is marked to do in a boolean group.
+    pub fn operation(&self) -> Option<crate::Operation> {
+        match self {
+            NodeKind::Brush(b) => Some(b.operation),
+            NodeKind::Group(g) => Some(g.operation),
+            _ => None,
+        }
+    }
+
     pub fn brush(&self) -> Option<&Brush> {
         match self {
             NodeKind::Brush(b) => Some(b),
@@ -111,9 +120,15 @@ pub struct Group {
     /// When set, the children are built from other nodes; see [`crate::curve`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curve: Option<Box<crate::CurveOp>>,
-    /// When set, its own brushes add or subtract and games get the result; see [`crate::boolean`].
+    /// When set, the brushes and groups in it add or subtract and games get the result; see [`crate::boolean`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub boolean: bool,
+    /// What everything in it does inside a boolean group.
+    #[serde(default, skip_serializing_if = "crate::Operation::is_add")]
+    pub operation: crate::Operation,
+    /// Holds the pieces of a boolean group's result while the map is expanded for the editor; never saved.
+    #[serde(skip)]
+    pub result: bool,
 }
 
 /// A plugin command whose output fills a group, placed by `origin` and `angles` (pitch, yaw,

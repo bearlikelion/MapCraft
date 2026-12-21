@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use mapcraft_geom::{DMat4, DVec3};
-use mapcraft_map::link::{contents, copy_of};
+use mapcraft_map::link::{contents, copy_of, made_real};
 use mapcraft_map::{Group, Link, NodeId, NodeKind};
 
 use crate::{EngineError, Session};
@@ -27,13 +27,13 @@ impl Session {
             [id] => group_of(e.node(*id).map(|n| &n.kind)).cloned().map(|g| (*id, g)),
             _ => None,
         };
-        let (source, frame, name) = match single {
+        let (source, frame, name, operation) = match single {
             Some((id, g)) => match g.link.as_deref().copied() {
-                Some(Link { source: Some(source), frame }) => (source, step * frame, g.name),
-                Some(Link { source: None, frame }) => (id, step * frame, g.name),
+                Some(Link { source: Some(source), frame }) => (source, step * frame, g.name, g.operation),
+                Some(Link { source: None, frame }) => (id, step * frame, g.name, g.operation),
                 None => {
                     e.set_kind(id, NodeKind::Group(Group { link: Some(Box::new(Link { source: None, frame: DMat4::IDENTITY })), ..g.clone() }))?;
-                    (id, step, g.name)
+                    (id, step, g.name, g.operation)
                 }
             },
             None => {
@@ -43,10 +43,11 @@ impl Session {
                 for id in &roots {
                     e.reparent(*id, group, None)?;
                 }
-                (group, step, "Linked".to_string())
+                (group, step, "Linked".to_string(), Default::default())
             }
         };
-        let copy = e.insert(parent, NodeKind::Group(Group { name, link: Some(Box::new(Link { source: Some(source), frame })), ..Group::default() }))?;
+        let copy =
+            e.insert(parent, NodeKind::Group(Group { name, operation, link: Some(Box::new(Link { source: Some(source), frame })), ..Group::default() }))?;
         let c = e.finish();
         self.apply("Duplicate linked", c);
         self.selection = BTreeSet::from([copy]);
@@ -62,8 +63,8 @@ impl Session {
         let mut e = self.map.edit();
         for id in copies {
             mapcraft_map::mirror::insert(&mut e, &self.map, id, contents(&self.map, id))?;
-            let Some(g) = group_of(e.node(id).map(|n| &n.kind)).cloned() else { continue };
-            e.set_kind(id, NodeKind::Group(Group { link: None, ..g }))?;
+            let g = made_real(&self.map, id).or_else(|| group_of(e.node(id).map(|n| &n.kind)).map(|g| Group { link: None, ..g.clone() }));
+            e.set_kind(id, NodeKind::Group(g.unwrap_or_default()))?;
         }
         let c = e.finish();
         self.apply("Make linked copy real", c);
@@ -86,12 +87,12 @@ impl Session {
             self.map.nodes().filter(|(n, _)| *n != id && copy_of(&self.map, *n).is_some_and(|(s, _)| s == source)).map(|(n, _)| n).collect();
         let mut e = self.map.edit();
         mapcraft_map::mirror::insert(&mut e, &self.map, id, contents(&self.map, id))?;
-        let here = group_of(e.node(id).map(|n| &n.kind)).cloned().unwrap_or_default();
+        let here = made_real(&self.map, id).unwrap_or_default();
         e.set_kind(id, NodeKind::Group(Group { link: Some(Box::new(Link { source: None, frame })), ..here }))?;
         for child in self.map.get(source).map(|n| n.children.clone()).unwrap_or_default() {
             e.remove(child)?;
         }
-        e.set_kind(source, NodeKind::Group(Group { link: Some(Box::new(Link { source: Some(id), frame: old_frame })), ..old }))?;
+        e.set_kind(source, NodeKind::Group(Group { link: Some(Box::new(Link { source: Some(id), frame: old_frame })), boolean: false, mirror: None, ..old }))?;
         for n in others {
             let Some(g) = group_of(e.node(n).map(|x| &x.kind)).cloned() else { continue };
             let link = g.link.as_deref().map(|l| Box::new(Link { source: Some(id), ..*l }));
@@ -151,5 +152,21 @@ mod tests {
         s.selection = BTreeSet::from([copy2]);
         s.make_link_real().unwrap();
         assert!(copy_of(&s.map, copy2).is_none() && s.map.get(copy2).unwrap().children.len() == 1);
+    }
+
+    #[test]
+    fn a_copy_of_a_cutting_group_still_cuts_once_it_is_real() {
+        let mut s = Session::default();
+        let block = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+        let hole = s.create_brush(Aabb::new(DVec3::splat(16.0), DVec3::splat(80.0))).unwrap();
+        s.selection = BTreeSet::from([hole]);
+        let group = s.make_boolean(mapcraft_map::Operation::Subtract).unwrap();
+        assert_eq!(s.map.get(block).unwrap().parent, Some(group));
+        s.selection = BTreeSet::from([group]);
+        let copy = s.duplicate_linked(DVec3::X * 256.0).unwrap();
+        s.selection = BTreeSet::from([copy]);
+        s.make_link_real().unwrap();
+        let g = group_of(s.map.get(copy).map(|n| &n.kind)).unwrap();
+        assert!(g.boolean && g.link.is_none(), "{g:?}");
     }
 }

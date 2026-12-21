@@ -141,6 +141,8 @@ impl Mirror {
                 link: g.link.as_ref().map(|l| Box::new(l.transformed(&self.matrix()))),
                 curve: None,
                 boolean: g.boolean,
+                operation: g.operation,
+                result: false,
             }),
             NodeKind::Path(p) => NodeKind::Path(p.transformed(&self.matrix())),
             NodeKind::Layer(_) | NodeKind::World(_) => return Vec::new(),

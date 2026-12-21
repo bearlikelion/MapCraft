@@ -1,17 +1,18 @@
-//! Boolean groups: brushes marked Add or Subtract whose result, each Add brush less every Subtract brush, is built whenever the map is expanded.
+//! Boolean groups: brushes and groups marked Add or Subtract whose result, everything that adds less everything that subtracts, is built whenever the map is expanded.
 
 use std::collections::BTreeMap;
 
-use mapcraft_geom::Plane;
+use mapcraft_geom::{Aabb, Plane};
 use serde::{Deserialize, Serialize};
 
+use crate::map::MAX_DEPTH;
 use crate::mirror::{Mirrored, insert};
 use crate::{Brush, Face, FaceId, Group, Map, NodeId, NodeKind, TexDefaults};
 
 /// One boolean group's result stops being cut past this many pieces, so a careless cutter cannot hang the editor.
 pub const MAX_PIECES: usize = 4096;
 
-/// What a brush does inside a boolean group; anywhere else every brush adds.
+/// What a brush or group does inside a boolean group; anywhere else everything adds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Operation {
@@ -32,58 +33,162 @@ pub fn is_boolean_group(map: &Map, id: NodeId) -> bool {
     flagged(id) || crate::link::copy_of(map, id).is_some_and(|(source, _)| flagged(source))
 }
 
-/// The boolean group holding brush `id` as one of its own, the brushes its result is built from.
+/// The group holding `id`, unless that is a boolean group's shown result.
+fn parent_group(map: &Map, id: NodeId) -> Option<NodeId> {
+    let parent = map.get(id)?.parent?;
+    matches!(&map.get(parent)?.kind, NodeKind::Group(g) if !g.result).then_some(parent)
+}
+
+/// The nearest boolean group brush or group `id` takes part in, itself or through the groups it is in.
 pub fn group_of(map: &Map, id: NodeId) -> Option<NodeId> {
-    map.get(id).filter(|n| n.kind.brush().is_some())?.parent.filter(|p| is_boolean_group(map, *p))
+    match &map.get(id)?.kind {
+        NodeKind::Brush(_) => {}
+        NodeKind::Group(g) if !g.result => {}
+        _ => return None,
+    }
+    std::iter::successors(parent_group(map, id), |p| parent_group(map, *p)).take(MAX_DEPTH).find(|p| is_boolean_group(map, *p))
 }
 
-/// The operation of brush `id` when it is one of a boolean group's own brushes.
+fn outermost(map: &Map, id: NodeId) -> Option<NodeId> {
+    std::iter::successors(group_of(map, id), |g| group_of(map, *g)).take(MAX_DEPTH).last()
+}
+
+/// Subtract when `id` or a group between it and `outer` subtracts.
+fn op_within(map: &Map, id: NodeId, outer: NodeId) -> Operation {
+    let mut chain = std::iter::successors(Some(id), |p| parent_group(map, *p)).take(MAX_DEPTH).take_while(|p| *p != outer);
+    let cuts = chain.any(|p| map.get(p).and_then(|n| n.kind.operation()).is_some_and(|o| !o.is_add()));
+    if cuts { Operation::Subtract } else { Operation::Add }
+}
+
+/// What brush or group `id` does in its nearest boolean group.
+pub fn part_op(map: &Map, id: NodeId) -> Option<Operation> {
+    Some(op_within(map, id, group_of(map, id)?))
+}
+
+/// What brush or group `id` does in all the boolean groups around it, where a part of one that subtracts subtracts too.
 pub fn source_op(map: &Map, id: NodeId) -> Option<Operation> {
-    group_of(map, id)?;
-    map.get(id)?.kind.brush().map(|b| b.operation)
+    Some(op_within(map, id, outermost(map, id)?))
 }
 
-fn brushes(map: &Map, group: NodeId) -> Vec<(NodeId, &Brush)> {
-    map.get(group).map(|n| n.children.iter().filter_map(|c| Some((*c, map.get(*c)?.kind.brush()?))).collect()).unwrap_or_default()
-}
-
-/// Each Add brush of boolean group `group` less every Subtract brush, as convex pieces paired with the Add brush they came from.
-pub fn result(map: &Map, group: NodeId) -> Vec<(NodeId, Brush)> {
-    let all = brushes(map, group);
-    let cutters: Vec<&Brush> = all.iter().filter(|(_, b)| b.operation == Operation::Subtract).map(|(_, b)| *b).collect();
-    let mut out: Vec<(NodeId, Brush)> = Vec::new();
-    for (id, b) in all.iter().filter(|(_, b)| b.operation.is_add()) {
-        let mut parts = vec![(*b).clone()];
-        for c in &cutters {
-            let mut next = Vec::with_capacity(parts.len());
-            for p in parts {
-                if out.len() + next.len() < MAX_PIECES { next.extend(carve(p, c)) } else { next.push(p) }
+/// Group `group` with the brushes and groups in it at every depth, parents first; entities and what they hold take no part.
+fn members(map: &Map, group: NodeId) -> Vec<NodeId> {
+    let mut out = Vec::new();
+    let mut stack = vec![group];
+    while let Some(id) = stack.pop() {
+        match map.get(id).map(|n| (&n.kind, &n.children)) {
+            Some((NodeKind::Brush(_), _)) => out.push(id),
+            Some((NodeKind::Group(g), children)) if !g.result => {
+                out.push(id);
+                stack.extend(children.iter().rev());
             }
-            parts = next;
+            _ => {}
         }
-        out.extend(parts.into_iter().map(|p| (*id, p.with_new_ids())));
     }
     out
 }
 
-/// `p` less `cutter`, cut along the cutter's box first so the pieces away from it stay whole slabs instead of slivers.
-fn carve(p: Brush, cutter: &Brush) -> Vec<Brush> {
-    let (Ok(bounds), Some(face)) = (cutter.bounds(), cutter.faces.first()) else { return vec![p] };
-    if p.bounds().is_ok_and(|b| !b.intersects(&bounds)) {
-        return vec![p];
+struct Cutter {
+    brush: Brush,
+    bounds: Aabb,
+    /// The box around it, wearing its first material.
+    block: Brush,
+}
+
+impl Cutter {
+    fn new(brush: Brush) -> Option<Self> {
+        let (bounds, face) = (brush.bounds().ok()?, brush.faces.first()?);
+        let block = Brush::cuboid(bounds, &TexDefaults { material: face.material.clone(), scale: face.u.scale });
+        Some(Self { brush, bounds, block })
     }
-    let block = Brush::cuboid(bounds, &TexDefaults { material: face.material.clone(), scale: face.u.scale });
-    let (Some(inside), Ok(mut out)) = (p.intersect(&block), p.subtract(&block)) else { return vec![p] };
-    match inside.subtract(cutter) {
+}
+
+#[derive(Default)]
+struct Parts {
+    /// Each with the brush it came from.
+    adds: Vec<(NodeId, Brush)>,
+    cutters: Vec<Brush>,
+}
+
+/// Sorts what `id` stands for into `out`: a brush itself, a boolean group its result, any other group its contents.
+fn gather(map: &Map, id: NodeId, cuts: bool, depth: usize, out: &mut Parts) {
+    let Some(n) = map.get(id).filter(|_| depth <= MAX_DEPTH) else { return };
+    match &n.kind {
+        NodeKind::Brush(b) if cuts || !b.operation.is_add() => out.cutters.push(Brush { operation: Operation::Add, ..b.clone() }),
+        NodeKind::Brush(b) => out.adds.push((id, b.clone())),
+        NodeKind::Group(g) if !g.result => {
+            let cuts = cuts || !g.operation.is_add();
+            if !is_boolean_group(map, id) {
+                n.children.iter().for_each(|c| gather(map, *c, cuts, depth + 1, out));
+            } else if cuts {
+                out.cutters.extend(combined(map, id, depth).into_iter().map(|(_, b)| b));
+            } else {
+                out.adds.extend(combined(map, id, depth));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn combined(map: &Map, group: NodeId, depth: usize) -> Vec<(NodeId, Brush)> {
+    let mut parts = Parts::default();
+    for c in map.get(group).map(|n| n.children.as_slice()).unwrap_or_default() {
+        gather(map, *c, false, depth + 1, &mut parts);
+    }
+    let cutters: Vec<Cutter> = parts.cutters.into_iter().filter_map(Cutter::new).collect();
+    let mut out: Vec<(NodeId, Brush)> = Vec::new();
+    for (id, b) in parts.adds {
+        let Ok(whole) = b.bounds() else {
+            out.push((id, b));
+            continue;
+        };
+        let mut pieces = vec![(b, whole)];
+        for c in cutters.iter().filter(|c| c.bounds.intersects(&whole)) {
+            let mut total = out.len() + pieces.len();
+            let mut next = Vec::with_capacity(pieces.len());
+            for (p, bounds) in pieces {
+                if total < MAX_PIECES && c.bounds.intersects(&bounds) {
+                    let cut = carve(p, c);
+                    total = (total + cut.len()).saturating_sub(1);
+                    next.extend(cut.into_iter().map(|p| {
+                        let bounds = p.bounds().unwrap_or(bounds);
+                        (p, bounds)
+                    }));
+                } else {
+                    next.push((p, bounds));
+                }
+            }
+            pieces = next;
+        }
+        out.extend(pieces.into_iter().map(|(p, _)| (id, p.with_new_ids())));
+    }
+    out
+}
+
+/// Everything that adds in boolean group `group` less everything that subtracts, inner boolean groups worked out first, as convex pieces paired with the brush they came from.
+pub fn result(map: &Map, group: NodeId) -> Vec<(NodeId, Brush)> {
+    combined(map, group, 0)
+}
+
+/// The brushes `id` puts into a boolean group, whether they add or cut.
+pub fn brushes_of(map: &Map, id: NodeId) -> Vec<Brush> {
+    let mut parts = Parts::default();
+    gather(map, id, false, 0, &mut parts);
+    parts.adds.into_iter().map(|(_, b)| b).chain(parts.cutters).collect()
+}
+
+/// `p` less `cutter`, cut along the cutter's box first so the pieces away from it stay whole slabs instead of slivers.
+fn carve(p: Brush, cutter: &Cutter) -> Vec<Brush> {
+    let (Some(inside), Ok(mut out)) = (p.intersect(&cutter.block), p.subtract(&cutter.block)) else { return vec![p] };
+    match inside.subtract(&cutter.brush) {
         Ok(rest) => out.extend(rest),
         Err(_) => out.push(inside),
     }
     out
 }
 
-/// The face of `add`, or for a cut face of the Subtract brush that cut it, that `face` of a piece of `add`'s result lies on.
+/// The face of `add`, or for a cut face of the subtracting brush that cut it, that `face` of a piece of `add`'s result lies on.
 pub fn source_face(map: &Map, add: NodeId, face: &Face) -> Option<(NodeId, FaceId)> {
-    let group = group_of(map, add)?;
+    let group = outermost(map, add)?;
     let plane = face.plane()?;
     let flipped = Plane { normal: -plane.normal, dist: -plane.dist };
     let on = |f: &Face, p: &Plane| f.plane().is_some_and(|q| q.approx_eq(p, 1e-3));
@@ -91,36 +196,49 @@ pub fn source_face(map: &Map, add: NodeId, face: &Face) -> Option<(NodeId, FaceI
     if let Some(f) = own.faces.iter().find(|f| on(f, &plane)) {
         return Some((add, f.id));
     }
-    brushes(map, group)
+    members(map, group)
         .into_iter()
-        .filter(|(_, b)| b.operation == Operation::Subtract)
+        .filter(|id| source_op(map, *id) == Some(Operation::Subtract))
+        .filter_map(|id| Some((id, map.get(id)?.kind.brush()?)))
         .find_map(|(id, b)| b.faces.iter().find(|f| on(f, &flipped) || on(f, &plane)).map(|f| (id, f.id)))
 }
 
-/// Adds each boolean group's result to `out`, pieces owned by their Add brush: for a `game` in place of the group's own brushes, else in a plain group inside it.
+/// Adds each outermost boolean group's result to `out`, every piece beside the brush it came from and owned by it: for a `game` in place of the group's own brushes, else in a plain group of its own.
 pub fn expand(out: &mut Map, owner: &mut BTreeMap<NodeId, NodeId>, game: bool) {
-    let groups: Vec<NodeId> = out.nodes().map(|(id, _)| id).filter(|id| is_boolean_group(out, *id)).collect();
-    for g in groups {
-        let items = result(out, g).into_iter().map(|(source, b)| Mirrored { source, kind: NodeKind::Brush(b), children: Vec::new() }).collect();
-        let mut e = out.edit();
-        let parent = match game {
-            true => g,
-            false => {
-                let Ok(pieces) = e.insert(g, NodeKind::Group(Group { name: "Result".into(), ..Group::default() })) else { continue };
-                owner.insert(pieces, owner.get(&g).copied().unwrap_or(g));
-                pieces
-            }
-        };
-        let Ok(added) = insert(&mut e, out, parent, items) else { continue };
-        for (id, source) in added {
-            owner.insert(id, owner.get(&source).copied().unwrap_or(source));
+    let groups: Vec<NodeId> = out.nodes().map(|(id, _)| id).filter(|id| is_boolean_group(out, *id) && group_of(out, *id).is_none()).collect();
+    // All are worked out before any is replaced: a linked copy is told by its original's flag.
+    let results: Vec<_> = groups.into_iter().map(|g| (g, result(out, g))).collect();
+    for (g, pieces) in results {
+        let mut beside: BTreeMap<NodeId, Vec<Mirrored>> = BTreeMap::new();
+        for (source, b) in pieces {
+            let Some(parent) = out.get(source).and_then(|n| n.parent) else { continue };
+            beside.entry(parent).or_default().push(Mirrored { source, kind: NodeKind::Brush(b), children: Vec::new() });
         }
-        if game {
-            for (id, _) in brushes(out, g) {
-                let _ = e.remove(id);
+        let mut e = out.edit();
+        for (home, items) in beside {
+            let parent = match game {
+                true => home,
+                false => {
+                    let Ok(shown) = e.insert(home, NodeKind::Group(Group { name: "Result".into(), result: true, ..Group::default() })) else { continue };
+                    owner.insert(shown, owner.get(&home).copied().unwrap_or(home));
+                    shown
+                }
+            };
+            let Ok(added) = insert(&mut e, out, parent, items) else { continue };
+            for (id, source) in added {
+                owner.insert(id, owner.get(&source).copied().unwrap_or(source));
             }
-            if let Some(NodeKind::Group(group)) = e.node(g).map(|n| n.kind.clone()) {
-                let _ = e.set_kind(g, NodeKind::Group(Group { boolean: false, ..group }));
+        }
+        // Deepest first, so a group that held only cutters goes once they are gone.
+        for id in members(out, g).into_iter().rev().filter(|_| game) {
+            let Some(n) = e.node(id).cloned() else { continue };
+            match n.kind {
+                NodeKind::Group(group) if id == g || !n.children.is_empty() => {
+                    let _ = e.set_kind(id, NodeKind::Group(Group { boolean: false, operation: Operation::Add, ..group }));
+                }
+                _ => {
+                    let _ = e.remove(id);
+                }
             }
         }
         let c = e.finish();

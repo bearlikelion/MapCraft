@@ -103,6 +103,14 @@ pub fn contents(map: &Map, copy: NodeId) -> Vec<Mirrored> {
     map.get(source).map(|n| n.children.clone()).unwrap_or_default().iter().filter_map(|c| copied(map, *c, &m, 0)).collect()
 }
 
+/// The group a copy is once it holds its contents itself, mirrored or cut as its original is.
+pub fn made_real(map: &Map, copy: NodeId) -> Option<Group> {
+    let (source, frame) = copy_of(map, copy)?;
+    let m = copy_matrix(map, source, &frame)?;
+    let (NodeKind::Group(own), NodeKind::Group(from)) = (&map.get(copy)?.kind, &map.get(source)?.kind) else { return None };
+    Some(Group { link: None, boolean: from.boolean, mirror: from.mirror.map(|mirror| mirror.transformed(&m)), ..own.clone() })
+}
+
 /// Fills each linked copy in `out` with its source's contents, sources first, each added node owned by its copy.
 pub fn expand(out: &mut Map, owner: &mut BTreeMap<NodeId, NodeId>) {
     let mut pending: Vec<NodeId> = out.nodes().filter(|(id, _)| copy_of(out, *id).is_some()).map(|(id, _)| id).collect();
