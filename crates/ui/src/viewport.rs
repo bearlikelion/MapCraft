@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use mapcraft_engine::{FacePick, FaceTransfer};
-use mapcraft_geom::{Aabb, DMat4, DQuat, DVec2, DVec3, snap};
+use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec2, DVec3, snap};
 use mapcraft_map::{FaceId, Group, Mirror, NodeId, NodeKind};
 use mapcraft_render::{LineVertex, SELECTED_EDGE, box_lines};
 
@@ -59,6 +59,8 @@ pub enum Drag {
         start: DVec3,
         anchor: DVec3,
         applied: DVec3,
+        /// How far up it has been dragged, which a corner that catches it at another height leaves alone.
+        level: f64,
         clone: bool,
         vertical: bool,
     },
@@ -107,6 +109,8 @@ pub enum Drag {
         originals: Vec<(NodeId, Vec<DVec3>)>,
         anchor: DVec3,
         applied: DVec3,
+        /// How far up it has been dragged, which a corner that catches it at another height leaves alone.
+        level: f64,
     },
     /// A box selecting Vertex tool handles; Shift adds to the selection and Ctrl takes away.
     ComponentBox {
@@ -144,6 +148,8 @@ pub enum Drag {
         view: usize,
         axis: usize,
         low: bool,
+        /// The axes `bounds` and `applied` run along.
+        axes: DMat3,
         bounds: Aabb,
         start: f64,
         applied: Aabb,
@@ -214,19 +220,10 @@ const BOX_SLACK: f64 = 0.01;
 const LEAK: [f32; 4] = [1.0, 0.1, 0.1, 1.0];
 
 /// How close on screen, in points, a corner must be to catch a dragged point.
-const SNAP_REACH: f64 = 8.0;
+pub(crate) const SNAP_REACH: f64 = 8.0;
 
 pub(crate) fn dvec(v: Vec2) -> DVec2 {
     DVec2::new(f64::from(v.x), f64::from(v.y))
-}
-
-/// Nearest visible, unlocked brush face of `map` on the ray: its brush, face index and distance.
-fn face_on_ray(map: &mapcraft_map::Map, origin: DVec3, dir: DVec3) -> Option<(NodeId, usize, f64)> {
-    let visible = map.visible_nodes();
-    map.nodes()
-        .filter(|(id, n)| visible.contains(id) && !n.locked && mapcraft_map::boolean::source_op(map, *id).is_none())
-        .filter_map(|(id, n)| n.kind.brush()?.ray_hit(origin, dir).map(|(t, i)| (id, i, t)))
-        .min_by(|a, b| a.2.total_cmp(&b.2))
 }
 
 /// The longer side of a newly placed decal is at most this many units, however large its picture.
@@ -249,6 +246,22 @@ impl MapCraftApp {
             NodeKind::Path(p) => p.bounds(),
             _ => None,
         }
+    }
+
+    /// Bounds of what the views show, for passing by what a ray misses.
+    fn boxes(&self) -> &std::collections::BTreeMap<NodeId, Aabb> {
+        self.boxes.get_or_init(|| self.view_map().nodes().filter_map(|(id, _)| Some((id, self.leaf_bounds(id)?))).collect())
+    }
+
+    /// Nearest visible, unlocked brush face on the ray, brushes `skip` names left out: its brush, face index and distance.
+    pub(crate) fn face_on_ray(&self, origin: DVec3, dir: DVec3, skip: &dyn Fn(NodeId) -> bool) -> Option<(NodeId, usize, f64)> {
+        let (map, boxes) = (self.view_map(), self.boxes());
+        let visible = map.visible_nodes();
+        map.nodes()
+            .filter(|(id, n)| n.kind.brush().is_some() && boxes.get(id).is_none_or(|b| b.expanded(BOX_SLACK).ray_hit(origin, dir).is_some()))
+            .filter(|(id, n)| visible.contains(id) && !n.locked && mapcraft_map::boolean::source_op(map, *id).is_none() && !skip(*id))
+            .filter_map(|(id, n)| n.kind.brush()?.ray_hit(origin, dir).map(|(t, i)| (id, i, t)))
+            .min_by(|a, b| a.2.total_cmp(&b.2))
     }
 
     pub(crate) fn node_bounds(&self, id: NodeId) -> Option<Aabb> {
@@ -297,7 +310,7 @@ impl MapCraftApp {
     pub(crate) fn pick_all(&self, origin: DVec3, dir: DVec3, surface: bool, grow: &dyn Fn(f64) -> f64) -> Vec<(NodeId, f64)> {
         let map = self.view_map();
         let reach = if surface { map.visible_nodes() } else { map.editable_nodes() };
-        let boxes = self.boxes.get_or_init(|| map.nodes().filter_map(|(id, _)| Some((id, self.leaf_bounds(id)?))).collect());
+        let boxes = self.boxes();
         let mut hits: Vec<(NodeId, f64)> = Vec::new();
         for (id, n) in map.nodes() {
             if !reach.contains(&id) {
@@ -533,7 +546,7 @@ impl MapCraftApp {
     }
 
     /// `p` with its in-plane coordinates on the grid, kept on `plane`.
-    fn grid_on_plane(&self, plane: mapcraft_geom::Plane, p: DVec3) -> DVec3 {
+    pub(crate) fn grid_on_plane(&self, plane: mapcraft_geom::Plane, p: DVec3) -> DVec3 {
         let axis = plane.normal.abs().max_position();
         let mut q = self.snap_in_plane(axis, p);
         let rest: f64 = (0..3).filter(|k| *k != axis).map(|k| plane.normal[k] * q[k]).sum();
@@ -830,7 +843,7 @@ impl MapCraftApp {
 
     /// Brush corners and point entity origins that drags snap to, with the node each belongs to.
     /// Those of nodes edited since the last call may be out of date when the caller reads none outside `skipped`.
-    fn snap_candidates(&mut self, skipped: &BTreeSet<NodeId>) -> &[(NodeId, DVec3)] {
+    pub(crate) fn snap_candidates(&mut self, skipped: &BTreeSet<NodeId>) -> &[(NodeId, DVec3)] {
         if self.snap_points.is_none() || !self.snap_stale.is_subset(skipped) {
             self.snap_stale.clear();
             let map = self.view_map();
@@ -850,7 +863,7 @@ impl MapCraftApp {
     }
 
     /// The selected nodes and everything inside them, which a move drags along.
-    fn moving_nodes(&self) -> BTreeSet<NodeId> {
+    pub(crate) fn moving_nodes(&self) -> BTreeSet<NodeId> {
         self.session.selection.iter().flat_map(|id| self.session.map.subtree(*id)).collect()
     }
 
@@ -991,6 +1004,7 @@ impl MapCraftApp {
             ui.painter_at(rect).circle_filled(b, 5.0, color);
         }
         self.draw_transform_gizmos(ui, index, rect);
+        self.draw_grab(ui, index, rect);
         self.draw_measurements(ui, index, rect);
         self.draw_clip_points(ui, index, rect);
         self.draw_snap_mark(ui, index, rect);
@@ -1052,11 +1066,12 @@ impl MapCraftApp {
             return Vec::new();
         }
         let size = dvec(rect.size());
-        let c = b.center();
+        let c = self.pivot().unwrap_or(b.center());
+        let axes = self.gizmo_axes();
         let len = cam.position.distance(c) * 0.12;
         let to_screen = |p: DVec3| cam.project(p, size).map(|q| rect.min + Vec2::new(q.x as f32, q.y as f32));
         let Some(start) = to_screen(c) else { return Vec::new() };
-        AXES.iter().filter_map(|(axis, color)| Some((*axis, start, to_screen(c + *axis * len)?, *color))).collect()
+        AXES.iter().map(|(axis, color)| (axes * *axis, *color)).filter_map(|(axis, color)| Some((axis, start, to_screen(c + axis * len)?, color))).collect()
     }
 
     fn handle_rects(&self, index: usize, rect: Rect) -> Vec<((i8, i8), Rect)> {
@@ -1128,9 +1143,9 @@ impl MapCraftApp {
         let hover = response.hover_pos();
         if let Some(h) = hover {
             self.cursor_world = cam.is_2d().then(|| cam.plane_point(dvec(h - rect.min), size));
-            // The paste event is read before this pass runs, so keep where the pointer was.
+            // The paste event is read before this pass runs, and the right click menu covers the spot it is about, so keep where the pointer was.
             self.paste_spot = Some((index, rect, h));
-        } else if self.paste_spot.is_some_and(|(v, _, _)| v == index) {
+        } else if self.paste_spot.is_some_and(|(v, _, _)| v == index) && !egui::Popup::is_any_open(ctx) {
             self.paste_spot = None;
         }
         if matches!(self.drag, Drag::None) {
@@ -1342,7 +1357,7 @@ impl MapCraftApp {
         }
         let (origin, dir) = cam.ray(dvec(pos - rect.min), dvec(rect.size()));
         let map = self.view_map();
-        let plane = match face_on_ray(map, origin, dir) {
+        let plane = match self.face_on_ray(origin, dir, &|_| false) {
             Some((id, i, _)) => map.get(id)?.kind.brush()?.faces.get(i)?.plane()?,
             None if dir.z.abs() > 1e-9 && (0.0..=4096.0).contains(&(-origin.z / dir.z)) => {
                 mapcraft_geom::Plane { normal: DVec3::Z * origin.z.signum(), dist: 0.0 }
@@ -1400,7 +1415,7 @@ impl MapCraftApp {
         })?;
         let (origin, dir) = self.panes.get(index)?.camera.ray(dvec(at - rect.min), dvec(rect.size()));
         let map = self.view_map();
-        let (id, face, t) = face_on_ray(map, origin, dir)?;
+        let (id, face, t) = self.face_on_ray(origin, dir, &|_| false)?;
         let brush = map.get(id)?.kind.brush()?;
         let plane = brush.faces.get(face)?.plane()?;
         let displaced = brush.faces.get(face)?.disp.is_some();
@@ -1686,8 +1701,11 @@ impl MapCraftApp {
             let arrow = self.gizmo(index, rect).into_iter().find(|(_, a, b, _)| segment_distance(pos, *a, *b) < 6.0);
             if let (Some((axis, ..)), Some(b)) = (arrow, self.selection_bounds()) {
                 let (origin, dir) = cam.ray(dvec(pos - rect.min), size);
-                if let Some(start) = closest_on_axis(b.center(), axis, origin, dir) {
-                    self.drag = Drag::Axis { view: index, axis, center: b.center(), start, base: b.min.dot(axis), applied: 0.0, clone: mods.command };
+                let center = self.pivot().unwrap_or(b.center());
+                if let Some(start) = closest_on_axis(center, axis, origin, dir) {
+                    // Along a tilted axis the grid counts steps traveled, as no side of the box lies square to it.
+                    let base = if axis.abs().max_element() > 1.0 - 1e-9 { b.min.dot(axis) } else { 0.0 };
+                    self.drag = Drag::Axis { view: index, axis, center, start, base, applied: 0.0, clone: mods.command };
                 }
                 return;
             }
@@ -1733,7 +1751,10 @@ impl MapCraftApp {
                         let anchor = nearest.or(self.selection_bounds().map(|b| b.min)).unwrap_or(start);
                         if !cam.is_2d() {
                             let vertical = mods.shift || mods.alt;
-                            self.drag = Drag::Move3d { view: index, start, anchor, applied: DVec3::ZERO, clone: mods.command, vertical };
+                            if !vertical && self.begin_surface_drag(index, pos, mods.command) {
+                                return;
+                            }
+                            self.drag = Drag::Move3d { view: index, start, anchor, applied: DVec3::ZERO, level: 0.0, clone: mods.command, vertical };
                             return;
                         }
                         // Only the in-view part of the anchor moves with the cursor.
@@ -1821,34 +1842,38 @@ impl MapCraftApp {
                     self.mark_changed();
                 }
             }
-            Drag::Move3d { view, start, anchor, applied, clone, vertical: was } if view == index => {
+            Drag::Move3d { view, start, anchor, applied, level, clone, vertical: was } if view == index => {
                 let (origin, dir) = cam.ray(dvec(pos - rect.min), size);
-                let at = start + applied;
+                let at = start + DVec3::new(applied.x, applied.y, level);
                 let raw = if vertical {
                     let Some(t) = closest_on_axis(at, DVec3::Z, origin, dir) else { return };
-                    DVec3::new(applied.x, applied.y, applied.z + t)
+                    DVec3::new(applied.x, applied.y, level + t)
                 } else {
                     let t = (at.z - origin.z) / dir.z;
                     if dir.z.abs() < 1e-9 || t <= 0.0 {
                         return;
                     }
                     let p = origin + dir * t;
-                    DVec3::new(p.x - start.x, p.y - start.y, applied.z)
+                    DVec3::new(p.x - start.x, p.y - start.y, level)
                 };
                 if vertical != was {
                     // Taking up the pointer's offset keeps the selection still when the modifier changes.
-                    self.drag = Drag::Move3d { view, start: start + raw - applied, anchor, applied, clone, vertical };
+                    self.drag = Drag::Move3d { view, start: start + raw - applied, anchor, applied, level: applied.z, clone, vertical };
                     return;
                 }
                 let snap_to = |k: usize| if on_grid { ((anchor[k] + raw[k]) / g).round() * g - anchor[k] } else { raw[k] };
-                let total = if vertical { DVec3::new(applied.x, applied.y, snap_to(2)) } else { DVec3::new(snap_to(0), snap_to(1), applied.z) };
-                self.snap_mark = Some((index, anchor + total, false));
+                let on_level = if vertical { DVec3::new(applied.x, applied.y, snap_to(2)) } else { DVec3::new(snap_to(0), snap_to(1), level) };
+                let moving = self.moving_nodes();
+                let (landed, caught) = self.land_3d(index, rect, anchor + raw, anchor + on_level, &moving, &[]);
+                let total = if vertical { DVec3::new(applied.x, applied.y, landed.z - anchor.z) } else { landed - anchor };
+                let level = if vertical { total.z } else { level };
+                self.snap_mark = Some((index, landed, caught));
                 if (total - applied).length_squared() > 1e-12 {
                     self.clone_once(clone);
                     if let Err(e) = self.session.translate_selection(total - applied, Some("drag-move")) {
                         self.status = e.to_string();
                     }
-                    self.drag = Drag::Move3d { view, start, anchor, applied: total, clone: false, vertical };
+                    self.drag = Drag::Move3d { view, start, anchor, applied: total, level, clone: false, vertical };
                     self.mark_changed();
                 }
             }
@@ -1867,7 +1892,7 @@ impl MapCraftApp {
                     }
                 }
                 if target != applied {
-                    self.stretch_selection(&bounds, &applied, &target, &models, "Resize", "drag-resize");
+                    self.stretch_selection(DMat3::IDENTITY, &bounds, &applied, &target, &models, "Resize", "drag-resize");
                     self.drag = Drag::Resize { view, handle, bounds, applied: target, models };
                     self.mark_changed();
                 }
@@ -1888,7 +1913,7 @@ impl MapCraftApp {
                     self.drag = Drag::Vertex { view, originals, start, anchor, applied: total };
                 }
             }
-            Drag::Vertex3d { view, originals, anchor, applied } if view == index => {
+            Drag::Vertex3d { view, originals, anchor, applied, level } if view == index => {
                 let (origin, dir) = cam.ray(dvec(pos - rect.min), size);
                 let relative = self.vertex.mode != HandleKind::Vertex;
                 let snap_to = |x: f64, from: f64| match (on_grid, relative) {
@@ -1896,22 +1921,35 @@ impl MapCraftApp {
                     (true, false) => (x / g).round() * g,
                     (true, true) => from + ((x - from) / g).round() * g,
                 };
-                let at = anchor + applied;
-                let target = if vertical {
+                let at = anchor + DVec3::new(applied.x, applied.y, level);
+                let raw = if vertical {
                     let Some(t) = closest_on_axis(at, DVec3::Z, origin, dir) else { return };
-                    DVec3::new(at.x, at.y, snap_to(at.z + t, anchor.z))
+                    DVec3::new(at.x, at.y, at.z + t)
                 } else {
                     let t = (at.z - origin.z) / dir.z;
                     if dir.z.abs() < 1e-9 || t <= 0.0 {
                         return;
                     }
                     let p = origin + dir * t;
-                    DVec3::new(snap_to(p.x, anchor.x), snap_to(p.y, anchor.y), at.z)
+                    DVec3::new(p.x, p.y, at.z)
                 };
-                self.snap_mark = Some((index, target, false));
+                let on_level = if vertical {
+                    DVec3::new(at.x, at.y, snap_to(raw.z, anchor.z))
+                } else {
+                    DVec3::new(snap_to(raw.x, anchor.x), snap_to(raw.y, anchor.y), at.z)
+                };
+                let (landed, caught) = if relative {
+                    (on_level, false)
+                } else {
+                    let dragged: Vec<DVec3> = originals.iter().flat_map(|(_, c)| c.iter().map(|o| *o + applied)).collect();
+                    self.land_3d(index, rect, raw, on_level, &BTreeSet::new(), &dragged)
+                };
+                let target = if vertical { DVec3::new(at.x, at.y, landed.z) } else { landed };
+                let level = if vertical { target.z - anchor.z } else { level };
+                self.snap_mark = Some((index, landed, caught));
                 let total = target - anchor;
                 if (total - applied).length_squared() > 1e-12 && self.drag_corners(&originals, applied, total) {
-                    self.drag = Drag::Vertex3d { view, originals, anchor, applied: total };
+                    self.drag = Drag::Vertex3d { view, originals, anchor, applied: total, level };
                 }
             }
             Drag::Axis { view, axis, center, start, base, applied, clone } if view == index => {

@@ -625,7 +625,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "view.grid_smaller",
         label: "Smaller Grid",
-        menu: "View/Smaller Grid",
+        menu: "View/Snapping/Smaller Grid",
         shortcut: Some("["),
         enabled: always,
         run: |s| {
@@ -636,7 +636,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "view.grid_larger",
         label: "Larger Grid",
-        menu: "View/Larger Grid",
+        menu: "View/Snapping/Larger Grid",
         shortcut: Some("]"),
         enabled: always,
         run: |s| {

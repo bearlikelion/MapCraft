@@ -2654,3 +2654,178 @@ fn focus_selection_frames_the_view_under_the_pointer() {
     h.run_steps(2);
     assert_ne!(h.state().camera_for_test(0), eye, "away from the views F frames them all");
 }
+
+/// Presses `key` with the pointer resting at `from`, then moves it to `to` without a button down.
+fn grab(h: &mut Harness<MapCraftApp>, key: egui::Key, from: Pos2, to: Pos2) {
+    h.hover_at(from);
+    h.run_steps(2);
+    h.key_press(key);
+    h.run_steps(2);
+    h.hover_at(to);
+    h.run_steps(2);
+}
+
+#[test]
+fn grab_moves_locks_types_and_cancels() {
+    use mapcraft_geom::{Aabb, DVec3};
+    let (mut h, _settings) = editor();
+    let s = h.state_mut().session_for_test();
+    let id = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+    s.selection = [id].into();
+    h.run_steps(2);
+    let top = 1;
+    let at = |h: &Harness<MapCraftApp>, x: f64, y: f64| h.state().screen_for_test(top, DVec3::new(x, y, 0.0));
+    let (from, to) = (at(&h, 200.0, 200.0), at(&h, 264.0, 232.0));
+    grab(&mut h, egui::Key::G, from, to);
+    assert_eq!(bounds(&mut h, id).min, DVec3::new(64.0, 32.0, 0.0), "the selection follows the pointer from anywhere in the view");
+    h.key_press(egui::Key::X);
+    h.run_steps(2);
+    assert_eq!(bounds(&mut h, id).min, DVec3::new(64.0, 0.0, 0.0), "X keeps it on the X axis");
+    for t in ["2", "4", "-"] {
+        h.event(Event::Text(t.into()));
+    }
+    h.run_steps(2);
+    assert_eq!(bounds(&mut h, id).min, DVec3::new(-24.0, 0.0, 0.0), "typed numbers win over the pointer");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(bounds(&mut h, id).min, DVec3::ZERO, "Escape puts it back");
+    assert!(!h.state_mut().session_for_test().undo_label().is_some_and(|l| l == "Move"), "and leaves no undo step");
+
+    grab(&mut h, egui::Key::G, from, to);
+    click(&mut h, to);
+    assert_eq!(bounds(&mut h, id).min, DVec3::new(64.0, 32.0, 0.0));
+    assert_eq!(h.state_mut().session_for_test().selection, [id].into(), "the click that applies it picks nothing");
+    h.state_mut().run_command_for_test("edit.undo");
+    h.run_steps(2);
+    assert_eq!(bounds(&mut h, id).min, DVec3::ZERO, "one undo takes back the whole move");
+}
+
+#[test]
+fn grab_carries_a_copy_as_one_undo_step() {
+    use mapcraft_geom::{Aabb, DVec3};
+    let (mut h, _settings) = editor();
+    let s = h.state_mut().session_for_test();
+    let id = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+    s.selection = [id].into();
+    let from = h.state().screen_for_test(1, DVec3::new(200.0, 200.0, 0.0));
+    let to = h.state().screen_for_test(1, DVec3::new(328.0, 200.0, 0.0));
+    for cancel in [true, false] {
+        h.hover_at(from);
+        h.run_steps(2);
+        h.state_mut().run_command_for_test("transform.duplicate");
+        h.run_steps(2);
+        h.hover_at(to);
+        h.run_steps(2);
+        assert_eq!(h.state().node_count_for_test(), 3);
+        h.key_press(if cancel { egui::Key::Escape } else { egui::Key::Enter });
+        h.run_steps(2);
+        if cancel {
+            assert_eq!(h.state().node_count_for_test(), 2, "Escape takes the copy away");
+            assert_eq!(h.state_mut().session_for_test().selection, [id].into());
+        }
+    }
+    let copy = *h.state_mut().session_for_test().selection.first().unwrap();
+    assert_ne!(copy, id);
+    assert_eq!(bounds(&mut h, copy).min, DVec3::new(128.0, 0.0, 0.0));
+    h.state_mut().run_command_for_test("edit.undo");
+    h.run_steps(2);
+    assert_eq!(h.state().node_count_for_test(), 2, "one undo takes back the copy and its move");
+    h.state_mut().run_command_for_test("edit.redo");
+    h.run_steps(2);
+    assert_eq!(bounds(&mut h, copy).min, DVec3::new(128.0, 0.0, 0.0));
+}
+
+#[test]
+fn turns_and_stretches_type_exact_amounts_about_a_placed_pivot() {
+    use mapcraft_geom::{Aabb, DVec3};
+    let (mut h, _settings) = editor();
+    let s = h.state_mut().session_for_test();
+    let id = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::new(64.0, 32.0, 16.0))).unwrap();
+    s.selection = [id].into();
+    h.run_steps(2);
+    h.hover_at(h.state().screen_for_test(1, DVec3::new(1.0, 1.0, 0.0)));
+    h.run_steps(2);
+    h.state_mut().run_command_for_test("tools.place_pivot");
+    let typed = |h: &mut Harness<MapCraftApp>, action: &str, keys: &[egui::Key], text: &str| {
+        h.state_mut().run_command_for_test(action);
+        h.run_steps(2);
+        for k in keys {
+            h.key_press(*k);
+            h.run_steps(1);
+        }
+        h.event(Event::Text(text.into()));
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(2);
+    };
+    typed(&mut h, "transform.rotate", &[], "90");
+    let b = bounds(&mut h, id);
+    assert!(b.min.abs_diff_eq(DVec3::new(-32.0, 0.0, 0.0), 1e-6) && b.max.abs_diff_eq(DVec3::new(0.0, 64.0, 16.0), 1e-6), "turned about the corner: {b:?}");
+    typed(&mut h, "transform.scale", &[egui::Key::Y], "2");
+    let b = bounds(&mut h, id);
+    assert!(b.min.abs_diff_eq(DVec3::new(-32.0, 0.0, 0.0), 1e-6) && b.max.abs_diff_eq(DVec3::new(0.0, 128.0, 16.0), 1e-6), "stretched away from it: {b:?}");
+
+    h.state_mut().run_command_for_test("view.pivot_center");
+    typed(&mut h, "transform.rotate", &[], "30");
+    let before = bounds(&mut h, id).center();
+    typed(&mut h, "transform.grab", &[egui::Key::X, egui::Key::X], "100");
+    let d = bounds(&mut h, id).center() - before;
+    let own = DVec3::new(30f64.to_radians().cos(), 30f64.to_radians().sin(), 0.0) * 100.0;
+    assert!(d.abs_diff_eq(own, 1e-3), "X twice moves along the brush's own axis, not {d}");
+}
+
+#[test]
+fn a_3d_drag_catches_corners_and_slides_over_surfaces() {
+    use mapcraft_geom::{Aabb, DVec3};
+    let (mut h, _settings) = editor();
+    let s = h.state_mut().session_for_test();
+    let post = s.create_brush(Aabb::new(DVec3::new(163.0, 3.0, 0.0), DVec3::new(227.0, 67.0, 64.0))).unwrap();
+    let id = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+    s.selection = [id].into();
+    h.run_steps(2);
+    // The drag moves the low corner, so aim it at the post's own near low corner from a grip on top.
+    let grip = DVec3::new(32.0, 32.0, 64.0);
+    let (from, to) = (h.state().screen_for_test(0, grip), h.state().screen_for_test(0, grip + DVec3::new(163.0, 3.0, 0.0)));
+    drag(&mut h, from, to);
+    assert_eq!(bounds(&mut h, id).min, DVec3::new(163.0, 3.0, 0.0), "the low corner lands on the post's corner, off the grid");
+    h.state_mut().run_command_for_test("edit.undo");
+    h.run_steps(2);
+
+    h.state_mut().run_command_for_test("view.snap_surfaces");
+    let on = h.state().screen_for_test(0, DVec3::new(192.0, 32.0, 64.0));
+    drag(&mut h, from, on);
+    let b = bounds(&mut h, id);
+    assert_eq!((b.min.z, b.center().x, b.center().y), (64.0, 192.0, 32.0), "it stands on the post under the pointer");
+    h.state_mut().run_command_for_test("edit.undo");
+    h.run_steps(2);
+    assert_eq!((bounds(&mut h, id).min, bounds(&mut h, post).min.z), (DVec3::ZERO, 0.0), "one undo takes the drag back");
+}
+
+#[test]
+fn the_blender_preset_grabs_turns_and_toggles_the_vertex_tool() {
+    use mapcraft_geom::{Aabb, DVec3};
+    let (mut h, _settings) = editor();
+    h.state_mut().use_preset_for_test("Blender");
+    let s = h.state_mut().session_for_test();
+    let id = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::new(64.0, 32.0, 16.0))).unwrap();
+    s.selection = [id].into();
+    h.run_steps(2);
+    h.hover_at(h.state().screen_for_test(1, DVec3::new(100.0, 100.0, 0.0)));
+    h.run_steps(2);
+    h.key_press(egui::Key::R);
+    h.run_steps(2);
+    h.event(Event::Text("90".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    let size = bounds(&mut h, id).size();
+    assert!(size.abs_diff_eq(DVec3::new(32.0, 64.0, 16.0), 1e-6), "R turns the selection: {size}");
+    for want in ["Vertex", "Select"] {
+        h.key_press(egui::Key::Tab);
+        h.run_steps(3);
+        assert_eq!(h.state().tool_for_test(), want, "Tab goes in and out of the Vertex tool without egui taking the focus");
+    }
+    h.key_press(egui::Key::X);
+    h.run_steps(2);
+    assert_eq!(h.state().node_count_for_test(), 1, "X deletes");
+}

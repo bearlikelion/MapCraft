@@ -36,16 +36,18 @@ pub enum Preset {
     MapCraft,
     Hammer,
     TrenchBroom,
+    Blender,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 3] = [Preset::MapCraft, Preset::Hammer, Preset::TrenchBroom];
+    pub const ALL: [Preset; 4] = [Preset::MapCraft, Preset::Hammer, Preset::TrenchBroom, Preset::Blender];
 
     pub fn label(self) -> &'static str {
         match self {
             Preset::MapCraft => "MapCraft",
             Preset::Hammer => "Hammer",
             Preset::TrenchBroom => "TrenchBroom",
+            Preset::Blender => "Blender",
         }
     }
 
@@ -81,6 +83,20 @@ impl Preset {
                 ("tools.yaw_cw", "Alt+Left"),
                 ("tools.yaw_ccw", "Alt+Right"),
             ],
+            Preset::Blender => &[
+                ("transform.rotate", "R"),
+                ("transform.scale", "S"),
+                ("transform.duplicate", "Shift+D"),
+                ("tool.rotate", ""),
+                ("tool.vertex", "Tab, V"),
+                ("edit.delete", "Delete, X"),
+                ("vertex.delete", "Delete, X"),
+                ("clip.remove_point", "Delete, X"),
+                ("edit.select_all", "A, Ctrl+A"),
+                ("edit.select_none", "Alt+A, Ctrl+Shift+A"),
+                ("view.show_all", "Alt+H, U"),
+                ("view.isolate", "Slash, I"),
+            ],
         }
     }
 }
@@ -110,6 +126,11 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("edit.open_data_folder", "Open Data Folder", ""),
     ("tools.transform", "Transform", "Ctrl+M"),
     ("tools.move_to_pointer", "Move to Pointer", "Shift+G"),
+    ("transform.grab", "Grab", "G"),
+    ("transform.rotate", "Rotate with Pointer", ""),
+    ("transform.scale", "Scale with Pointer", ""),
+    ("transform.duplicate", "Duplicate and Grab", ""),
+    ("tools.place_pivot", "Place Pivot", "Shift+C"),
     ("tools.array", "Array", "Ctrl+Shift+D"),
     ("tools.randomize", "Randomize Transform", ""),
     ("tools.replace_materials", "Replace Materials", ""),
@@ -175,6 +196,12 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("run.point_prev", "Previous Leak Point", "Comma"),
     ("view.snap_grid", "Snap to Grid", "Shift+W"),
     ("view.snap_vertices", "Snap to Corners", "Shift+Q"),
+    ("view.snap_surfaces", "Snap to Surfaces", "Shift+R"),
+    ("view.align_to_surface", "Align to Surface", ""),
+    ("view.pivot_center", "Pivot at Center", ""),
+    ("view.pivot_origin", "Pivot at Origin", ""),
+    ("view.pivot_placed", "Pivot Where Placed", ""),
+    ("view.local_axes", "Local Axes", "Shift+O"),
     ("view.paste_at_pointer", "Paste at Pointer", ""),
     ("tool.select", "Select Tool", "Q"),
     ("tool.move", "Move Tool", "W"),

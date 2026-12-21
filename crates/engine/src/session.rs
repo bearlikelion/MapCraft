@@ -346,6 +346,20 @@ impl Session {
         }
     }
 
+    /// Makes the last step, under `second`, part of the one before it, under `first`, so one undo takes both back.
+    pub fn join_last_steps(&mut self, first: &str, second: &str) {
+        let under = |t: Option<&Transaction>, key: &str| t.is_some_and(|t| t.coalesce.as_deref() == Some(key));
+        if !under(self.undo.last(), second) || !under(self.undo.iter().rev().nth(1), first) {
+            return;
+        }
+        if let Some(mut last) = self.undo.pop()
+            && let Some(top) = self.undo.last_mut()
+        {
+            last.inverse.merge(std::mem::take(&mut top.inverse));
+            (top.inverse, top.serial) = (last.inverse, last.serial);
+        }
+    }
+
     /// Reverts the run of edits under `key` without a redo step, as when a drag is cancelled; false when the last edit is not under it.
     pub fn cancel_coalesce(&mut self, key: &str) -> bool {
         self.paint_stroke = None;

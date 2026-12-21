@@ -43,7 +43,7 @@ impl MapCraftApp {
     pub(crate) fn measured_box(&self) -> Option<Aabb> {
         match &self.drag {
             Drag::Block { start, end, .. } => Some(self.block_box(*start, *end)),
-            Drag::Resize { applied, .. } | Drag::Scale { applied, .. } => Some(*applied),
+            Drag::Resize { applied, .. } => Some(*applied),
             Drag::Extrude { created, .. } if !created.is_empty() => created.iter().filter_map(|id| self.node_bounds(*id)).reduce(|a, b| a.union(&b)),
             Drag::Extrude { .. } => self.selection_bounds(),
             _ => {
@@ -64,7 +64,7 @@ impl MapCraftApp {
                     .map(|(axis, side)| box_face(applied, axis.abs().max_position(), *side > 0))
                     .collect()
             }
-            Drag::Scale { axis, low, applied, .. } => vec![box_face(applied, *axis, !*low)],
+            Drag::Scale { axis, low, axes, applied, .. } => vec![box_face(applied, *axis, !*low).into_iter().map(|p| *axes * p).collect()],
             Drag::Extrude { faces, created, offset, .. } => {
                 // Where each face is now, on its own brush or on the one a split or stamp made.
                 let moved: Vec<Plane> = faces
@@ -106,6 +106,9 @@ impl MapCraftApp {
             let Some(pts) = poly.iter().map(|p| screen(*p)).collect::<Option<Vec<Pos2>>>() else { continue };
             let width = if cam.is_2d() { 3.0 } else { 2.0 };
             painter.add(egui::Shape::convex_polygon(pts, SELECTED.gamma_multiply(0.35), Stroke::new(width, SELECTED)));
+        }
+        if self.grab_labels(index) {
+            return;
         }
         let Some(b) = self.measured_box() else { return };
         let extent = b.max - b.min;

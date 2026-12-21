@@ -754,7 +754,7 @@ impl MapCraftApp {
 
     /// Once a resize is let go, rebuilds the generator groups it stretched from settings their plugins fit to the new size.
     pub(crate) fn fit_stretched(&mut self) {
-        if self.session.stretched.is_empty() || !matches!(self.drag, crate::viewport::Drag::None) {
+        if self.session.stretched.is_empty() || !matches!(self.drag, crate::viewport::Drag::None) || self.grab.is_some() {
             return;
         }
         for id in std::mem::take(&mut self.session.stretched) {

@@ -188,7 +188,7 @@ impl MapCraftApp {
             let anchor = anchor - d * (anchor - start).dot(d);
             self.drag = Drag::Vertex { view: index, originals, start, anchor, applied: DVec3::ZERO };
         } else {
-            self.drag = Drag::Vertex3d { view: index, originals, anchor, applied: DVec3::ZERO };
+            self.drag = Drag::Vertex3d { view: index, originals, anchor, applied: DVec3::ZERO, level: 0.0 };
         }
     }
 

@@ -78,6 +78,13 @@ pub struct ViewPrefs {
     pub rotate_step: f64,
     /// Dragged points snap to nearby brush corners and entity origins.
     pub snap_vertices: bool,
+    /// Dragging in the 3D view slides the selection over the faces under the pointer.
+    pub snap_surfaces: bool,
+    /// Snap to Surfaces also turns props, prefabs and brushes to stand square on the face.
+    pub align_to_surface: bool,
+    pub pivot: crate::grab::Pivot,
+    /// Gizmos and axis locks run along the selected object's own axes.
+    pub local_axes: bool,
     /// Pasting drops the clipboard's objects under the pointer instead of a grid step from the copy.
     pub paste_at_pointer: bool,
     /// Zooming one 2D view zooms them all.
@@ -124,6 +131,10 @@ impl Default for ViewPrefs {
             snap_grid: true,
             rotate_step: 15.0,
             snap_vertices: true,
+            snap_surfaces: false,
+            align_to_surface: true,
+            pivot: crate::grab::Pivot::Center,
+            local_axes: false,
             paste_at_pointer: true,
             link_zoom: true,
             apply_on_click: true,

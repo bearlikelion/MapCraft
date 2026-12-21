@@ -4,6 +4,7 @@ use mapcraft_engine::SelectMode;
 use mapcraft_render::RenderMode;
 
 use crate::app::MapCraftApp;
+use crate::grab::Pivot;
 use crate::icons;
 use crate::vertex::HandleKind;
 
@@ -49,6 +50,11 @@ const TOOLS: &[Row] = &[
         "Transform",
         "arrow_axes",
         &[
+            Item("transform.grab"),
+            Item("transform.rotate"),
+            Item("transform.scale"),
+            Item("transform.duplicate"),
+            Separator,
             Named("tools.transform", "Transform…"),
             Item("tools.move_to_pointer"),
             Named("tools.array", "Array…"),
@@ -174,10 +180,24 @@ const VIEW: &[Row] = &[
     Item("view.lock_selected"),
     Item("view.unlock_all"),
     Separator,
-    Item("view.snap_grid"),
-    Item("view.snap_vertices"),
-    Item("view.grid_smaller"),
-    Item("view.grid_larger"),
+    Sub(
+        "Snapping",
+        "magnet",
+        &[
+            Item("view.snap_grid"),
+            Item("view.snap_vertices"),
+            Item("view.snap_surfaces"),
+            Item("view.align_to_surface"),
+            Separator,
+            Item("view.grid_smaller"),
+            Item("view.grid_larger"),
+        ],
+    ),
+    Sub(
+        "Pivot",
+        "pivot",
+        &[Item("view.pivot_center"), Item("view.pivot_origin"), Item("view.pivot_placed"), Item("tools.place_pivot"), Separator, Item("view.local_axes")],
+    ),
     Separator,
     Item("view.find_entities"),
     Item("panel.scene_search"),
@@ -205,6 +225,7 @@ impl MapCraftApp {
             "tools.transform" | "tools.move_to_pointer" | "tools.array" | "tools.randomize" | "prefab.save" | "prefab.make_local" => {
                 !self.session.selection.is_empty()
             }
+            "transform.grab" | "transform.rotate" | "transform.scale" | "transform.duplicate" => !self.session.selection.is_empty(),
             "file.revert" => self.session.path.is_some(),
             "file.refresh_port" => self.project.plugins.iter().flat_map(|p| &p.manifest.importers).any(|i| self.ports(i)),
             "run.bake_lighting" => !self.baking(),
@@ -235,6 +256,12 @@ impl MapCraftApp {
             "view.two" => view.two_view && !view.single_view,
             "view.snap_grid" => view.snap_grid,
             "view.snap_vertices" => view.snap_vertices,
+            "view.snap_surfaces" => view.snap_surfaces,
+            "view.align_to_surface" => view.align_to_surface,
+            "view.pivot_center" => view.pivot == Pivot::Center,
+            "view.pivot_origin" => view.pivot == Pivot::Origin,
+            "view.pivot_placed" => view.pivot == Pivot::Placed,
+            "view.local_axes" => view.local_axes,
             "view.paste_at_pointer" => view.paste_at_pointer,
             "run.auto_bake" => view.auto_bake,
             "edit.select_groups" => select == SelectMode::Groups,

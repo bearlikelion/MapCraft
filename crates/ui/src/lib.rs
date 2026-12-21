@@ -11,6 +11,7 @@ mod control;
 mod curves;
 mod dialogs;
 mod drop;
+mod grab;
 mod icons;
 mod inspect;
 mod keys;

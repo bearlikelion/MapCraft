@@ -2,7 +2,7 @@
 
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use mapcraft_engine::{ExtrudeMode, Push};
-use mapcraft_geom::{Aabb, DMat4, DQuat, DVec3, Solid, snap_travel};
+use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec3, Solid, snap_travel};
 use mapcraft_map::{Brush, FaceId, NodeId, share_edge};
 use mapcraft_render::{Camera, EntityStyle, LineVertex, box_lines};
 
@@ -10,16 +10,10 @@ use crate::app::MapCraftApp;
 use crate::viewport::{AXES, Drag, Tool, box_transform, closest_on_axis, dvec, segment_distance, uniform_stretch};
 
 /// `degrees` pulled to the nearest multiple of `step`, or itself when `step` is 0 and turns are free.
-fn stepped(degrees: f64, step: f64) -> f64 {
+pub(crate) fn stepped(degrees: f64, step: f64) -> f64 {
     if step > 0.0 { (degrees / step).round() * step } else { degrees }
 }
 
-/// The matrix scaling `b` by `f` about its center, and the resulting box.
-fn scale_about(b: &Aabb, f: DVec3) -> (DMat4, Aabb) {
-    let c = b.center();
-    let half = (b.max - b.min) / 2.0;
-    (DMat4::from_translation(c) * DMat4::from_scale(f) * DMat4::from_translation(-c), Aabb::new(c - half * f, c + half * f))
-}
 /// How close on screen, in points, the pointer must be to pick a face edge or a gizmo.
 const REACH: f32 = 6.0;
 /// How far past a brush, in points, Shift+drag in the select tools reaches for a silhouette edge in the 3D view.
@@ -403,14 +397,15 @@ impl MapCraftApp {
 
     /// The rotation rings drawn around the selection in the 3D view: axis and screen polyline.
     fn rotate_rings(&self, index: usize, rect: Rect) -> Vec<(DVec3, Vec<Pos2>, Color32)> {
-        let (Some(cam), Some(b)) = (self.panes.get(index).map(|p| p.camera), self.selection_bounds()) else { return Vec::new() };
+        let (Some(cam), Some(c)) = (self.panes.get(index).map(|p| p.camera), self.pivot()) else { return Vec::new() };
         if cam.is_2d() || self.tool != Tool::Rotate {
             return Vec::new();
         }
-        let c = b.center();
+        let axes = self.gizmo_axes();
         let radius = cam.position.distance(c) * 0.12;
         AXES.iter()
             .map(|(axis, color)| {
+                let axis = axes * *axis;
                 let b1 = axis.any_orthonormal_vector();
                 let b2 = axis.cross(b1);
                 let pts = (0..=48)
@@ -419,16 +414,15 @@ impl MapCraftApp {
                         to_screen(&cam, rect, c + (b1 * a.cos() + b2 * a.sin()) * radius)
                     })
                     .collect();
-                (*axis, pts, *color)
+                (axis, pts, *color)
             })
             .collect()
     }
 
     /// Starts turning the selection: about a picked ring in the 3D view, or about the view's
-    /// depth axis through the selection's center in a 2D view.
+    /// depth axis through the pivot in a 2D view.
     pub(crate) fn begin_rotate(&mut self, index: usize, rect: Rect, pos: Pos2) {
-        let (Some(cam), Some(b)) = (self.panes.get(index).map(|p| p.camera), self.selection_bounds()) else { return };
-        let center = b.center();
+        let (Some(cam), Some(center)) = (self.panes.get(index).map(|p| p.camera), self.pivot()) else { return };
         let size = dvec(rect.size());
         let axis = if cam.is_2d() {
             let (r, u, _) = cam.view.axes();
@@ -482,18 +476,18 @@ impl MapCraftApp {
 
     /// 3D scale handles on both sides of each axis: axis, low side, screen start and end, color.
     fn scale_handles(&self, index: usize, rect: Rect) -> Vec<(usize, bool, Pos2, Pos2, Color32)> {
-        let (Some(cam), Some(b)) = (self.panes.get(index).map(|p| p.camera), self.selection_bounds()) else { return Vec::new() };
+        let (Some(cam), Some((axes, b))) = (self.panes.get(index).map(|p| p.camera), self.gizmo_box()) else { return Vec::new() };
         if cam.is_2d() || self.tool != Tool::Scale {
             return Vec::new();
         }
-        let c = b.center();
+        let c = axes * b.center();
         let len = cam.position.distance(c) * 0.12;
         let Some(start) = to_screen(&cam, rect, c) else { return Vec::new() };
         let mut out = Vec::new();
         for (i, (axis, color)) in AXES.iter().enumerate() {
             for low in [false, true] {
                 let (dir, color) = if low { (-*axis, color.gamma_multiply(0.6)) } else { (*axis, *color) };
-                if let Some(end) = to_screen(&cam, rect, c + dir * len) {
+                if let Some(end) = to_screen(&cam, rect, c + axes * dir * len) {
                     out.push((i, low, start, end, color));
                 }
             }
@@ -507,22 +501,30 @@ impl MapCraftApp {
             .into_iter()
             .filter(|(_, _, a, b, _)| segment_distance(pos, *a, *b) < REACH)
             .min_by(|x, y| x.3.distance(pos).total_cmp(&y.3.distance(pos)));
-        let (Some((axis, low, ..)), Some(b), Some(cam)) = (handle, self.selection_bounds(), self.panes.get(index).map(|p| p.camera)) else { return false };
+        let (Some((axis, low, ..)), Some((axes, b)), Some(cam)) = (handle, self.gizmo_box(), self.panes.get(index).map(|p| p.camera)) else {
+            return false;
+        };
         let (origin, dir) = cam.ray(dvec(pos - rect.min), dvec(rect.size()));
-        let Some(start) = closest_on_axis(b.center(), AXES[axis].0, origin, dir) else { return false };
-        self.drag = Drag::Scale { view: index, axis, low, bounds: b, start, applied: b, models: self.selected_models() };
+        let Some(start) = closest_on_axis(axes * b.center(), axes.col(axis), origin, dir) else { return false };
+        self.drag = Drag::Scale { view: index, axis, low, axes, bounds: b, start, applied: b, models: self.selected_models() };
         true
     }
 
     pub(crate) fn update_scale(&mut self, index: usize, rect: Rect, pos: Pos2) {
-        let Drag::Scale { view, axis, low, bounds, start, applied, models } = self.drag.clone() else { return };
+        let Drag::Scale { view, axis, low, axes, bounds, start, applied, models } = self.drag.clone() else { return };
         let Some(cam) = self.panes.get(index).map(|p| p.camera) else { return };
         let (origin, dir) = cam.ray(dvec(pos - rect.min), dvec(rect.size()));
-        let Some(t) = closest_on_axis(bounds.center(), AXES[axis].0, origin, dir) else { return };
+        let Some(t) = closest_on_axis(axes * bounds.center(), axes.col(axis), origin, dir) else { return };
         let g = self.session.grid;
         let mut edge = if low { bounds.min[axis] } else { bounds.max[axis] } + (t - start);
         if self.prefs.get().view.snap_grid {
-            edge = (edge / g).round() * g;
+            // Along its own axes the selection's size lands on the grid, as its sides lie on none.
+            let from = match (axes.abs_diff_eq(DMat3::IDENTITY, 1e-9), low) {
+                (true, _) => 0.0,
+                (false, true) => bounds.max[axis],
+                (false, false) => bounds.min[axis],
+            };
+            edge = from + ((edge - from) / g).round() * g;
         }
         let mut target: Aabb = bounds;
         if low {
@@ -531,8 +533,8 @@ impl MapCraftApp {
             target.max[axis] = edge.max(bounds.min[axis] + g.max(1.0));
         }
         if target != applied {
-            self.stretch_selection(&bounds, &applied, &target, &models, "Scale", "drag-scale");
-            self.drag = Drag::Scale { view, axis, low, bounds, start, applied: target, models };
+            self.stretch_selection(axes, &bounds, &applied, &target, &models, "Scale", "drag-scale");
+            self.drag = Drag::Scale { view, axis, low, axes, bounds, start, applied: target, models };
             self.mark_changed();
         }
     }
@@ -552,12 +554,22 @@ impl MapCraftApp {
             .collect()
     }
 
-    /// Moves the selection from box `applied` to `target`, and scales `models` by the whole stretch from `bounds`.
-    pub(crate) fn stretch_selection(&mut self, bounds: &Aabb, applied: &Aabb, target: &Aabb, models: &[(NodeId, f64)], label: &str, coalesce: &str) {
+    /// Moves the selection from box `applied` to `target`, both in the space of `axes`, and scales `models` by the whole stretch from `bounds`.
+    pub(crate) fn stretch_selection(
+        &mut self,
+        axes: DMat3,
+        bounds: &Aabb,
+        applied: &Aabb,
+        target: &Aabb,
+        models: &[(NodeId, f64)],
+        label: &str,
+        coalesce: &str,
+    ) {
         let snap = self.prefs.get().view.snap_grid;
         let factor = uniform_stretch(bounds, target);
         let scales: Vec<(NodeId, f64)> = models.iter().map(|(id, base)| (*id, mapcraft_engine::dragged_model_scale(*base, factor, snap))).collect();
-        if let Err(e) = self.session.scale_selection(&box_transform(applied, target), &scales, label, Some(coalesce)) {
+        let m = DMat4::from_mat3(axes) * box_transform(applied, target) * DMat4::from_mat3(axes.transpose());
+        if let Err(e) = self.session.scale_selection(&m, &scales, label, Some(coalesce)) {
             self.status = e.to_string();
         }
     }
@@ -588,7 +600,7 @@ impl MapCraftApp {
     /// The Scale tool's amounts: a factor per axis, each showing the size it would make, and Apply.
     pub(crate) fn scale_options(&mut self, ui: &mut egui::Ui) {
         ui.separator();
-        let size = self.selection_bounds().map(|b| b.size());
+        let size = self.gizmo_box().map(|(_, b)| b.size());
         let mut apply = false;
         for (i, axis) in ['x', 'y', 'z'].into_iter().enumerate() {
             let mut factor = self.scale_factors[i];
@@ -598,7 +610,7 @@ impl MapCraftApp {
                 self.scale_factors[i] = factor;
             }
             if let Some(s) = size {
-                let tip = format!("{:.0} units becomes {:.0}; the selection's center stays put", s[i], s[i] * factor);
+                let tip = format!("{:.0} units becomes {:.0}; the pivot stays put", s[i], s[i] * factor);
                 ui.label(egui::RichText::new(format!("→ {:.0}", s[i] * factor)).small()).on_hover_text(tip);
             }
             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -607,7 +619,7 @@ impl MapCraftApp {
         }
         let can = size.is_some() && !self.scale_factors.abs_diff_eq(DVec3::ONE, 1e-9);
         let r = ui.add_enabled_ui(can, |ui| crate::chrome::icon_button(ui, "checkmark_in_square", "Apply scale", 24.0, false)).inner;
-        if r.on_hover_text("Scale the selection by these factors about its center, in one undo step").clicked() {
+        if r.on_hover_text("Scale the selection by these factors about the pivot, in one undo step").clicked() {
             apply = true;
         }
         if size.is_none() {
@@ -618,9 +630,9 @@ impl MapCraftApp {
         }
     }
 
-    /// Scales the selection by the Scale tool's factors about its center, in one undo step, and puts the fields back to 1.
+    /// Scales the selection by the Scale tool's factors about the pivot, in one undo step, and puts the fields back to 1.
     pub(crate) fn apply_scale_factors(&mut self) {
-        let Some(b) = self.selection_bounds() else { return };
+        let (Some((axes, b)), Some(pivot)) = (self.gizmo_box(), self.pivot()) else { return };
         let f = self.scale_factors;
         if !f.to_array().iter().all(|v| v.is_finite() && *v > 0.0) {
             self.status = "Scale factors must be numbers above zero".into();
@@ -629,9 +641,9 @@ impl MapCraftApp {
         if f.abs_diff_eq(DVec3::ONE, 1e-9) {
             return;
         }
-        let (m, target) = scale_about(&b, f);
+        let m = crate::grab::about(pivot, axes * DMat3::from_diagonal(f) * axes.transpose());
         let (size, min) = (b.size(), self.session.grid.max(1.0));
-        if (0..3).any(|i| size[i] > 1e-9 && target.size()[i] < min - 1e-9) {
+        if (0..3).any(|i| size[i] > 1e-9 && size[i] * f[i] < min - 1e-9) {
             self.status = format!("That would make the selection thinner than {min} units");
             return;
         }
@@ -642,7 +654,7 @@ impl MapCraftApp {
             Ok(()) => {
                 self.mark_changed();
                 self.scale_factors = DVec3::ONE;
-                let s = target.size();
+                let s = size * f;
                 self.status = format!("Scaled to {:.0} x {:.0} x {:.0}", s.x, s.y, s.z);
             }
             Err(e) => self.status = e.to_string(),
@@ -656,8 +668,8 @@ impl MapCraftApp {
             painter.add(egui::Shape::line(pts, Stroke::new(2.5, color)));
         }
         if self.tool == Tool::Rotate
-            && let (Some(cam), Some(b)) = (self.panes.get(index).map(|p| p.camera).filter(|c| c.is_2d()), self.selection_bounds())
-            && let Some(c) = to_screen(&cam, rect, b.center())
+            && let (Some(cam), Some(pivot)) = (self.panes.get(index).map(|p| p.camera).filter(|c| c.is_2d()), self.pivot())
+            && let Some(c) = to_screen(&cam, rect, pivot)
         {
             painter.circle_stroke(c, 48.0, Stroke::new(1.5, crate::chrome::ACCENT.gamma_multiply(0.8)));
             painter.line_segment([c - Vec2::new(5.0, 0.0), c + Vec2::new(5.0, 0.0)], Stroke::new(1.5, crate::chrome::ACCENT));
@@ -678,7 +690,8 @@ impl MapCraftApp {
         let (radius, color) = if cam.is_2d() {
             (48.0 / cam.zoom.max(1e-9), crate::chrome::ACCENT)
         } else {
-            let color = AXES.iter().find(|(a, _)| a.abs_diff_eq(axis, 1e-9)).map_or(crate::chrome::ACCENT, |(_, color)| *color);
+            let axes = self.gizmo_axes();
+            let color = AXES.iter().find(|(a, _)| (axes * *a).abs_diff_eq(axis, 1e-6)).map_or(crate::chrome::ACCENT, |(_, color)| *color);
             (cam.position.distance(center) * 0.12, color)
         };
         let pts: Vec<Pos2> =
@@ -757,21 +770,6 @@ mod tests {
         assert_eq!(stepped(8.0, 5.0), 10.0, "halfway goes away from zero");
         assert_eq!(stepped(2.4, 1.0), 2.0);
         assert_eq!(stepped(37.7, 0.0), 37.7, "no step means the pointer's own angle");
-    }
-
-    #[test]
-    fn factors_scale_about_the_center_and_leave_a_flat_axis_alone() {
-        let b = Aabb::new(DVec3::new(0.0, 0.0, 0.0), DVec3::new(128.0, 64.0, 0.0));
-        let (m, to) = scale_about(&b, DVec3::new(2.0, 0.5, 3.0));
-        assert_eq!(to.size(), DVec3::new(256.0, 32.0, 0.0));
-        assert_eq!(to.center(), b.center(), "the middle stays put");
-        assert!(m.transform_point3(b.center()).abs_diff_eq(b.center(), 1e-9));
-        assert!(m.transform_point3(b.max).abs_diff_eq(to.max, 1e-9));
-        let (same, _) = scale_about(&b, DVec3::ONE);
-        assert!(same.abs_diff_eq(DMat4::IDENTITY, 1e-9), "every factor 1 changes nothing");
-        let (flat_m, flat) = scale_about(&b, DVec3::new(1.0, 1.0, 4.0));
-        assert_eq!(flat.size(), DVec3::new(128.0, 64.0, 0.0), "an axis with no size has nothing to widen");
-        assert!(!flat_m.abs_diff_eq(DMat4::IDENTITY, 1e-9), "though the matrix still stretches that axis");
     }
 
     #[test]

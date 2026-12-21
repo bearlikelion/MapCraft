@@ -142,6 +142,9 @@ impl MapCraftApp {
         if let Some(m) = &self.vertex.bevel {
             return m.hint();
         }
+        if let Some(g) = &self.grab {
+            return g.hint();
+        }
         let painting = self.tool == Tool::Sculpt && matches!(self.sculpt.0, mapcraft_engine::SculptMode::Paint | mapcraft_engine::SculptMode::Blur);
         if let Some(r) = self.blend_readout.as_ref().filter(|_| painting) {
             return r.clone();
@@ -172,7 +175,7 @@ impl MapCraftApp {
             Tool::Extrude => {
                 "Drag a highlighted face of a selected brush; Ctrl splits off a new brush, Ctrl+Alt extrudes a new brush along the face's normal, Alt slides the face keeping its shape".into()
             }
-            Tool::Rotate => format!("Drag in a 2D view to turn the selection about its center, or drag a ring in the 3D view; {}", turn_words(self.prefs.get().view.rotate_step)),
+            Tool::Rotate => format!("Drag in a 2D view to turn the selection about the pivot, or drag a ring in the 3D view; {}", turn_words(self.prefs.get().view.rotate_step)),
             Tool::Scale => "Drag the white handles in a 2D view or the square handles in the 3D view to stretch the selection, or type a factor per axis here".into(),
             Tool::Block if self.plugin_shape.is_some() => "Click in a view to place it; its parameters are in the inspector".into(),
             Tool::Block => match &self.block_class {
@@ -359,6 +362,7 @@ impl MapCraftApp {
             for (on, label, id, tip) in [
                 (view.snap_grid, "Snap", "view.snap_grid", "Snap to the grid"),
                 (view.snap_vertices, "Corners", "view.snap_vertices", "Snap dragged points to nearby brush corners and entity origins"),
+                (view.snap_surfaces, "Surfaces", "view.snap_surfaces", "Slide what you drag in the 3D view over the faces under the pointer"),
                 (lock, "Texture lock", "tools.toggle_texture_lock", "Keep textures fixed to brushes as they move"),
             ] {
                 let name = if id == "tools.toggle_texture_lock" && !on { "unlock" } else { icons::action_icon(id).unwrap_or("help") };
@@ -458,6 +462,9 @@ impl MapCraftApp {
         }
         if self.tool == Tool::Scale {
             self.scale_options(ui);
+        }
+        if matches!(self.tool, Tool::Move | Tool::Rotate | Tool::Scale) {
+            self.pivot_options(ui);
         }
         if self.tool == Tool::Sculpt {
             ui.separator();

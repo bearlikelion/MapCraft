@@ -185,6 +185,10 @@ pub struct MapCraftApp {
     pub(crate) paste_spot: Option<(usize, Rect, Pos2)>,
     /// Move to Pointer is carrying a preview of the selection: the shift that sets it down under the pointer.
     pub(crate) reposition: Option<DVec3>,
+    /// A move, turn or stretch of the selection that follows the pointer.
+    pub(crate) grab: Option<crate::grab::Grab>,
+    /// Where Place Pivot put the pivot.
+    pub(crate) pivot_point: Option<DVec3>,
     /// The map with prefab instances and mirror halves expanded, and the real node each added node belongs to.
     pub(crate) display: Option<(Map, BTreeMap<NodeId, NodeId>)>,
     pub(crate) prefab_cache: HashMap<String, Option<Map>>,
@@ -202,7 +206,7 @@ pub struct MapCraftApp {
     /// Larger pictures of materials for UV views.
     pub(crate) uv_images: crate::thumbs::Thumbs,
     pub(crate) uv_modal: Option<crate::uv::UvModal>,
-    /// A UV transform ran as this frame began, so views ignore the clicks that end it.
+    /// A UV transform, a bevel or a grab ran as this frame began, so views ignore the clicks that end it.
     pub(crate) uv_busy: bool,
     /// The UV view atop the Face tool's inspector.
     pub(crate) uv_panel: crate::uv::UvCamera,
@@ -316,6 +320,9 @@ pub struct MapCraftApp {
 pub(crate) struct Selected {
     pub(crate) of: BTreeSet<NodeId>,
     pub(crate) bounds: Option<Option<Aabb>>,
+    /// Its own axes and its box along them.
+    pub(crate) axes: Option<mapcraft_geom::DMat3>,
+    pub(crate) own_box: Option<Option<Aabb>>,
     pub(crate) brushes: Option<std::rc::Rc<Vec<NodeId>>>,
     pub(crate) brush_entities: Option<std::rc::Rc<Vec<NodeId>>>,
     pub(crate) faces: Option<std::rc::Rc<crate::panels::FaceSummary>>,
@@ -406,6 +413,8 @@ impl MapCraftApp {
             cursor_world: None,
             paste_spot: None,
             reposition: None,
+            grab: None,
+            pivot_point: None,
             display: None,
             prefab_cache: HashMap::new(),
             dialogs: Dialogs { recovery, running, ..Dialogs::default() },
@@ -831,6 +840,12 @@ impl MapCraftApp {
         // An edit that wrote selected nodes alone, as a drag does each step, leaves the rest of the scene as built.
         match touched.filter(|t| !t.is_empty() && t.iter().all(selected)) {
             Some(t) => {
+                // A pick tests what has no box, so a drag need not measure the whole map each step.
+                if let Some(boxes) = self.boxes.get_mut().filter(|_| self.display.is_none()) {
+                    boxes.retain(|id, _| !t.contains(id));
+                } else {
+                    self.boxes.take();
+                }
                 self.snap_stale.extend(&t);
                 self.touched.extend(t);
                 self.reshaped.extend(reshaped);
@@ -838,11 +853,11 @@ impl MapCraftApp {
             None => {
                 self.scene_dirty = true;
                 self.snap_points = None;
+                self.boxes.take();
             }
         }
         self.bake.changed();
         self.targets.take();
-        self.boxes.take();
         self.selected.take();
         self.used_materials.take();
         if let Some(notice) = self.session.notice.take() {
@@ -1095,6 +1110,18 @@ impl MapCraftApp {
     }
 
     /// The Rotate tool's turn step, for tests.
+    pub fn use_preset_for_test(&mut self, label: &str) {
+        if let Some(preset) = crate::shortcuts::Preset::ALL.into_iter().find(|p| p.label() == label) {
+            self.prefs.update(|p| p.keymap = preset);
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn tool_for_test(&self) -> String {
+        format!("{:?}", self.tool)
+    }
+
+    #[doc(hidden)]
     pub fn rotate_step_for_test(&self) -> f64 {
         self.prefs.get().view.rotate_step
     }
@@ -1270,6 +1297,10 @@ impl MapCraftApp {
             self.bevel_modal_input(ctx);
             return;
         }
+        if self.grab.is_some() {
+            self.grab_input(ctx);
+            return;
+        }
         if self.shader_editor.is_active() {
             let prefs = self.prefs.get();
             for (shortcut, id) in crate::shortcuts::bindings(prefs.keymap, &prefs.shortcuts) {
@@ -1297,6 +1328,11 @@ impl MapCraftApp {
                 continue;
             }
             if ctx.input_mut(|i| i.consume_shortcut(&sc)) {
+                let tab = sc.logical_key == egui::Key::Tab;
+                if tab {
+                    ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+                }
+                let id = if tab && id == "tool.vertex" && self.tool == Tool::Vertex { "tool.select" } else { id };
                 let label = crate::shortcuts::actions().find(|a| a.0 == id).map_or("", |a| a.1);
                 let pressed = self.chord(id).split(',').map(str::trim).find(|c| crate::shortcuts::parse(c) == Some(sc)).unwrap_or_default().to_string();
                 self.note_key(pressed, label);
@@ -1447,6 +1483,23 @@ impl MapCraftApp {
             "edit.search" => self.dialogs.search = Some(crate::dialogs::CommandSearch::default()),
             "tools.transform" => self.dialogs.transform.open = true,
             "tools.move_to_pointer" => self.toggle_reposition(),
+            "transform.grab" => self.begin_grab(crate::grab::GrabMode::Move, false),
+            "transform.rotate" => self.begin_grab(crate::grab::GrabMode::Rotate, false),
+            "transform.scale" => self.begin_grab(crate::grab::GrabMode::Scale, false),
+            "transform.duplicate" => self.begin_grab(crate::grab::GrabMode::Move, true),
+            "tools.place_pivot" => self.place_pivot(),
+            "view.pivot_center" => self.set_pivot(crate::grab::Pivot::Center),
+            "view.pivot_origin" => self.set_pivot(crate::grab::Pivot::Origin),
+            "view.pivot_placed" => self.set_pivot(crate::grab::Pivot::Placed),
+            "view.local_axes" => {
+                self.prefs.update(|p| p.view.local_axes = !p.view.local_axes);
+            }
+            "view.snap_surfaces" => {
+                self.prefs.update(|p| p.view.snap_surfaces = !p.view.snap_surfaces);
+            }
+            "view.align_to_surface" => {
+                self.prefs.update(|p| p.view.align_to_surface = !p.view.align_to_surface);
+            }
             "tools.roll_cw" | "tools.roll_ccw" | "tools.pitch_cw" | "tools.pitch_ccw" | "tools.yaw_cw" | "tools.yaw_ccw" => {
                 let cam = self.hovered_pane.and_then(|i| self.panes.get(i)).or(self.panes.first()).map(|p| p.camera);
                 if let Some(axis) = cam.and_then(|c| turn_axis(&c, id)) {
@@ -2655,7 +2708,7 @@ impl eframe::App for MapCraftApp {
         let ctx = ui.ctx().clone();
         self.take_screenshot(&ctx);
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.title()));
-        self.uv_busy = self.uv_modal.is_some() || self.vertex.bevel.is_some();
+        self.uv_busy = self.uv_modal.is_some() || self.vertex.bevel.is_some() || self.grab.is_some();
         let views = || self.panes.iter().filter(|p| p.uv.is_none());
         if let Some(p) = views().find(|p| !p.camera.is_2d()).or_else(|| views().next()) {
             self.session.view_dir = if p.camera.is_2d() { -p.camera.view.axes().2 } else { p.camera.forward() };

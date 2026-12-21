@@ -33,7 +33,7 @@ pub use issues::{Fix, Issue, LINK_KEYS, Severity, is_broken_link, is_unresolved,
 pub use noise::{FractalType, HeightNoise, NoiseType};
 pub use ops::{ClipKeep, ExtrudeMode, Push, Randomize, Shape, dragged_model_scale, model_scale};
 pub use organize::{class_defaults, entities_of, fill_class_defaults, fill_trigger_materials, find_entities, is_trigger};
-pub use prefab::{expand_instance, flatten, flatten_for_game, prefab_transform};
+pub use prefab::{expand_instance, flatten, flatten_for_game, placement, prefab_transform};
 pub use session::{HistoryStep, MeshFrame, SelectMode, Session, pick_target, whole_object};
 pub use shader::{SKY_TEMPLATE, SPATIAL_TEMPLATE};
 pub use terrain::{BlendFill, Falloff, Sculpt, SculptMode};

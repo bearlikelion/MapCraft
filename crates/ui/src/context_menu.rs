@@ -159,6 +159,7 @@ impl MapCraftApp {
             self.action_item(ui, "tools.snap_to_grid", "Snap to Grid");
             self.action_item(ui, "tools.drop_to_floor", "Drop to Floor");
             ui.separator();
+            self.action_item(ui, "tools.place_pivot", "Place Pivot Here");
             self.action_item(ui, "tools.transform", "Transform…");
             self.action_item(ui, "tools.array", "Array…");
             self.action_item(ui, "tools.randomize", "Randomize…");
