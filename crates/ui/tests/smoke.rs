@@ -2631,3 +2631,26 @@ fn a_slot_holding_several_materials_unfolds_into_a_slot_for_each() {
     click(&mut h, row);
     assert!(slot(&h, &last).is_none(), "another click on the row folds them away");
 }
+
+#[test]
+fn focus_selection_frames_the_view_under_the_pointer() {
+    use mapcraft_geom::{Aabb, DVec3};
+    let (mut h, _settings) = editor();
+    h.state_mut().session_for_test().create_brush(Aabb::new(DVec3::splat(2048.0), DVec3::splat(2080.0))).unwrap();
+    h.run_steps(2);
+    let (eye, zooms) = (h.state().camera_for_test(0), h.state().zooms_for_test());
+    h.hover_at(h.state().screen_for_test(2, DVec3::ZERO));
+    h.run_steps(2);
+    h.key_press(egui::Key::F);
+    h.run_steps(2);
+    let after = h.state().zooms_for_test();
+    assert_eq!(h.state().camera_for_test(0), eye, "the 3D view stays where it was");
+    assert_ne!(after[2], zooms[2], "the Front view under the pointer frames the brush");
+    assert_eq!((after[1], after[3]), (zooms[1], zooms[3]), "the other 2D views stay put");
+
+    h.hover_at(egui::pos2(100.0, 500.0));
+    h.run_steps(2);
+    h.key_press(egui::Key::F);
+    h.run_steps(2);
+    assert_ne!(h.state().camera_for_test(0), eye, "away from the views F frames them all");
+}

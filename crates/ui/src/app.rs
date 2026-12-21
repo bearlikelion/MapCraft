@@ -786,6 +786,18 @@ impl MapCraftApp {
         self.frame_bounds(self.map_bounds().unwrap_or(Aabb::new(DVec3::splat(-256.0), DVec3::splat(256.0))));
     }
 
+    /// Frames the selection, or the whole map when nothing is selected, in the view under the pointer, else in every view.
+    fn focus_selection(&mut self) {
+        let Some(index) = self.hovered_pane else {
+            return if self.session.selection.is_empty() { self.frame_all() } else { self.frame_selection() };
+        };
+        let b = if self.session.selection.is_empty() { self.map_bounds() } else { self.selection_bounds() };
+        if let (Some(b), Some(pane)) = (b, self.panes.get_mut(index)) {
+            let size = pane.rect.size();
+            frame_camera(&mut pane.camera, &b, f64::from(size.x.min(size.y)));
+        }
+    }
+
     pub(crate) fn map_bounds(&self) -> Option<Aabb> {
         self.view_map().nodes().filter_map(|(id, _)| self.leaf_bounds(id)).reduce(|a, b| a.union(&b))
     }
@@ -1598,8 +1610,7 @@ impl MapCraftApp {
                 self.mark_changed();
             }
             "view.frame_all" => self.frame_all(),
-            "view.frame_selection" if self.session.selection.is_empty() => self.frame_all(),
-            "view.frame_selection" => self.frame_selection(),
+            "view.frame_selection" => self.focus_selection(),
             "view.find_entities" => {
                 self.bottom_tab = BottomTab::Find;
                 self.show_bottom = true;
@@ -2457,7 +2468,7 @@ impl MapCraftApp {
     fn pane_ui(&mut self, ui: &mut egui::Ui, index: usize, rect: Rect) {
         let header = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 22.0));
         let body = Rect::from_min_max(Pos2::new(rect.left(), header.bottom()), rect.max);
-        let active = ui.ctx().pointer_hover_pos().is_some_and(|p| rect.contains(p));
+        let active = ui.rect_contains_pointer(rect);
         if active {
             self.hovered_pane = Some(index);
         }
