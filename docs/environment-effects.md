@@ -21,7 +21,7 @@ Full Godot Environment parity is not implemented.
 | `fog_aerial_perspective` | Blends fog toward the procedural sky gradient, not Godot's blurred sky | Matching Environment property |
 | `tonemap_mode` 0/linear, 1/reinhardt, 2/filmic | Linear, extended Reinhardt, filmic | Matching Godot tonemappers |
 | `tonemap_mode` 3/aces | Fitted ACES preview, not an exact Godot color match | Godot ACES |
-| `tonemap_mode` 4/agx | Unsupported warning and filmic fallback | Godot AgX |
+| `tonemap_mode` 4/agx | Godot's AgX at its default white 16.29 and contrast 1.25 | Godot AgX |
 | `tonemap_exposure`, `tonemap_white` | Exposure; white normalization for Reinhardt/filmic | Matching Environment properties |
 | `adjustment_enabled`, `adjustment_brightness`, `adjustment_contrast`, `adjustment_saturation` | After-tonemap display-space adjustment | Matching Environment properties |
 | `glow_enabled`, `glow_intensity`, `glow_strength`, `glow_bloom`, `glow_hdr_threshold`, `glow_hdr_scale`, `glow_hdr_luminance_cap`, `glow_mix` | Not drawn | Matching Environment glow properties |
@@ -57,7 +57,7 @@ Godot's own renderer also varies feature availability between Forward+, Mobile a
 | SSR | Depth-pyramid tracing, hit history, rough reflection filtering and fallbacks |
 | SDFGI | Voxelization, cascaded distance fields, irradiance propagation and ray tracing |
 | Volumetric fog | Froxel volumes, light injection, integration and temporal reprojection |
-| AgX and renderer-exact ACES | Matching color-space transforms, exposure calibration and tonemap controls |
+| Renderer-exact ACES, AgX white and contrast | Matching color-space transforms, exposure calibration and tonemap controls |
 | Adjustment color-correction LUTs | Bounded LUT resources and color-grading sampling |
 | Auto exposure and camera exposure/DOF | Luminance history, CameraAttributes integration and depth-of-field passes |
 | Temporal effects and quality controls | Motion vectors, per-viewport history and renderer quality configuration |

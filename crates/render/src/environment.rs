@@ -135,8 +135,9 @@ impl EnvironmentEffects {
             Some("0" | "linear") => 0,
             Some("1" | "reinhardt") => 1,
             Some("3" | "aces") => 3,
+            Some("4" | "agx") => 4,
             Some(other) => {
-                warnings.push(format!("light_environment: tonemap_mode {other:?} is unsupported in the viewport; using filmic"));
+                warnings.push(format!("light_environment: tonemap_mode {other:?} is unsupported; using filmic"));
                 2
             }
         };
@@ -171,7 +172,7 @@ mod tests {
             ("sky_curve", "-1"),
             ("fog_color", "1 NaN 3"),
             ("ssao_enabled", "1"),
-            ("tonemap_mode", "agx"),
+            ("tonemap_mode", "sepia"),
         ] {
             e.set(key, value);
         }
@@ -228,5 +229,8 @@ mod tests {
         assert_eq!(effects.fog_density, 0.0);
         assert_eq!(effects.saturation, 0.0);
         assert!(warnings.is_empty());
+        e.set("tonemap_mode", "4");
+        let (effects, warnings) = EnvironmentEffects::read(&e, [0.5; 3]);
+        assert_eq!((effects.tonemap, warnings), (4, Vec::new()));
     }
 }

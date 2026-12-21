@@ -428,6 +428,17 @@ fn filmic(c: vec3<f32>) -> vec3<f32> {
     return t / 0.578355;
 }
 
+// Godot's AgX at its default white 16.29 and contrast 1.25; like Godot, it ignores tonemap_white.
+fn agx(c: vec3<f32>) -> vec3<f32> {
+    let inset = mat3x3<f32>(0.54481475, 0.14041695, 0.08881042, 0.3737874, 0.75413755, 0.17887176, 0.081397855, 0.1054455, 0.7323178);
+    let outset = mat3x3<f32>(1.9648874, -0.29931336, -0.16435274, -0.8559885, 1.326398, -0.23818397, -0.10889892, -0.0270846, 1.4025367);
+    let x = inset * c;
+    let s = 1.025 * (x - 0.18);
+    let shoulder = s * (1.0 + s / 324.41513) / (1.0 + s / 0.82) + 0.18;
+    let t = pow(x, vec3<f32>(1.25));
+    return outset * min(select(shoulder, t / (t + 0.53411156), x < vec3<f32>(0.18)), vec3<f32>(1.0));
+}
+
 fn tone_adjust(c: vec3<f32>) -> vec3<f32> {
     let x = max(c * globals.tonemap.y, vec3<f32>(0.0));
     let white = max(globals.tonemap.z, 0.001);
@@ -438,6 +449,7 @@ fn tone_adjust(c: vec3<f32>) -> vec3<f32> {
         case 3u: {
             result = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
         }
+        case 4u: { result = agx(x); }
         default: {}
     }
     // Adjustments operate after tonemapping in display space.

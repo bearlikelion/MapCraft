@@ -70,7 +70,7 @@
 	ground_curve(float) : "Ground horizon curve" : "0.02" : "0.001 to 1."
 	sky_energy_multiplier(float) : "Sky brightness" : "1"
 	ground_energy_multiplier(float) : "Ground brightness" : "1"
-	tonemap_mode(choices) : "Tonemapper" : 2 = [ 0 : "Linear" 1 : "Reinhardt" 2 : "Filmic" 3 : "ACES (viewport approximation)" 4 : "AgX (Godot only)" ]
+	tonemap_mode(choices) : "Tonemapper" : 2 = [ 0 : "Linear" 1 : "Reinhardt" 2 : "Filmic" 3 : "ACES (viewport approximation)" 4 : "AgX" ]
 	tonemap_exposure(float) : "Exposure" : "1" : "Before tonemapping, 0 to 64."
 	tonemap_white(float) : "White point" : "1" : "0.001 to 64; used by Filmic and Reinhardt."
 	adjustment_enabled(boolean) : "Color adjustments" : 0

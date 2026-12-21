@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use mapcraft_geom::noise::macro_variation;
 use mapcraft_geom::{Aabb, DVec2, DVec3};
 use mapcraft_map::{AntiTile, Brush, Displacement, Map, NodeKind, ROOT, TexDefaults};
-use mapcraft_render::{Camera, NoStyle, RenderMode, Renderer, SceneData, View, build_scene};
+use mapcraft_render::{Camera, EnvironmentEffects, Light, NoStyle, RenderMode, Renderer, SceneData, Sky, View, build_scene};
 
 const SIZE: u32 = 63;
 
@@ -256,4 +256,49 @@ fn flat_mode_tells_faces_apart_and_darkens_corners() {
     let mut apart = middles.clone();
     apart.sort_unstable();
     assert!(apart.windows(2).all(|w| w[1] - w[0] >= 10), "each side of the room has its own shade: {middles:?}");
+}
+
+/// Godot's AgX (`tonemap.glsl` and `environment_get_tonemap_parameters`) at white 16.29 and contrast 1.25.
+fn godot_agx(c: [f64; 3]) -> [f64; 3] {
+    const MID: f64 = 0.18;
+    let toe = (1.0 / MID - 1.0) * MID.powf(1.25);
+    let slope = 1.25 * MID.powf(0.25) * toe / (MID.powf(1.25) + toe).powi(2);
+    let w = (16.29 - MID).powi(2) / (1.0 - MID) * slope;
+    let curve = |x: f64| {
+        let s = slope * (x - MID);
+        if x < MID { x.powf(1.25) / (x.powf(1.25) + toe) } else { (s * (1.0 + s / w) / (1.0 + s / (1.0 - MID)) + MID).min(1.0) }
+    };
+    let mul = |m: [[f64; 3]; 3], v: [f64; 3]| std::array::from_fn(|r| (0..3).map(|k| m[k][r] * v[k]).sum::<f64>());
+    let inset = [
+        [0.544814746488245, 0.140416948464053, 0.0888104196149096],
+        [0.373787398372697, 0.754137554567394, 0.178871756420858],
+        [0.0813978551390581, 0.105445496968552, 0.732317823964232],
+    ];
+    let outset = [
+        [1.96488741169489, -0.299313364904742, -0.164352742528393],
+        [-0.855988495690215, 1.32639796461980, -0.238183969428088],
+        [-0.108898916004672, -0.0270845997150571, 1.40253671195648],
+    ];
+    mul(outset, mul(inset, c).map(curve))
+}
+
+#[test]
+fn agx_matches_godots_formula() {
+    let Some((device, queue)) = gpu() else {
+        println!("skipped: no GPU adapter");
+        return;
+    };
+    let mut renderer = Renderer::new(&device, &queue);
+    let target = renderer.target([SIZE, SIZE]);
+    for color in [[0.02; 3], [0.18; 3], [1.0; 3], [12.0; 3], [0.8, 0.1, 0.05], [0.1, 0.4, 3.0], [6.0, 2.0, 0.3]] {
+        let effects = EnvironmentEffects { tonemap: 4, ..Default::default() };
+        let sky = Some(Sky { top: color, horizon: color, ground: color, ambient: 1.0, effects });
+        // A sun behind the camera, since a scene without lights draws no sky colors.
+        let lights = vec![Light { pos: [0.0, 0.0, 1.0, 0.0], ..Default::default() }];
+        renderer.set_scene(&SceneData { sky, lights, ..Default::default() });
+        renderer.render(&target, &floor_camera(), RenderMode::Lit, None, &[]);
+        let got = pixel(&renderer.read_rgba(&target).unwrap(), SIZE / 2, SIZE / 2);
+        let want = godot_agx(color.map(f64::from)).map(to_srgb);
+        assert!((0..3).all(|k| (f64::from(got[k]) - want[k]).abs() <= 1.5), "{color:?}: got {got:?}, Godot gives {want:?}");
+    }
 }
