@@ -3,6 +3,9 @@ use mapcraft_geom::{DMat4, DVec2, DVec3, DVec4, WORLD_EXTENT};
 /// How much of a 2D view's depth one unit toward the viewer takes; the origin lies at 0.5.
 pub(crate) const FLAT_DEPTH: f64 = 1.0 / (WORLD_EXTENT * 8.0);
 
+/// Where a 3D view ends; it begins one unit away.
+pub(crate) const FAR: f64 = WORLD_EXTENT * 4.0;
+
 /// Which way a viewport looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum View {
@@ -75,7 +78,7 @@ impl Camera {
         let aspect = (size.x / size.y.max(1.0)).max(1e-3);
         match self.view {
             // Near and far swap places for reversed depth.
-            View::Perspective => perspective(self.fov_y.to_radians(), aspect, WORLD_EXTENT * 4.0, 1.0) * look_to(self.position, self.forward()),
+            View::Perspective => perspective(self.fov_y.to_radians(), aspect, FAR, 1.0) * look_to(self.position, self.forward()),
             _ => {
                 let (r, u, t) = self.view.axes();
                 let (sx, sy) = (2.0 * self.zoom / size.x.max(1.0), 2.0 * self.zoom / size.y.max(1.0));

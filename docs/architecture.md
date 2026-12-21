@@ -78,6 +78,7 @@ Each viewport renders into its own offscreen texture (`render::Target`, 4x MSAA)
 The scene is rebuilt from the map whenever it changes; brush faces are batched by material.
 2D views fill floors by height (`render::heights`): each pixel steps down through the surfaces under it until one has headroom, and a small picture of the whole map decides whether it has a roof and which heights the colors span.
 That picture is taken again only once a drag ends, so the colors hold still while something moves.
+Flat mode darkens corners (`render::ao`): one pass reads the view's depth to find what rises above each pixel's face, and a second blurs that and multiplies the picture, before triggers, outlines and gizmos draw.
 
 ## Open maps
 

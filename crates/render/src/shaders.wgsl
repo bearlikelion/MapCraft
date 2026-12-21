@@ -291,12 +291,19 @@ fn vs_mesh(v: MeshIn) -> MeshOut {
     return o;
 }
 
+// Flat mode's gray: each of the six ways to face has its own, and slopes blend between them.
+fn clay(n: vec3<f32>) -> f32 {
+    let toward = select(vec3<f32>(0.24, 0.38, 0.15), vec3<f32>(0.30, 0.46, 0.62), n > vec3<f32>(0.0));
+    return dot(n * n, toward);
+}
+
 @fragment
 fn fs_mesh(i: MeshOut) -> @location(0) vec4<f32> {
     if culled(i) {
         discard;
     }
-    let shade = 0.6 + 0.4 * abs(dot(normalize(i.normal), globals.light_dir.xyz));
+    let n = normalize(i.normal);
+    let shade = select(0.6 + 0.4 * abs(dot(n, globals.light_dir.xyz)), clay(n), globals.light_dir.w > 0.0);
     let c = albedo(i).color;
     return vec4<f32>(paint_overlay(c.rgb * shade, i), c.a);
 }

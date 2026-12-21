@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use mapcraft_geom::noise::macro_variation;
-use mapcraft_geom::{Aabb, DVec3};
+use mapcraft_geom::{Aabb, DVec2, DVec3};
 use mapcraft_map::{AntiTile, Brush, Displacement, Map, NodeKind, ROOT, TexDefaults};
 use mapcraft_render::{Camera, NoStyle, RenderMode, Renderer, SceneData, View, build_scene};
 
@@ -214,4 +214,46 @@ fn hex_tiles_turn_a_wide_texture_without_squashing_it() {
     // A squashed turn crowds edges along one axis, about twice as many as along the other.
     let ratio = f64::from(across) / f64::from(down);
     assert!((0.8..1.25).contains(&ratio), "round rings cross as many pixel rows as columns: {across} across, {down} down");
+}
+
+#[test]
+fn flat_mode_tells_faces_apart_and_darkens_corners() {
+    let Some((device, queue)) = gpu() else {
+        println!("skipped: no GPU adapter");
+        return;
+    };
+    let mut map = Map::new();
+    let mut e = map.edit();
+    let sides = [DVec3::X, DVec3::NEG_X, DVec3::Y, DVec3::NEG_Y, DVec3::Z, DVec3::NEG_Z];
+    // A room 512 units wide, long and high.
+    for out in sides {
+        let slab = Aabb::from_points([DVec3::splat(-272.0) + out.max(DVec3::ZERO) * 528.0, DVec3::splat(272.0) + out.min(DVec3::ZERO) * 528.0]).unwrap();
+        e.insert(ROOT, NodeKind::Brush(Brush::cuboid(slab, &TexDefaults { material: "a".into(), scale: 1.0 }))).unwrap();
+    }
+    map.apply(e.finish());
+    let mut renderer = Renderer::new(&device, &queue);
+    renderer.set_scene(&build_scene(&map, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &NoStyle, false, None));
+
+    let size = DVec2::splat(512.0);
+    let target = renderer.target([512, 512]);
+    let mut middles = Vec::new();
+    for out in sides {
+        let mut camera = Camera::new(View::Perspective);
+        (camera.yaw, camera.pitch, camera.position) = (out.y.atan2(out.x).to_degrees(), out.z * 89.0, out * -200.0);
+        renderer.render(&target, &camera, RenderMode::Flat, None, &[]);
+        let rgba = renderer.read_rgba(&target).unwrap();
+        let brightness = |p: DVec3| {
+            let at = camera.project(p, size).unwrap();
+            i32::from(rgba[(at.y as usize * 512 + at.x as usize) * 4])
+        };
+        let middle = brightness(out * 256.0);
+        for along in sides.into_iter().filter(|s| s.dot(out) == 0.0) {
+            let corner = brightness(out * 256.0 + along * 250.0);
+            assert!(corner + 15 < middle, "facing {out}, the corner toward {along} is {corner} against {middle} in the middle");
+        }
+        middles.push(middle);
+    }
+    let mut apart = middles.clone();
+    apart.sort_unstable();
+    assert!(apart.windows(2).all(|w| w[1] - w[0] >= 10), "each side of the room has its own shade: {middles:?}");
 }

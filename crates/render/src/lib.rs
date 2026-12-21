@@ -3,6 +3,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod animation;
+mod ao;
 mod camera;
 mod environment;
 mod gltf_map;
@@ -68,6 +69,7 @@ pub enum RenderMode {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Globals {
     view_proj: [[f32; 4]; 4],
+    /// w is 1 in Flat mode, whose faces shade by the way they face.
     light_dir: [f32; 4],
     /// The Lit mode's ambient color from above; w counts the lights in use.
     ambient: [f32; 4],
@@ -247,6 +249,8 @@ pub struct Target {
     flat: std::cell::Cell<Option<u64>>,
     /// Made when a 2D view first shows heights.
     plan: std::cell::OnceCell<heights::PlanTarget>,
+    /// Made when a 3D view first draws Flat.
+    ao: std::cell::OnceCell<ao::AoTarget>,
 }
 
 pub struct Renderer {
@@ -299,6 +303,7 @@ pub struct Renderer {
     rest_serial: u64,
     surveys: heights::Surveys,
     heights_look: Option<heights::Heights>,
+    ao: Option<ao::Ao>,
     /// 2D views fill floors with a color by height; off, they draw a wireframe.
     pub heights: bool,
     /// Off while a drag runs, so the colors 2D views give heights hold still until it ends.
@@ -611,6 +616,7 @@ impl Renderer {
             rest_serial: 0,
             surveys: Default::default(),
             heights_look,
+            ao: ao::Ao::new(device),
             heights: false,
             settled: true,
             units_per_meter: 39.37,
@@ -1118,7 +1124,7 @@ impl Renderer {
             })
         };
         let msaa = tex("viewport msaa", COLOR_FORMAT, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT, &[]).create_view(&Default::default());
-        let depth = tex("viewport depth", DEPTH_FORMAT, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT, &[]).create_view(&Default::default());
+        let depth = depth_texture(&self.device, size, self.ao.is_some());
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
         let texture = tex("viewport", COLOR_FORMAT, 1, usage, &[DISPLAY_FORMAT]);
         let view = texture.create_view(&Default::default());
@@ -1136,7 +1142,21 @@ impl Renderer {
             layout: &self.globals_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }],
         });
-        Target { size, msaa, depth, texture, view, display, screen, screen_view, globals, globals_bind, flat: Default::default(), plan: Default::default() }
+        Target {
+            size,
+            msaa,
+            depth,
+            texture,
+            view,
+            display,
+            screen,
+            screen_view,
+            globals,
+            globals_bind,
+            flat: Default::default(),
+            plan: Default::default(),
+            ao: Default::default(),
+        }
     }
 
     /// Copies a rendered target back as tightly packed RGBA rows, waiting for the GPU.
@@ -1215,6 +1235,7 @@ impl Renderer {
         let mut globals = Globals::unlit(camera, size, self.weight_overlay);
         globals.baked = [self.bake_unshaded.unwrap_or(0.0), 0.0, 0.0, 0.0];
         (globals.paint[1], globals.paint[2], globals.paint[3]) = (self.time, size.x as f32, size.y as f32);
+        globals.light_dir[3] = f32::from(u8::from(mode == RenderMode::Flat));
         if lit && self.lights.is_empty() {
             for (l, (dir, [r, g, b])) in globals.lights.iter_mut().zip(RIG_SUNS) {
                 *l = Light {
@@ -1304,7 +1325,8 @@ impl Renderer {
             // Shaded faces draw in a second pass, so their screen texture can hold everything drawn before them.
             let shaded: Vec<(&Batch, &GodotShader)> =
                 self.batches().filter(|b| solid && !(baked && b.brush)).filter_map(|b| Some((b, self.godot_for(b.key.shader?).ok()?))).collect();
-            let mut pass = begin_pass(&mut encoder, target, Some(bg), !shaded.is_empty());
+            let ao = self.ao.as_ref().filter(|_| solid && mode == RenderMode::Flat);
+            let mut pass = begin_pass(&mut encoder, target, Some(bg), !shaded.is_empty() || ao.is_some());
             let godot_sky = self.godot_for(ROOT).ok().filter(|_| solid && self.show_sky);
             if let Some(p) = godot_sky {
                 self.bind_godot(&mut pass, p, None);
@@ -1393,12 +1415,17 @@ impl Renderer {
             if !shaded.is_empty() {
                 drop(pass);
                 encoder.copy_texture_to_texture(target.texture.as_image_copy(), target.screen.as_image_copy(), target.texture.size());
-                pass = begin_pass(&mut encoder, target, None, false);
+                pass = begin_pass(&mut encoder, target, None, ao.is_some());
                 for (batch, shader) in &shaded {
                     self.bind_godot(&mut pass, shader, Some(&target.screen_view));
                     pass.set_vertex_buffer(0, batch.buffer.slice(..));
                     pass.draw(0..batch.count, 0..1);
                 }
+            }
+            if let Some(ao) = ao {
+                drop(pass);
+                ao.darken(&self.device, &self.queue, &mut encoder, target, camera, self.units_per_meter);
+                pass = begin_pass(&mut encoder, target, None, false);
             }
             for batch in self.parts.iter().flat_map(|p| &p.decals).filter(|_| solid && mode != RenderMode::Flat) {
                 let Some(pipeline) = self.decal_pipelines.get(&lit) else { continue };
@@ -1550,6 +1577,23 @@ fn begin_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, target: &'a Target, cle
     });
     pass.set_bind_group(0, &target.globals_bind, &[]);
     pass
+}
+
+/// A view's depth; `read` lets shaders read it too.
+fn depth_texture(device: &wgpu::Device, size: [u32; 2], read: bool) -> wgpu::TextureView {
+    let read = if read { wgpu::TextureUsages::TEXTURE_BINDING } else { wgpu::TextureUsages::empty() };
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("viewport depth"),
+            size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: SAMPLES,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | read,
+            view_formats: &[],
+        })
+        .create_view(&Default::default())
 }
 
 /// Repeating texture sampling with mipmaps; `pixelated` magnifies without smoothing.
