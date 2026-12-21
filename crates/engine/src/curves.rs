@@ -29,7 +29,7 @@ fn in_curve_group(map: &Map, id: NodeId) -> bool {
 
 fn fragment(e: &Edit, id: NodeId, depth: usize) -> Option<Fragment> {
     let n = e.node(id).filter(|_| depth < 64)?;
-    Some(Fragment { kind: n.kind.clone(), children: n.children.iter().filter_map(|c| fragment(e, *c, depth + 1)).collect(), hidden: false, shader: None })
+    Some(Fragment::new(n.kind.clone(), n.children.iter().filter_map(|c| fragment(e, *c, depth + 1)).collect()))
 }
 
 fn profiles(e: &Edit, faces: &[(NodeId, FaceId)]) -> Result<Vec<Profile>, EngineError> {
@@ -110,9 +110,7 @@ fn copies(src: Vec<Fragment>, places: Vec<DMat4>) -> Result<Vec<(DMat4, Vec<Frag
 
 /// What `op` builds from the sources as `e` sees them: nodes and the move that places them.
 fn build(e: &Edit, op: &CurveOp) -> Result<Vec<(DMat4, Vec<Fragment>)>, EngineError> {
-    let brushes = |b: Vec<mapcraft_map::Brush>| {
-        vec![(DMat4::IDENTITY, b.into_iter().map(|b| Fragment { kind: NodeKind::Brush(b), children: Vec::new(), hidden: false, shader: None }).collect())]
-    };
+    let brushes = |b: Vec<mapcraft_map::Brush>| vec![(DMat4::IDENTITY, b.into_iter().map(|b| Fragment::new(NodeKind::Brush(b), Vec::new())).collect())];
     // The bound sources go to the path's start as it is now, so the result follows the path.
     let place = |p: &Path, bind: &DMat4, c: DVec3| -> Result<DMat4, EngineError> {
         Ok(curve::start_frame(p).map_err(EngineError::Refused)? * *bind * DMat4::from_translation(-c))

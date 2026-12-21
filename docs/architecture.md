@@ -80,6 +80,7 @@ The scene is rebuilt from the map whenever it changes; brush faces are batched b
 ## Open maps
 
 `ui::tabs` keeps one `Session` per open map; the shown one is the app's own, and the others wait with their cameras, selection and undo history.
+A copy is a `.mcmap` fragment (`format::Clip`) on the system clipboard, so it pastes into any open map or another MapCraft window.
 
 ## Undo
 

@@ -407,35 +407,73 @@ pub struct Fragment {
     pub hidden: bool,
     /// The node's embedded shader and its parameters.
     pub shader: Option<(String, mapcraft_map::ShaderParams)>,
+    /// The copied node's own id, for links between copied nodes.
+    pub id: Option<NodeId>,
+    pub tags: Vec<TagId>,
 }
 
-/// The subtrees under `roots` as clipboard text.
-pub fn fragment_to_string(map: &Map, roots: &[NodeId]) -> Result<String, FormatError> {
+impl Fragment {
+    pub fn new(kind: NodeKind, children: Vec<Fragment>) -> Self {
+        Self { kind, children, hidden: false, shader: None, id: None, tags: Vec::new() }
+    }
+}
+
+/// Copied nodes and what they need in another map.
+#[derive(Clone, Debug)]
+pub struct Clip {
+    pub nodes: Vec<Fragment>,
+    /// Names the open map they came from.
+    pub from: String,
+    /// Where that map is saved, for the prefab paths relative to it.
+    pub map: Option<String>,
+    /// The tags they carry and the tags above those.
+    pub tags: Vec<Tag>,
+}
+
+/// The subtrees under `roots` as clipboard text; see [`Clip`] for `from` and `path`.
+pub fn clip_to_string(map: &Map, roots: &[NodeId], from: &str, path: Option<&str>) -> Result<String, FormatError> {
     let nodes = roots.iter().map(|id| node_value(map, map, *id, &mut Derived::default())).collect::<Result<Vec<_>, _>>()?;
+    let mut used: BTreeSet<TagId> = roots.iter().flat_map(|id| map.subtree(*id)).filter_map(|id| map.get(id)).flat_map(|n| n.tags.iter().copied()).collect();
+    loop {
+        let above: Vec<TagId> = map.tags.iter().filter(|t| used.contains(&t.id)).filter_map(|t| t.parent).filter(|p| !used.contains(p)).collect();
+        if above.is_empty() {
+            break;
+        }
+        used.extend(above);
+    }
+    let tags: Vec<&Tag> = map.tags.iter().filter(|t| used.contains(&t.id)).collect();
     let mut out = String::new();
-    write_value(&json!({ "format": CLIPBOARD_FORMAT, "nodes": nodes }), 0, &mut out);
+    write_value(&json!({ "format": CLIPBOARD_FORMAT, "from": from, "map": path, "tags": tags, "nodes": nodes }), 0, &mut out);
     Ok(out)
 }
 
-pub fn fragment_from_str(text: &str) -> Result<Vec<Fragment>, FormatError> {
+pub fn clip_from_str(text: &str) -> Result<Clip, FormatError> {
     #[derive(Deserialize)]
-    struct Clip {
+    struct File {
         format: String,
+        #[serde(default)]
+        from: String,
+        #[serde(default)]
+        map: Option<String>,
+        #[serde(default)]
+        tags: Vec<Tag>,
         nodes: Vec<FileNode>,
     }
     fn convert(f: FileNode) -> Fragment {
         Fragment {
             kind: f.kind,
             children: f.sources.into_iter().chain(f.children.into_iter().filter(|c| !c.derived)).map(convert).collect(),
-            hidden: false,
+            hidden: f.hidden,
             shader: f.shader.map(|s| (s, f.shader_params)),
+            id: Some(f.id),
+            tags: f.tags,
         }
     }
-    let clip: Clip = serde_json::from_str(text)?;
+    let clip: File = serde_json::from_str(text)?;
     if clip.format != CLIPBOARD_FORMAT {
         return Err(FormatError::NotMcmap(format!("clipboard format is {:?}", clip.format)));
     }
-    Ok(clip.nodes.into_iter().map(convert).collect())
+    Ok(Clip { nodes: clip.nodes.into_iter().map(convert).collect(), from: clip.from, map: clip.map, tags: clip.tags })
 }
 
 pub fn load(path: &Path) -> Result<MapFile, FormatError> {
@@ -637,13 +675,13 @@ mod tests {
     fn clipboard_round_trip() {
         let file = sample();
         let roots: Vec<NodeId> = file.map.get(ROOT).unwrap().children.clone();
-        let text = fragment_to_string(&file.map, &roots).unwrap();
-        let frags = fragment_from_str(&text).unwrap();
+        let text = clip_to_string(&file.map, &roots, "here", None).unwrap();
+        let frags = clip_from_str(&text).unwrap().nodes;
         assert_eq!(frags.len(), roots.len());
         assert!(matches!(frags[0].kind, NodeKind::Layer(_)));
         assert_eq!(frags[0].children.len(), 1);
-        assert!(fragment_from_str("{\"format\":\"other\",\"nodes\":[]}").is_err());
-        assert!(fragment_from_str("garbage").is_err());
+        assert!(clip_from_str("{\"format\":\"other\",\"nodes\":[]}").is_err());
+        assert!(clip_from_str("garbage").is_err());
     }
 
     #[test]

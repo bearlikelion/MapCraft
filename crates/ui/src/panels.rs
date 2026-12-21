@@ -723,6 +723,19 @@ impl MapCraftApp {
                             action = Some((id, "editable"));
                         }
                     }
+                    ui.separator();
+                    let items = [
+                        ("cut", "edit.cut", "Cut"),
+                        ("copy", "edit.copy", "Copy"),
+                        ("paste", "edit.paste", "Paste"),
+                        ("duplicate", "edit.duplicate", "Duplicate"),
+                    ];
+                    for (what, act, label) in items {
+                        let item = icons::action_button(act, label).shortcut_text(icons::chord_text(self.chord(act)));
+                        if (id != ROOT || what == "paste") && ui.add(item).clicked() {
+                            action = Some((id, what));
+                        }
+                    }
                     if id != ROOT && ui.add(icons::button(Some("trash_can"), "Delete")).clicked() {
                         action = Some((id, "delete"));
                     }
@@ -817,6 +830,13 @@ impl MapCraftApp {
             "delete" => {
                 self.session.selection = BTreeSet::from([id]);
                 self.run_command("edit.delete");
+            }
+            "paste" => self.ask_paste(Some(id), false),
+            "cut" | "copy" | "duplicate" => {
+                if !self.session.selection.contains(&id) {
+                    self.session.selection = BTreeSet::from([id]);
+                }
+                self.run_action(&format!("edit.{what}"));
             }
             _ => {}
         }

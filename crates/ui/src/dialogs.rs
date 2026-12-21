@@ -420,10 +420,11 @@ impl MapCraftApp {
                 edit = ui.button("Edit in Preferences").clicked();
             });
             let needle = self.dialogs.shortcut_filter.to_lowercase();
-            const FIXED: [(&str, &str); 46] = [
+            const FIXED: [(&str, &str); 47] = [
                 ("Copy, or copy the active face in the Face tool", "Ctrl+C"),
                 ("Cut", "Ctrl+X"),
                 ("Paste, or paste a face on the picked faces in the Face tool", "Ctrl+V"),
+                ("Paste where it was copied, in this map or another tab's", "Ctrl+Shift+V"),
                 ("Keep a grab, turn or scale to an axis, or with Shift to the other two", "X, Y, Z"),
                 ("Move, turn or scale by an exact amount", "Type a number during a grab"),
                 ("Apply a grab, turn or scale", "Click, Enter"),

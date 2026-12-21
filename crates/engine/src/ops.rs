@@ -1,7 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
+use mapcraft_format::Clip;
 use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec2, DVec3, Plane, Solid, Winding, convex_hull, convex_hull_within};
-use mapcraft_map::{Brush, BrushError, Decal, Edit, Entity, Face, FaceId, Group, NodeId, NodeKind, ROOT, TexDefaults, decal};
+use mapcraft_map::{Brush, BrushError, Decal, Edit, Entity, Face, FaceId, Group, NodeId, NodeKind, ROOT, Tag, TagId, TexDefaults, decal};
 
 use crate::{EngineError, Session, is_trigger};
 
@@ -258,6 +260,7 @@ fn fragments_box(frags: &[mapcraft_format::Fragment]) -> Option<Aabb> {
 /// the new top-level nodes.
 pub(crate) fn insert_fragments(e: &mut Edit, parent: NodeId, frags: Vec<mapcraft_format::Fragment>, m: &DMat4, lock: bool) -> Result<Vec<NodeId>, EngineError> {
     let mut roots = Vec::new();
+    let mut ids: BTreeMap<NodeId, NodeId> = BTreeMap::new();
     let mut stack: Vec<(mapcraft_format::Fragment, NodeId, bool)> = frags.into_iter().rev().map(|f| (f, parent, true)).collect();
     while let Some((frag, parent, root)) = stack.pop() {
         if matches!(frag.kind, NodeKind::World(_)) {
@@ -274,15 +277,42 @@ pub(crate) fn insert_fragments(e: &mut Edit, parent: NodeId, frags: Vec<mapcraft
         };
         let id = e.insert(parent, kind)?;
         crate::shader::put_shader(e, id, frag.shader)?;
-        if frag.hidden {
-            e.update(id, |h, _, _, _| *h = true)?;
+        if frag.hidden || !frag.tags.is_empty() {
+            e.update(id, |h, _, t, _| (*h, *t) = (frag.hidden, frag.tags))?;
         }
+        ids.extend(frag.id.map(|old| (old, id)));
         if root {
             roots.push(id);
         }
         stack.extend(frag.children.into_iter().rev().map(|c| (c, id, false)));
     }
+    // A linked copy inserted with its original follows the new one.
+    for id in ids.values() {
+        let Some(NodeKind::Group(g)) = e.node(*id).map(|n| &n.kind) else { continue };
+        let Some((link, source)) = g.link.as_deref().and_then(|l| Some((*l, *ids.get(&l.source?)?))) else { continue };
+        let link = Some(Box::new(mapcraft_map::Link { source: Some(source), ..link }));
+        e.set_kind(*id, NodeKind::Group(Group { link, ..g.clone() }))?;
+    }
     Ok(roots)
+}
+
+/// Adds the copied tags that `have` lacks, matched by name, and returns the id each one has there.
+fn merge_tags(have: &mut Vec<Tag>, copied: &[Tag]) -> BTreeMap<TagId, TagId> {
+    let mut ids = BTreeMap::new();
+    let old = have.len();
+    for t in copied {
+        let found = have.iter().find(|h| h.id == t.id && h.name == t.name).or_else(|| have.iter().find(|h| h.name == t.name)).map(|h| h.id);
+        let id = found.unwrap_or_else(|| {
+            let id = TagId(have.iter().map(|h| h.id.0).max().unwrap_or(0).saturating_add(1));
+            have.push(Tag { id, ..t.clone() });
+            id
+        });
+        ids.insert(t.id, id);
+    }
+    for t in have.iter_mut().skip(old) {
+        t.parent = t.parent.and_then(|p| ids.get(&p).copied());
+    }
+    ids
 }
 
 impl Session {
@@ -673,38 +703,104 @@ impl Session {
     pub fn copy_selection(&self) -> Result<String, EngineError> {
         let sel = self.require_selection()?;
         let roots: Vec<NodeId> = sel.iter().copied().filter(|id| !self.map.ancestors(*id).iter().any(|a| self.selection.contains(a))).collect();
-        Ok(mapcraft_format::fragment_to_string(&self.map, &roots)?)
+        let copied: BTreeSet<NodeId> = roots.iter().flat_map(|id| self.map.subtree(*id)).collect();
+        // A linked copy whose original stays behind takes what it shows along, for maps without that original.
+        let stray = copied.iter().any(|id| mapcraft_map::link::copy_of(&self.map, *id).is_some_and(|(source, _)| !copied.contains(&source)));
+        let filled = stray.then(|| {
+            let mut map = self.map.clone();
+            mapcraft_map::link::expand(&mut map, &mut BTreeMap::new());
+            let real: Vec<(NodeId, Group)> = map.nodes().filter_map(|(id, _)| Some((id, mapcraft_map::link::made_real(&map, id)?))).collect();
+            let mut e = map.edit();
+            for (id, g) in real {
+                let link = e.node(id).and_then(|n| if let NodeKind::Group(g) = &n.kind { g.link.clone() } else { None });
+                let _ = e.set_kind(id, NodeKind::Group(Group { link, ..g }));
+            }
+            let c = e.finish();
+            map.apply(c);
+            map
+        });
+        let prefabs = copied.iter().any(|id| self.map.get(*id).is_some_and(|n| matches!(n.kind, NodeKind::Prefab(_))));
+        let path = self.path.as_deref().filter(|_| prefabs).and_then(Path::to_str);
+        Ok(mapcraft_format::clip_to_string(filled.as_ref().unwrap_or(&self.map), &roots, &self.token, path)?)
     }
 
-    /// The box what this clipboard text carries fills, so a paste can be aimed at the pointer.
-    pub fn clipboard_bounds(text: &str) -> Result<Option<Aabb>, EngineError> {
-        Ok(fragments_box(&mapcraft_format::fragment_from_str(text)?))
+    /// The box the copied nodes fill, so a paste can be aimed at the pointer.
+    pub fn clip_bounds(clip: &Clip) -> Option<Aabb> {
+        fragments_box(&clip.nodes)
+    }
+
+    /// Whether `clip` was copied from this map as it is open now.
+    pub fn copied_here(&self, clip: &Clip) -> bool {
+        clip.from == self.token
     }
 
     /// Pastes clipboard text offset by `delta` and selects the copies.
     pub fn paste(&mut self, text: &str, delta: DVec3) -> Result<(), EngineError> {
-        let frags = mapcraft_format::fragment_from_str(text)?;
-        let parent = self.paste_parent(&frags);
+        self.paste_clip(mapcraft_format::clip_from_str(text)?, delta, None)
+    }
+
+    /// Pastes `clip` in `into`, or the nearest node above it that can hold it; `None` leaves the place to the active parent and the selection.
+    pub fn paste_clip(&mut self, clip: Clip, delta: DVec3, into: Option<NodeId>) -> Result<(), EngineError> {
+        let parent = self.paste_parent(&clip.nodes, into);
+        let here = self.copied_here(&clip);
+        let mut tags = self.map.tags.clone();
+        let tag_ids = merge_tags(&mut tags, &clip.tags);
+        let mut nodes = clip.nodes;
+        let mut ids = BTreeSet::new();
+        let mut open: Vec<&mapcraft_format::Fragment> = nodes.iter().collect();
+        while let Some(f) = open.pop() {
+            ids.extend(f.id);
+            open.extend(&f.children);
+        }
+        let from = clip.map.as_deref().filter(|_| !here).map(Path::new);
+        let mut open: Vec<&mut mapcraft_format::Fragment> = nodes.iter_mut().collect();
+        open.iter_mut().for_each(|f| f.hidden = false);
+        while let Some(f) = open.pop() {
+            f.tags = f.tags.iter().filter_map(|t| tag_ids.get(t).copied()).collect();
+            match &mut f.kind {
+                NodeKind::Group(g) => match g.link.as_ref().and_then(|l| l.source) {
+                    Some(source) if ids.contains(&source) || (here && self.map.get(source).is_some()) => {
+                        f.children.clear();
+                        (g.boolean, g.mirror) = (false, None);
+                    }
+                    Some(_) => g.link = None,
+                    None => {}
+                },
+                NodeKind::Prefab(p) => {
+                    if let Some(path) = from.and_then(|from| craft_docpath::resolve_absolute(&p.path, Some(from)).ok()) {
+                        p.path = self.relative_path(&path);
+                    }
+                }
+                _ => {}
+            }
+            open.extend(&mut f.children);
+        }
         let mut e = self.map.edit();
-        let roots = insert_fragments(&mut e, parent, frags, &DMat4::from_translation(delta), self.texture_lock)?;
+        if tags.len() != self.map.tags.len() {
+            e.set_tags(tags);
+        }
+        let roots = insert_fragments(&mut e, parent, nodes, &DMat4::from_translation(delta), self.texture_lock)?;
         let c = e.finish();
         self.apply("Paste", c);
         self.selection = roots.into_iter().collect();
         Ok(())
     }
 
-    /// Where pasted `frags` go: the active parent once one is set, else beside the selection when its nodes share a parent that can hold them.
-    fn paste_parent(&self, frags: &[mapcraft_format::Fragment]) -> NodeId {
-        if self.active_parent != ROOT {
-            return self.active_parent;
+    /// Where pasted `frags` go: `into` or the active parent once one is set, else beside the selection when its nodes share a parent that can hold them.
+    fn paste_parent(&self, frags: &[mapcraft_format::Fragment], into: Option<NodeId>) -> NodeId {
+        let holds = |id: &NodeId| {
+            self.map.get(*id).is_some_and(|p| {
+                let built =
+                    matches!(&p.kind, NodeKind::Group(g) if g.generator.is_some() || g.curve.is_some() || g.link.as_ref().is_some_and(|l| l.source.is_some()));
+                !built && frags.iter().filter(|f| !matches!(f.kind, NodeKind::World(_))).all(|f| p.kind.can_contain(&f.kind))
+            })
+        };
+        if let Some(id) = into.or((self.active_parent != ROOT).then_some(self.active_parent)) {
+            return std::iter::once(id).chain(self.map.ancestors(id)).find(holds).unwrap_or(ROOT);
         }
         let mut parents = self.selection.iter().map(|id| self.map.get(*id).and_then(|n| n.parent));
         let Some(Some(first)) = parents.next() else { return ROOT };
-        let holds = self.map.get(first).is_some_and(|p| {
-            let built = matches!(&p.kind, NodeKind::Group(g) if g.generator.is_some() || g.curve.is_some());
-            !built && frags.iter().filter(|f| !matches!(f.kind, NodeKind::World(_))).all(|f| p.kind.can_contain(&f.kind))
-        });
-        if holds && parents.all(|p| p == Some(first)) { first } else { ROOT }
+        if holds(&first) && parents.all(|p| p == Some(first)) { first } else { ROOT }
     }
 
     /// Edits every selected face in one undo step.
@@ -1884,13 +1980,14 @@ mod tests {
         let b = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
         s.selection = BTreeSet::from([b]);
         let text = s.copy_selection().unwrap();
-        assert_eq!(Session::clipboard_bounds(&text).unwrap().map(|b| b.center()), Some(DVec3::splat(32.0)), "the middle of the copied brush");
+        let middle = |text: &str| Session::clip_bounds(&mapcraft_format::clip_from_str(text).unwrap()).unwrap().center();
+        assert_eq!(middle(&text), DVec3::splat(32.0), "the middle of the copied brush");
         let aim = DVec3::new(200.0, 100.0, 0.0);
-        s.paste(&text, aim - Session::clipboard_bounds(&text).unwrap().unwrap().center()).unwrap();
+        s.paste(&text, aim - middle(&text)).unwrap();
         let pasted = *s.selection.iter().next().unwrap();
         assert_ne!(pasted, b);
         assert_eq!(s.map.get(pasted).unwrap().kind.brush().unwrap().bounds().unwrap().center(), aim, "and the paste lands there");
-        assert!(Session::clipboard_bounds("not mapcraft at all").is_err(), "text that is not MapCraft's asks for nothing");
+        assert!(s.paste("not mapcraft at all", aim).is_err(), "text that is not MapCraft's asks for nothing");
     }
 
     #[test]
@@ -1914,6 +2011,71 @@ mod tests {
         s.selection = BTreeSet::from([b]);
         s.paste(&text, DVec3::Y * 128.0).unwrap();
         assert_eq!(parent(&s), vec![Some(layer)], "a chosen parent for new objects still wins");
+    }
+
+    #[test]
+    fn a_paste_in_another_map_keeps_what_the_nodes_carry() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("project.godot"), "").unwrap();
+        let (mut a, mut b) = (Session::default(), Session::default());
+        a.path = Some(dir.path().join("maps/a.mcmap"));
+        b.path = Some(dir.path().join("maps/deep/b.mcmap"));
+        // The same ids mean other nodes in the other map.
+        for i in 0..8 {
+            b.create_brush(Aabb::new(DVec3::splat(500.0), DVec3::splat(564.0 + f64::from(i)))).unwrap();
+        }
+        b.selection.clear();
+        b.create_tag("Lights").unwrap();
+
+        let layer = a.create_layer("Course").unwrap();
+        a.active_parent = layer;
+        let brush = a.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+        let original = a.group_selection().unwrap();
+        let copy = a.duplicate_linked(DVec3::X * 128.0).unwrap();
+        a.insert_prefab("../prefabs/gate.mcmap", DVec3::Z * 32.0).unwrap();
+        a.selection = BTreeSet::from([brush]);
+        let ramps = a.create_tag("Ramps").unwrap();
+        let mut tags = a.map.tags.clone();
+        tags.push(Tag { id: TagId(9), name: "Stage 1".into(), color: None, parent: None, hidden: false });
+        tags.iter_mut().filter(|t| t.id == ramps).for_each(|t| t.parent = Some(TagId(9)));
+        a.edit_tags(tags, "Edit tags").unwrap();
+        a.set_hidden(&[brush], true).unwrap();
+
+        a.selection = BTreeSet::from([layer]);
+        let whole = a.copy_selection().unwrap();
+        b.active_parent = b.create_layer("Mine").unwrap();
+        b.paste(&whole, DVec3::ZERO).unwrap();
+        let pasted = *b.selection.iter().next().unwrap();
+        let node = |s: &Session, id: NodeId| s.map.get(id).unwrap().clone();
+        assert_eq!(node(&b, pasted).parent, Some(ROOT), "a layer cannot go inside the active layer");
+        let kids = node(&b, pasted).children;
+        assert_eq!(kids.len(), 3);
+        let source = |s: &Session, id| mapcraft_map::link::copy_of(&s.map, id).map(|l| l.0);
+        assert_eq!(source(&b, kids[1]), Some(kids[0]), "the copy follows the pasted original");
+        let inner = node(&b, node(&b, kids[0]).children[0]);
+        assert!(inner.hidden, "what was hidden in it stays hidden");
+        let name = |s: &Session, id: TagId| s.map.tags.iter().find(|t| t.id == id).map(|t| (t.name.clone(), t.parent)).unwrap();
+        let (tag, above) = name(&b, inner.tags[0]);
+        assert_eq!((tag.as_str(), name(&b, above.unwrap()).0.as_str()), ("Ramps", "Stage 1"));
+        assert_eq!(b.map.tags.len(), 3);
+        assert!(matches!(node(&b, kids[2]).kind, NodeKind::Prefab(p) if p.path == "../../prefabs/gate.mcmap"), "the prefab is found from the other folder");
+        b.undo();
+        assert_eq!(b.map.tags.len(), 1, "one undo takes the tags back too");
+
+        a.selection = BTreeSet::from([copy]);
+        let alone = a.copy_selection().unwrap();
+        assert!(!alone.contains("a.mcmap"), "a path is written only for prefabs");
+        b.paste(&alone, DVec3::ZERO).unwrap();
+        let real = *b.selection.iter().next().unwrap();
+        assert_eq!(source(&b, real), None);
+        assert_eq!(
+            b.map.get(node(&b, real).children[0]).unwrap().kind.brush().unwrap().bounds().unwrap().min,
+            DVec3::X * 128.0,
+            "without its original it is real"
+        );
+        a.paste(&alone, DVec3::ZERO).unwrap();
+        let again = *a.selection.iter().next().unwrap();
+        assert_eq!((source(&a, again), node(&a, again).children.len()), (Some(original), 0), "in its own map it still follows the original");
     }
 
     #[test]

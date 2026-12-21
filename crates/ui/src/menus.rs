@@ -27,10 +27,15 @@ const EDIT: &[Row] = &[
     Item("edit.undo_selection"),
     Item("edit.redo_selection"),
     Separator,
+    Item("edit.cut"),
+    Item("edit.copy"),
+    Item("edit.paste"),
+    Item("edit.paste_in_place"),
+    Item("view.paste_at_pointer"),
+    Separator,
     Item("edit.duplicate"),
     Item("edit.duplicate_linked"),
     Item("edit.delete"),
-    Item("view.paste_at_pointer"),
     Separator,
     Item("edit.select_all"),
     Item("edit.select_none"),
@@ -226,6 +231,7 @@ impl MapCraftApp {
             "tools.transform" | "tools.move_to_pointer" | "tools.array" | "tools.randomize" | "prefab.save" | "prefab.make_local" => {
                 !self.session.selection.is_empty()
             }
+            "edit.cut" | "edit.copy" => !self.session.selection.is_empty() || self.tool == crate::viewport::Tool::Face,
             "transform.grab" | "transform.rotate" | "transform.scale" | "transform.duplicate" => !self.session.selection.is_empty(),
             "file.revert" => self.session.path.is_some(),
             "file.refresh_port" => self.project.plugins.iter().flat_map(|p| &p.manifest.importers).any(|i| self.ports(i)),

@@ -2628,6 +2628,7 @@ dependencies = [
 name = "mapcraft-engine"
 version = "0.8.1"
 dependencies = [
+ "craft-docpath",
  "fastnoise-lite",
  "mapcraft-fgd",
  "mapcraft-format",

@@ -232,6 +232,27 @@ fn boolean_groups_switch_in_the_inspector_and_export_only_their_result() {
 }
 
 #[test]
+fn copies_paste_into_the_map_of_another_tab() {
+    let (mut h, settings) = editor();
+    let (a, b) = (settings.path().join("a.mcmap"), settings.path().join("b.mcmap"));
+    saved_map(&a, 3);
+    saved_map(&b, 1);
+    drop_file(&mut h, &a);
+    let s = h.state_mut().session_for_test();
+    s.select_all();
+    let group = s.group_selection().unwrap();
+    let (tree, middle) = (s.map.subtree(group).len(), s.selection_center());
+    let text = s.copy_selection().unwrap();
+    drop_file(&mut h, &b);
+    assert_eq!(h.state().tabs_for_test(), (vec!["a".into(), "b".into()], 1));
+    let before = h.state().node_count_for_test();
+    h.event(egui::Event::Paste(text));
+    h.run_steps(2);
+    assert_eq!(h.state().node_count_for_test(), before + tree, "the whole group lands in the other map");
+    assert_eq!(h.state_mut().session_for_test().selection_center(), middle, "with the pointer over no view it keeps its place");
+}
+
+#[test]
 fn a_live_array_is_made_in_the_dialog_and_a_group_switches_in_the_inspector() {
     use mapcraft_map::{CurveOp, NodeKind, Operation};
     let (mut h, settings) = editor();

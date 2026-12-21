@@ -99,6 +99,14 @@ pub(crate) struct CompileJob {
     log: Vec<String>,
 }
 
+/// A paste a menu asked for, waiting for the clipboard's text.
+struct PasteTo {
+    /// The scene tree row the menu was opened on.
+    into: Option<NodeId>,
+    in_place: bool,
+    asked: std::time::Instant,
+}
+
 /// A leak trail from a compiler's point file, and the point the camera last flew to.
 pub(crate) struct Pointfile {
     pub points: Vec<DVec3>,
@@ -186,6 +194,10 @@ pub struct MapCraftApp {
     pub(crate) cursor_world: Option<DVec3>,
     /// Which view the pointer was last over and what world point that is, so a paste can land there.
     pub(crate) paste_spot: Option<(usize, Rect, Pos2)>,
+    /// How to do the paste a menu asked for.
+    paste_to: Option<PasteTo>,
+    /// Asks the system for the clipboard event a menu item stands for.
+    clip_ask: Option<egui::ViewportCommand>,
     /// Move to Pointer is carrying a preview of the selection: the shift that sets it down under the pointer.
     pub(crate) reposition: Option<DVec3>,
     /// A move, turn or stretch of the selection that follows the pointer.
@@ -419,6 +431,8 @@ impl MapCraftApp {
             clip_view: None,
             cursor_world: None,
             paste_spot: None,
+            paste_to: None,
+            clip_ask: None,
             reposition: None,
             grab: None,
             pivot_point: None,
@@ -1473,6 +1487,10 @@ impl MapCraftApp {
             "edit.search" => self.dialogs.search = Some(crate::dialogs::CommandSearch::default()),
             "tools.transform" => self.dialogs.transform.open = true,
             "tools.move_to_pointer" => self.toggle_reposition(),
+            "edit.cut" => self.clip_ask = Some(egui::ViewportCommand::RequestCut),
+            "edit.copy" => self.clip_ask = Some(egui::ViewportCommand::RequestCopy),
+            "edit.paste" => self.ask_paste(None, false),
+            "edit.paste_in_place" => self.ask_paste(None, true),
             "transform.grab" => self.begin_grab(crate::grab::GrabMode::Move, false),
             "transform.rotate" => self.begin_grab(crate::grab::GrabMode::Rotate, false),
             "transform.scale" => self.begin_grab(crate::grab::GrabMode::Scale, false),
@@ -1746,7 +1764,15 @@ impl MapCraftApp {
     /// The chord shown next to an action in menus.
     pub(crate) fn chord(&self, id: &str) -> String {
         let p = self.prefs.get();
-        crate::shortcuts::chord(id, p.keymap, &p.shortcuts).unwrap_or_default()
+        // These arrive from the system as clipboard events, not as keys.
+        let fixed = match id {
+            "edit.cut" => "Ctrl+X",
+            "edit.copy" => "Ctrl+C",
+            "edit.paste" => "Ctrl+V",
+            "edit.paste_in_place" => "Ctrl+Shift+V",
+            _ => "",
+        };
+        crate::shortcuts::chord(id, p.keymap, &p.shortcuts).unwrap_or(fixed.into())
     }
 
     /// Remembers the active picked face's material and alignment for pasting.
@@ -1794,26 +1820,61 @@ impl MapCraftApp {
                     }
                     Err(e) => self.status = e.to_string(),
                 },
-                egui::Event::Paste(text) => {
-                    let g = self.session.grid;
-                    let shift = self.paste_shift(&text).unwrap_or(DVec3::new(g, g, 0.0));
-                    if let Err(e) = self.session.paste(&text, shift) {
-                        self.status = format!("Cannot paste: {e}");
-                    }
-                    self.mark_changed();
-                }
+                egui::Event::Paste(text) => self.paste_text(ctx, &text),
                 _ => {}
             }
         }
     }
 
-    /// The shift that puts the clipboard's middle under the pointer in 2D, or its bottom on the face under it in 3D.
-    fn paste_shift(&self, text: &str) -> Option<DVec3> {
-        if !self.prefs.get().view.paste_at_pointer {
-            return None;
+    fn paste_text(&mut self, ctx: &egui::Context, text: &str) {
+        let in_place = ctx.input(|i| i.modifiers.shift);
+        // A paste asked for from a menu comes back as an event a frame later, or never when the clipboard is empty.
+        let asked = self.paste_to.take().filter(|p| p.asked.elapsed().as_secs_f32() < 1.0);
+        let clip = match mapcraft_format::clip_from_str(text) {
+            Ok(clip) => clip,
+            Err(e) => {
+                self.status = format!("Cannot paste: {e}");
+                return;
+            }
+        };
+        let here = self.session.copied_here(&clip);
+        let shift = if in_place || asked.as_ref().is_some_and(|p| p.in_place) {
+            DVec3::ZERO
+        } else {
+            // What comes from another map keeps its place there unless the pointer says where it goes.
+            let step = if here { self.session.grid } else { 0.0 };
+            self.paste_shift(&clip).unwrap_or(DVec3::new(step, step, 0.0))
+        };
+        match self.session.paste_clip(clip, shift, asked.and_then(|p| p.into)) {
+            Ok(()) if !here => self.note_pasted_materials(),
+            Ok(()) => {}
+            Err(e) => self.status = format!("Cannot paste: {e}"),
         }
-        let Ok(Some(boxed)) = mapcraft_engine::Session::clipboard_bounds(text) else { return None };
+        self.mark_changed();
+    }
+
+    /// Asks where to find the materials that came along from another map and that this one's project lacks.
+    fn note_pasted_materials(&mut self) {
+        let map = &self.session.map;
+        let faces = self.session.selection.iter().flat_map(|id| map.subtree(*id)).filter_map(|id| map.get(id)?.kind.brush()).flat_map(|b| &b.faces);
+        let names: BTreeSet<&str> = faces.map(|f| f.material.as_str()).filter(|n| !n.is_empty()).collect();
+        let missing = names.iter().filter(|n| self.project.find_material(n).is_none()).count();
+        if missing > 0 {
+            self.status = format!("Pasted; this map's folders lack {missing} of its materials");
+            self.assets_checked = false;
+        }
+    }
+
+    /// The shift that puts the clipboard's middle under the pointer in 2D, or its bottom on the face under it in 3D.
+    fn paste_shift(&self, clip: &mapcraft_format::Clip) -> Option<DVec3> {
+        let boxed = mapcraft_engine::Session::clip_bounds(clip).filter(|_| self.prefs.get().view.paste_at_pointer)?;
         self.pointer_shift(boxed, &BTreeSet::new())
+    }
+
+    /// Pastes into `into` once the clipboard's text has come from the system.
+    pub(crate) fn ask_paste(&mut self, into: Option<NodeId>, in_place: bool) {
+        self.paste_to = Some(PasteTo { into, in_place, asked: std::time::Instant::now() });
+        self.clip_ask = Some(egui::ViewportCommand::RequestPaste);
     }
 
     /// The shift that puts `boxed`'s middle under the pointer in 2D, or its bottom on the face under it in 3D, where `skip` nodes are no face.
@@ -2674,6 +2735,9 @@ impl eframe::App for MapCraftApp {
         self.poll_models(ctx);
         self.check_missing_assets();
         self.poll_control();
+        if let Some(ask) = self.clip_ask.take() {
+            ctx.send_viewport_cmd(ask);
+        }
         self.sync_mesh_frame();
     }
 

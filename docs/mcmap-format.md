@@ -48,7 +48,7 @@ Every node has an `id` (unique integer), a `type`, and optionally `children`, `t
 `connections` is a list of `{output, target, input, param, delay, times_to_fire}`; `times_to_fire` of -1 means every time.
 A `generator` (`{plugin, command, params, origin, angles, stretch}`) marks a group whose children were produced by a plugin; importers treat them as ordinary children.
 `stretch`, when present, is a 3x3 matrix as nine numbers, column by column, applied to the plugin's output before `origin` and `angles` place it: a resize, tilt or mirror that the parameters do not describe.
-A prefab's `path` is relative to the map that contains it; `angles` are pitch, yaw and roll in degrees.
+A prefab's `path` is relative to the map that contains it, and starts with `../` for a map elsewhere in the same project; `angles` are pitch, yaw and roll in degrees.
 
 ## Embedded shaders
 

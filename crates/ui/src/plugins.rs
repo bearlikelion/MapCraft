@@ -953,7 +953,7 @@ mod tests {
             ("collision", "none"),
         ];
         brush.faces[0].attrs = attrs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        let fragment = |kind| Fragment { kind, children: Vec::new(), hidden: false, shader: None };
+        let fragment = |kind| Fragment::new(kind, Vec::new());
         let group = Fragment { children: vec![fragment(NodeKind::Brush(brush))], ..fragment(NodeKind::Group(Group::default())) };
         let left = |nodes: &[Fragment]| match &nodes[0].children[0].kind {
             NodeKind::Brush(b) => b.faces[0].attrs.keys().cloned().collect::<Vec<_>>(),
@@ -1020,7 +1020,7 @@ mod tests {
         assert_eq!(light(&moved, Some("1")), None, "unless the fresh read no longer has it");
         assert_eq!(light(&moved, Some("x")), None);
 
-        let leaf = |kind| mapcraft_format::Fragment { kind, children: Vec::new(), hidden: false, shader: None };
+        let leaf = |kind| mapcraft_format::Fragment::new(kind, Vec::new());
         let named = |name: &str| leaf(NodeKind::Entity(mapcraft_map::Entity::new(name)));
         let mut tree = mapcraft_format::Fragment { children: vec![named("a"), named("b"), named("c")], ..leaf(NodeKind::Group(Group::default())) };
         let order: Vec<String> = fragment_entities(&mut tree).iter().map(|e| e.classname.clone()).collect();

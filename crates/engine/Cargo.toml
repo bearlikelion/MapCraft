@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+craft-docpath = { workspace = true }
 mapcraft-geom = { workspace = true }
 mapcraft-map = { workspace = true }
 mapcraft-format = { workspace = true }

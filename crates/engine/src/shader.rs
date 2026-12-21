@@ -248,8 +248,8 @@ mod tests {
         s.array_selection(2, &mapcraft_geom::DMat4::from_translation(DVec3::new(0.0, 0.0, 100.0))).unwrap();
         assert!(s.selection.len() == 2 && shaded(&s), "Paste Special");
 
-        let text = mapcraft_format::fragment_to_string(&s.map, &[a]).unwrap();
-        let frags = mapcraft_format::fragment_from_str(&text).unwrap();
+        let text = mapcraft_format::clip_to_string(&s.map, &[a], "", None).unwrap();
+        let frags = mapcraft_format::clip_from_str(&text).unwrap().nodes;
         let mut e = s.map.edit();
         let pasted = crate::ops::insert_fragments(&mut e, ROOT, frags, &mapcraft_geom::DMat4::IDENTITY, false).unwrap();
         let c = e.finish();

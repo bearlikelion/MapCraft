@@ -104,9 +104,14 @@ pub struct MeshFrame {
     pub pivot: DVec3,
 }
 
+/// Maps opened so far.
+static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub struct Session {
     pub map: Map,
     pub path: Option<PathBuf>,
+    /// Tells what was copied from this map apart from what other maps put on the clipboard.
+    pub(crate) token: String,
     pub sdk: Option<String>,
     pub view: Value,
     pub selection: BTreeSet<NodeId>,
@@ -168,6 +173,7 @@ impl Session {
         Self {
             map,
             path: None,
+            token: format!("{}-{}", std::process::id(), OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)),
             sdk: None,
             view: Value::Null,
             selection: BTreeSet::new(),

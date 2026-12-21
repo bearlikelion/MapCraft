@@ -359,7 +359,7 @@ mod tests {
         assert_eq!(back.map, s.map, "the editor reads the sources back and rebuilds the result");
 
         let (game, _) = mapcraft_map::mirror::expand(&s.map);
-        let fragment = mapcraft_format::fragment_to_string(&s.map, &[g]).unwrap();
+        let fragment = mapcraft_format::clip_to_string(&s.map, &[g], "", None).unwrap();
         assert!(fragment.contains("subtract"), "copies keep the cutter live");
         assert!(game.nodes().all(|(_, n)| !matches!(&n.kind, NodeKind::Brush(b) if !b.operation.is_add())), "games never see a cutter");
     }

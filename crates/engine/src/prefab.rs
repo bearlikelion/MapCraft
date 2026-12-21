@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mapcraft_geom::{DMat4, DQuat, DVec3};
 use mapcraft_map::{Edit, FaceId, Group, Map, NodeId, NodeKind, Prefab, ROOT};
@@ -128,6 +128,12 @@ fn flatten_with(
     (out, owner, problems)
 }
 
+/// The project a map in `dir` belongs to: the nearest folder above, short of `home`, holding a Godot project or a repository.
+pub fn project_of(dir: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let mut above = dir.ancestors().take_while(|d| Some(*d) != home && d.parent().is_some());
+    above.find(|d| d.join("project.godot").is_file() || d.join(".git").exists()).map(Path::to_path_buf)
+}
+
 impl Session {
     /// Writes the selection to `path` as its own map, centered on the grid point nearest its
     /// middle, and replaces it with an instance of that file (Godot's Save Branch as Scene).
@@ -137,6 +143,7 @@ impl Session {
         let mut prefab = Session::new(Map::new());
         prefab.sdk = self.sdk.clone();
         prefab.texture_lock = self.texture_lock;
+        prefab.path = Some(path.to_path_buf());
         prefab.paste(&text, -center)?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(mapcraft_format::FormatError::Io)?;
@@ -157,10 +164,14 @@ impl Session {
         Ok(id)
     }
 
-    /// A path to store in this map: relative to the map's folder when the map has been saved.
+    /// A path to store in this map: relative to the map's folder when it is in there or elsewhere in the same project.
     pub fn relative_path(&self, path: &Path) -> String {
-        let rel = self.path.as_ref().and_then(|m| m.parent()).and_then(|dir| path.strip_prefix(dir).ok());
-        rel.unwrap_or(path).to_string_lossy().replace('\\', "/")
+        let text = |p: &Path| p.to_string_lossy().replace('\\', "/");
+        let Some(dir) = self.path.as_ref().and_then(|m| m.parent()) else { return text(path) };
+        let top = project_of(dir, std::env::home_dir().as_deref()).unwrap_or(dir.to_path_buf());
+        let shared = dir.ancestors().take_while(|d| d.starts_with(&top)).enumerate();
+        let rel = shared.into_iter().find_map(|(up, d)| Some((up, path.strip_prefix(d).ok()?)));
+        rel.map_or_else(|| text(path), |(up, rest)| "../".repeat(up) + &text(rest))
     }
 
     pub fn insert_prefab(&mut self, path: &str, origin: DVec3) -> Result<NodeId, EngineError> {
