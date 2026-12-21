@@ -1,134 +1,144 @@
 # Paths, sweeps and spins
 
-Sweeps, spins and arrays build curved roads, rails, trims, pipes, arches and round towers from a path or an axis.
-They rebuild when you change what they came from, so you can keep reshaping a curve after you build it.
+Blocks have straight sides, so how do you build a winding road, a pipe or an arch?
+You draw a line, and MapCraft builds many small blocks along it.
 
-Brushes are always convex (no dents or hollows), so a curve is made of many straight pieces that fit together exactly.
+| I want | Use |
+|---|---|
+| A road, a rail, a pipe | [Sweep](#sweep-build-along-a-path) |
+| An arch, a ring, a round tower | [Spin](#spin-build-around-a-point) |
+| Lamp posts along a road | [Array along a path](#array-copies-along-a-path) |
+| A row or ring without a path | [Array at even steps](#array-at-even-steps) |
 
-## Paths
+All of them stay live: bend the path, and the road bends too.
 
-A path is a smooth curve through points, each with two handles, as in Blender.
-It builds nothing by itself: sweeps and arrays follow it.
+## Draw a path
 
-Press `P` for the Path tool (the last icon in the tool column), then:
+A path is just a line.
+It does not show up in the game.
 
-1. Click in a view to add a point.
-   The first point is green.
-2. Press and drag to add a point and pull out its handles, so the curve runs smoothly through it.
-3. Click the first point to close the path into a loop, or press `Enter` to finish it.
+1. Press `P`.
+2. Click in the Top view to add points.
+   Hold and drag instead of clicking to make a smooth bend.
+3. Press `Enter` when you are done, or click the first point to close it into a loop.
 
-`Esc` returns to the Select tool, and `Ctrl+Z` takes back the last point.
-In a 2D view a point sits at the depth of the last brush you drew.
-In the 3D view it sits on the ground or the face under the pointer.
+![A Bezier path in the Top view: a smooth point with its two handles (2), and the green first point, which closes the loop (3)](img/curves-path.webp)
 
-![A Bezier path in the Top view: a green first point (1), and a smooth point with its two handles (2)](img/curves-path.webp)
+To change it later, select it and:
 
-### Editing a path
+- drag a **square** to move that point;
+- drag a **dot** to bend the line there;
+- hold `Alt` and drag a square to turn a corner into a bend.
 
-Select a path, then use the Select, Move or Path tool:
+## Sweep: build along a path
 
-- Drag a point (a white square) to move it with its handles.
-- Drag a handle (a dot) to bend the curve; the opposite handle turns with it.
-  `Alt` drags one handle alone, for a sharp bend.
-- `Alt` drag a point to pull fresh handles out of it, turning a corner into a smooth point.
-- Click a path's line to select it, and drag the line in a 2D view to move the whole path.
-
-Drags snap to the grid and to corners like every other drag.
-In the 3D view, `Shift` moves points up and down.
-
-The inspector's header shows the path's length, and its **Shape** section has a **Closed** box.
-Selected paths are red with their handles; other paths are pink.
-
-## Sweep along a path
-
-A sweep slides a face along a path and fills the space it passes through with brushes.
-This is how you build a curved road, rail or pipe.
-
-1. Build the cross-section as brushes at the start of the path, for example a road deck with a curb on each side.
-2. Press `Shift+F` for the Face tool and pick the faces that look along the path.
-3. Choose **Tools > Curves > Sweep Along Path** (`Ctrl+Alt+S`).
-
-The sweep follows the selected path, or the newest one when none is selected.
+1. Draw a block at the start of the path, in the shape of a slice of your road.
+2. Press `Shift+F` and click the side that looks along the path.
+3. Press `Ctrl+Alt+S` (**Tools > Curves > Sweep Along Path**).
 
 ![A flat block at the start of a path, with its side face picked in the Face tool (2)](img/curves-sweep-pick.webp)
 
-> [!TIP]
-> Each face you sweep must be convex, so split an L or U shape into several brushes.
-
-The result is a group named Sweep, selected and shown in the inspector.
-The brushes you picked faces from stay as they are.
-
-| Setting | Effect |
-|---|---|
-| **Segments** | Brushes per curved span; a straight span always takes one |
-| **Twist** | Degrees the cross-section turns by the end of the path; on a closed path it rounds to whole turns |
-| **End scale** | Size of the cross-section at the end of an open path, for tapering |
-
-- The cross-section stays upright as the path turns, climbs and falls, and never flips, even through a loop.
-- Neighboring pieces share their faces exactly, so there are no gaps.
-- Textures come from the brushes you swept and continue around every bend.
-  Line up the texture on the profile brush with the Face tool and the whole sweep follows.
-  The ends keep the swept face's own texture.
+MapCraft drags that side along the path and fills in the road.
 
 ![The sweep: a curved deck following the S-shaped path in the 3D and Top views, with Segments, Twist and End scale in the inspector](img/curves-sweep.webp#wide)
 
-## Spin
-
-A spin turns faces about an axis, like a lathe, for arches, rings, round towers and spiral pieces.
-
-1. Pick the faces with the Face tool.
-2. Hover a 2D view where the axis should go and press `Ctrl+Alt+N`, or choose **Tools > Curves > Spin**.
-
-The axis runs through the point under the pointer (or else the selection's center, or the origin).
-It stands upright for a standing face, and lies level for a face lying flat, so a floor tile beside the axis swings up into an arch.
-
-| Setting | Effect |
+| Setting | Does |
 |---|---|
-| **Angle** | Degrees to turn; 360 closes the ring |
-| **Steps** | Brushes along the turn |
-| **Axis** | X, Y or Z |
-| **Pivot** | A point the axis runs through |
+| **Segments** | More makes smoother bends |
+| **Twist** | Rolls the road along the way |
+| **End scale** | Makes it thinner or wider toward the end |
 
-The axis is drawn through the views while the spin is selected.
+For a road with curbs, build the slice from three blocks and pick the side of each.
+
+## Spin: build around a point
+
+1. Draw a block and pick one side of it with the Face tool.
+2. In the Top view, point at the middle of the circle you want.
+3. Press `Ctrl+Alt+N` (**Tools > Curves > Spin**).
 
 ![A standing face spun a full turn about an upright axis into a round platform, with Angle, Steps, Axis and Pivot in the inspector](img/curves-spin.webp#wide)
 
-## Array along a path
-
-An array places copies of something along a path, such as lamp posts beside a road.
-
-1. Select what to copy, such as a lamp post, and the path.
-   Without a selected path, the newest one is used.
-2. Choose **Tools > Curves > Array Along Path** (`Ctrl+Alt+D`).
-
-Copies are spread along the path, the last one at its end, each turned to follow the path.
-
-| Setting | Effect |
+| Setting | Does |
 |---|---|
-| **Count** | How many copies, spread evenly |
-| **Spacing** | Units between copies instead of a count; 0 uses Count |
-| **Turn** | **Follow** turns copies with the path; **Yaw only** turns them about Z so they stay upright |
+| **Angle** | How far around; 360 is a full ring, 180 an arch |
+| **Steps** | More makes it rounder |
+| **Axis** | Z for a ring lying flat, X or Y for an arch |
+| **Pivot** | The middle of the circle |
+
+## Array: copies along a path
+
+1. Select what you want to copy, such as a lamp post.
+2. Hold `Ctrl` and click the path.
+3. Press `Ctrl+Alt+D` (**Tools > Curves > Array Along Path**).
 
 ![Eight copies of a block placed along a path, with Count, Spacing and Turn in the inspector](img/curves-array.webp#wide)
 
-## Live results
+| Setting | Does |
+|---|---|
+| **Count** | How many, spread evenly |
+| **Spacing** | Or: how far apart; 0 uses Count |
+| **Turn** | **Follow** leans with the path; **Yaw only** keeps them upright |
 
-Sweeps, spins and arrays stay live, so you can keep editing what they came from:
+## Array at even steps
 
-- Change a setting, edit the path, or edit a picked face or copied object, and the group rebuilds in the same undo step.
-- Moving a path carries its sweeps and arrays along.
-- Moving the profile brushes or copied objects on their own leaves the result on the path.
-- Deleting a path, profile brush or copied object leaves the result as it is, no longer following.
+For a row, a ring or a stair without a path, press `Ctrl+Shift+D` and tick **Live**.
+See [the Array dialog](brush-commands.md#the-array-dialog).
 
-Brushes inside the group are rebuilt, so edits made to them directly are lost, and nothing can be dragged into the group.
-When you want to edit the brushes themselves, click **Make real** in the inspector, or choose **Tools > Curves > Make Real**.
-That keeps the brushes as a plain group that no longer follows.
-Copying or duplicating a curve group gives a plain group too.
+## Make it final
 
-> [!NOTE]
-> A sweep or spin makes at most 4096 brushes, and an array at most 256 copies; larger settings are refused.
+While it is live, MapCraft rebuilds the blocks, so changes you make to them by hand are lost.
+Click **Make real** in the inspector when you want to edit them yourself.
+It then no longer follows the path.
 
-## Details
+## More detail
 
-Paths and curve groups are saved in the `.mcmap` file, and the Godot addon builds their brushes like any others.
-See the [file format reference](../mcmap-format.md#paths-and-curve-groups).
+### Paths
+
+- In a flat view, points lie at the depth of the last block you drew.
+  In the 3D view they go on what you click.
+- `Escape` goes back to Select, and `Ctrl+Z` takes back the last point.
+- Drag a dot with `Alt` to move only that side, for a sharp bend.
+- In the 3D view, hold `Shift` to move points up and down.
+- Drag the line itself in a flat view to move the whole path.
+- The inspector shows its length, and **Closed** makes it a loop.
+- A selected path is red, and others are pink.
+
+### Sweeps
+
+- It follows the selected path, or the newest one.
+- The side you pick must have no dents, so build an L or a U from several blocks.
+- **Segments** counts per bend; a straight part always takes one.
+- On a closed path, **Twist** rounds to whole turns.
+- The road stays upright, even through a loop, and its pieces meet without gaps.
+- Textures come from the block you started with and run on around every bend.
+- The block you started with stays; hide it or put it on a layer that is left out of exports if you do not want it.
+
+### Spins
+
+- The axis goes through the point under the mouse, or else the middle of the selection.
+- It stands upright for a standing side, and lies flat for a side lying flat, so a floor tile swings up into an arch.
+
+### Even arrays
+
+| Setting | Does |
+|---|---|
+| **Copies** | How many besides the original, up to 256 |
+| **Offset** | How far each is from the one before it |
+| **Turn** | How far each is turned from the one before it, about X, then Y, then Z |
+| **Pivot** | The point they turn around |
+
+- Moving the original moves the whole array.
+  Moving only the array lasts until it rebuilds.
+- To move, turn or flip both, select both.
+- An array of something live, such as a sweep or a mirror group, copies what it builds.
+- An array of a cutting block in a [boolean group](boolean-groups.md) cuts too.
+
+### Live results
+
+- Changing a setting, the path or the original rebuilds everything, in the same undo step.
+- Moving a path takes its sweeps and arrays along.
+- Deleting the path or the original leaves the result as it is.
+- You cannot drag anything into the group, and copying it gives a plain group.
+- A sweep or spin makes at most 4096 blocks.
+- Games get ordinary blocks.
+  For importer authors: [the .mcmap format](../mcmap-format.md#paths-and-curve-groups).

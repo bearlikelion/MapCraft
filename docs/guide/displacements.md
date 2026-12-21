@@ -1,217 +1,161 @@
 # Terrain
 
-MapCraft makes terrain, such as hills, banks and mountains, from displacements.
-A displacement is a four-cornered face turned into a grid of points that each move up or down.
-Shape them with the Sculpt tool, a grayscale heightmap image or generated noise, and paint a second material into them.
-
-Displacements move, rotate and flip with their brushes.
+For hills, cliffs and rocky ground, you turn the top of a block into a bendy sheet and push it into shape.
+Mappers call such a sheet a **displacement**.
 
 ![Sculpted rock mountains around a surf course, in the Lit 3D view](img/terrain-mountains.webp)
 
-## Making a displacement
+## Make your first hill
 
-1. Draw the floor with the Block tool (`B`).
-2. Press `Shift+F` for the Face tool and click the faces to displace, usually the tops.
-   Ctrl+click picks more.
-3. Unfold the **Displacement** section near the bottom of the inspector, choose a **Power** and click **Make**.
+1. Draw a big flat block, such as 1024 by 1024, with the Block tool (`B`).
+2. Press `Shift+F` and click only its **top**.
+3. In the inspector, open **Displacement** and click **Make**.
 
-**Power** sets how fine the grid is.
-More points give smoother detail.
+![The Face tool with a flat block's top picked (2), and the Displacement section in the inspector with Power 3 and Make outlined (3)](img/terrain-make.webp#wide)
 
-| Power | Grid |
-|---|---|
-| 2 | 5 by 5 points |
-| 3 | 9 by 9 points (the default) |
-| 4 | 17 by 17 points |
-
-A brush with a displacement shows only its displaced faces, as Source does.
-Only faces with exactly four corners can become displacements; the status bar says when none can.
-
-![The Face tool with a platform's top face picked (2), and the Displacement section in the inspector with Power 3 and Make outlined (3)](img/terrain-make.webp#wide)
-
-> [!WARNING]
-> Switching to the Face tool with brushes selected picks every face of them.
-> Click only the faces you want, or **Make** displaces the sides too.
-
-### Changing the power
-
-When a picked face is already a displacement, the **Make** button reads **Set power**.
-It changes those faces to the new power and keeps their shape as closely as the new grid allows.
-
-## Removing a displacement
-
-Pick the faces and click **Remove displacement** (the trash can) in the **Displacement** section.
-They go back to flat faces.
-
-## The Sculpt tool
-
-The Sculpt tool is where you shape terrain by hand, like painting with a brush.
-Press `D`, point at a displacement, and a yellow ring shows the brush.
-Drag across the displacement to sculpt.
-It works in every view, and in a 2D view it shapes the topmost displacement under the pointer.
-
-Pick a mode from the icons on the top bar (hover one for its name), or press `1` to `7`:
-
-| Mode | Key | Does |
-|---|---|---|
-| **Raise** | `1` | Pulls the surface up |
-| **Lower** | `2` | Pushes the surface down |
-| **Smooth** | `3` | Evens out bumps |
-| **Flatten** | `4` | Levels the surface toward the height where the stroke began |
-| **Noise** | `5` | Roughens the surface |
-| **Paint** | `6` | Paints the current material into the surface; see [Painting a blend](#painting-a-blend) |
-| **Blur** | `7` | Softens the edges of a painted blend |
-
-The top bar also sets the brush:
-
-- **radius** (8 to 4096 units, 128 by default) is the brush size, faded toward its edge as the falloff sets.
-- **falloff** is how it fades: **Smooth** (the default) eases out, **Linear** fades evenly, **Sharp** fades fast near the center, and **Constant** works fully all the way to the edge.
-- **strength** (1 to 4096, 256 by default) is how fast the shaping modes work.
-  For Raise, Lower and Noise, it is the units per second at the center.
-
-While you sculpt:
-
-- Hold `Ctrl` while dragging to swap Raise and Lower.
-- Holding the button still keeps sculpting; a single click makes one small dab.
-- A whole stroke is one undo step.
-- A stroke pauses while the pointer is off every displacement, and a click off them explains what to do in the status bar.
+4. Press `D` for the Sculpt tool.
+   A yellow ring shows your brush.
+5. Drag over the ground to pull it up.
+   Hold `Ctrl` to push it down.
 
 ![The Sculpt tool raising hills on a displacement, with the yellow brush ring in the 3D and Top views and the modes, radius and strength on the top bar](img/terrain-sculpt.webp#wide)
 
-### Which faces a stroke changes
+> [!WARNING]
+> Only the top should turn cyan in step 2.
+> If the sides are picked too, click the top once more, or they become terrain as well.
 
-A stroke changes every visible displacement inside the ring, whichever brush it belongs to.
-There are two ways to limit it:
+## The sculpt brushes
 
-- **Pick first:** pick faces with the Face tool, then switch to Sculpt.
-  The picks keep their cyan outline and limit every stroke until you switch tools.
-  Picks with no displacement in them limit nothing.
-- **Hide the rest:** select brushes and press `H` to hide them, or `I` to isolate the ones you want.
-  Press `U` to show everything again.
+Pick one on the top bar, or press its number:
 
-### Seams
+| Key | Brush | Does |
+|---|---|---|
+| `1` | **Raise** | Pulls up |
+| `2` | **Lower** | Pushes down |
+| `3` | **Smooth** | Evens out bumps |
+| `4` | **Flatten** | Makes it level, at the height where you started |
+| `5` | **Noise** | Makes it rough |
+| `6` | **Paint** | Paints a second material |
+| `7` | **Blur** | Softens the edge of what you painted |
 
-Neighboring displacements stay joined.
-Where two displaced faces share a point, both use one height, so sculpting across a seam leaves no gap.
+**radius** is the size of the brush, and **strength** how fast it works.
 
-## Heightmaps
+A good order: big shapes with Raise, then Smooth, then a little Noise.
 
-A heightmap shapes displacements from a grayscale picture: black is low, white is high, and grays fall in between.
-It is a quick way to shape ground from a picture made in another program.
+## Paint grass over rock
 
-1. In the Face tool, pick the displaced faces to cover.
-   The picture spreads over all of them together.
-2. In the **Displacement** section, set **Black height** and **White height** to the heights those colors become (0 and 512 by default).
-3. Click **Load heightmap** and choose a PNG, JPEG, TGA, BMP, TIFF or EXR picture.
+Real ground is rarely one material.
+Give your terrain a second one, and paint it where you want it:
 
-Only the picked faces change, and their old shape is replaced.
-Heights are measured out from the flat face.
-Color pictures are read as gray, and faces that share an edge meet without a step.
+1. Click an empty spot so nothing is selected.
+2. Click the second material, such as grass, in the Materials panel.
+3. Press `D`, then `6`.
+4. Drag over the ground.
 
-You can still adjust it afterwards.
-Change **Black height** or **White height** and the faces follow as you drag or type, one undo step per change.
-That lasts until you pick other faces or edit, undo or redo anything else.
+Hold `Ctrl` as you start a stroke to paint the first material back.
 
-![A new displacement grid on the platform, with Black height 0, White height 512 and Load heightmap outlined in the inspector](img/terrain-heightmap.webp#wide)
+## Let MapCraft shape it
 
-> [!NOTE]
-> On a floor, the picture's left edge is the low X side and its top is the high Y side.
-> On a wall, its top is up.
+Do you want a whole mountain range at once?
 
-## Noise
+1. Pick the terrain with the Face tool.
+2. Open **Noise** in the inspector and click **Hills**, **Mountains**, **Dunes**, **Craters** or **Mesas**.
+3. Change **Seed** for another version, and **White height** for higher peaks.
 
-The **Noise** section shapes the picked displacements from generated noise instead of a picture, with the settings of Godot's FastNoiseLite.
+It replaces the shape you had, and you can sculpt further afterwards.
 
-1. Pick the displaced faces in the Face tool.
-2. Click a preset (**Hills**, **Mountains**, **Dunes**, **Craters** or **Mesas**) or **Apply noise**.
+## Put grass on the flat parts only
 
-The noise spreads over the picked faces, from **Black height** at its lowest point to **White height** at its highest.
-After that, every row reshapes the faces live:
+1. Make grass the current material, as above.
+2. Pick the terrain with the Face tool.
+3. Click the bucket on the **Blend material** row in the inspector.
+4. Set **Blend fill** to **Slope**, and **From** higher than **To**, such as 40 and 25.
+5. Click **Fill blend**.
 
-- **Type**, **Seed**, **Frequency**, **Offset**, **Fractal** with its **Octaves**, **Lacunarity**, **Gain** and **Weighted strength**, and the two heights.
-- **Frequency** and **Offset** are in pixels of a 512 pixel picture laid over the faces, as in Godot's NoiseTexture2D.
-  A higher frequency gives more, smaller bumps.
-- **Edge falloff** eases each side down to **Black height**, so the terrain meets the ground around it.
+## More detail
+
+You can skip the rest until you need it.
+
+### Displacements
+
+- Only sides with exactly four corners can become terrain.
+- **Power** is how fine it is: 2 has 5 by 5 points, 3 has 9 by 9, and 4 has 17 by 17.
+  On something that is terrain already, **Make** reads **Set power** and keeps its shape as well as it can.
+- The trash can (**Remove displacement**) makes it flat again.
+- A block with terrain on it shows only the terrain, as in Source games.
+- Pieces next to each other stay joined while you sculpt.
+- Terrain moves, turns and flips with its block.
+- Cutting or joining a block so that a terrain side changes shape makes that side flat, and the status bar says how many were hit.
+
+### The Sculpt tool
+
+- It works in every view; in a flat view it shapes the topmost terrain under the mouse.
+- **radius** goes from 8 to 4096 units and starts at 128.
+- **strength** goes from 1 to 4096 and starts at 256: that many units per second in the middle of the brush.
+- **falloff** is how the brush fades to its edge: **Smooth**, **Linear**, **Sharp**, or **Constant** for no fading.
+- Holding still keeps working, and one click makes a small dab.
+- A whole stroke is one undo step.
+- To protect parts, pick the sides you do want with the Face tool first, or hide the rest with `H`.
+
+### Heightmaps
+
+A **heightmap** is a gray picture of a landscape: black is low, white is high.
+You can draw one, or make one in another program.
+
+1. Pick the terrain with the Face tool.
+2. Set **Black height** and **White height**.
+3. Click **Load heightmap** and pick a PNG, JPEG, TGA, BMP, TIFF or EXR picture.
+
+![A new displacement grid on a flat block, with Black height 0, White height 512 and Load heightmap outlined in the inspector](img/terrain-heightmap.webp#wide)
+
+- The picture is spread over everything you picked.
+- You can still change the two heights right after, until you do something else.
+- On a floor, the picture's left is the low X side and its top is the high Y side.
+  On a wall, its top is up.
+
+### Noise
+
+These are the settings of Godot's FastNoiseLite, and every change shows right away.
+
+- **Frequency**: higher gives more, smaller bumps.
+- **Offset** slides the pattern.
+  Both count in dots of a 512 dot picture laid over the terrain, as in Godot's NoiseTexture2D.
+- **Fractal**, with **Octaves**, **Lacunarity**, **Gain** and **Weighted strength**, adds small detail to big shapes.
+- **Edge falloff** brings the edges down, so it meets the ground around it.
 - **Terraces** turns slopes into steps.
+- The same settings and seed always give the same shape.
 
-The same settings and seed always give the same surface.
+### Blending textures
 
-## Blending textures
-
-A displacement can blend a second material into its own, such as grass over the flat parts of a rock hill.
-Each point holds the second material's share, from none of it to all of it, and the Textured and Lit views draw the mix.
-Where the two meet, the brighter parts of each picture show through first, so the edge follows the textures instead of a smooth fade.
-
-You can paint a blend by hand with the Sculpt tool, or fill it from rules such as slope or height.
-
-### Painting a blend
-
-1. Make the second material current: Alt+click a face that shows it, or click it in the Materials panel while nothing is selected or picked.
-   A click in the panel also puts the material on the selected brushes and picked faces, which leaves them nothing to blend.
-2. Press `D` for the Sculpt tool, then `6` for **Paint**.
-3. Drag across a displacement.
-
-The first dab on a face makes the current material its second material, and the stroke paints it in under the ring.
-Painting never moves a point, and a whole stroke is one undo step.
-
-The top bar sets how the paint goes on:
-
-- **flow** (1 to 100 %, 50 % by default) is how much one dab paints, and how fast Blur softens.
-- **opacity** (1 to 100 %, 100 % by default) is the most one stroke changes a point.
-  Going back over a spot in the same stroke never paints past it; release and paint again to go further.
-- **spacing** (5 to 100 % of the radius, 25 % by default) is the distance between dabs along a stroke.
-  A fast stroke paints as much as a slow one, and holding still paints nothing more.
-
-More ways to work:
-
-- **Blur** (`7`) softens the edges of a blend for as long as you hold the button, on any displacement.
-- Hold `Ctrl` as you start a stroke to paint the face's own material back over its second material for that whole stroke.
-- Alt+click a blended face to make the material that shows most there the current one.
-- The eye button, **Show weights**, tints each point cyan by its share of the second material while Paint or Blur is on.
-- The status bar reads the blend under the pointer, such as `rock031 + grass: 62%`.
-
-Faces picked with the Face tool limit the stroke, as they limit sculpting.
-When a stroke paints nothing, the status bar says why once.
-
-> [!NOTE]
-> What a dab does depends on the current material:
->
-> - On a face whose second material is the current one, it paints more of it.
-> - With the face's own material current, it paints the own material back, but only where the face already blends; on a face with no second material it paints nothing.
-> - On a face that blends a different material, it paints nothing; pick that face and use **Tools > Displacement > Blend Current Material** to switch it.
-> - Tool materials, the SDK's skies and materials the game cannot blend cannot be painted.
+- The first dab makes the current material the second one of that side.
+  Painting never changes the shape.
+- **flow** is how much one dab paints, **opacity** the most one stroke can paint, and **spacing** the distance between dabs.
+- **Show weights** (the eye) shows in cyan where the second material is.
+- The status bar shows the mix under the mouse, such as `rock031 + grass: 62%`.
+- The brighter parts of each picture show through first, so edges look natural.
+- `Alt`+click on terrain picks up the material that shows most there.
+- A side can blend only two materials.
+  To change the second one, pick the side and use **Tools > Displacement > Blend Current Material**.
+- Not every material can blend: `tools/` materials, skies and Godot shader materials cannot.
+- When a stroke paints nothing, the status bar says why.
 
 ### Filling a blend
 
-Filling sets the blend over whole faces at once, from a rule instead of brush strokes.
+| **Blend fill** | Puts the second material |
+|---|---|
+| **Amount** | Everywhere, this much |
+| **Slope** | Where the ground is steeper than **From**, fully at **To**; swap them for flat ground |
+| **Height** | Between two heights |
+| **Noise** | In patches about **Size** wide; **Seed** gives others |
 
-1. Make the second material current, as in [Painting a blend](#painting-a-blend), before you pick anything.
-2. In the Face tool, pick the displaced faces.
-3. In the inspector's **Displacement** section, click the bucket on the **Blend material** row, or use **Tools > Displacement > Blend Current Material**.
-   Dragging a material from the Materials panel onto the row sets it too, whatever the current material is.
-4. Choose how **Blend fill** sets each point's share, then click **Fill blend**:
-   - **Amount** gives every point the same share, 100 % by default.
-   - **Slope** starts to show the second material where the ground is steeper than **From** degrees and shows only it from **To**; set **From** above **To** to put it on flat ground instead.
-   - **Height** does the same between two heights in map units, which start at the picked faces' lowest and highest points.
-   - **Noise** scatters it in patches about **Size** units wide; another **Seed** gives other patches, and **From** and **To** set how much of the noise shows it.
-5. **Invert blend** swaps the two materials' shares, and **Clear blend** shows only each face's own material again.
+- **Invert blend** swaps the two, and **Clear blend** removes the second.
+- **Load blend mask…** uses a gray picture, white for the second material.
+- You can also drag a material onto the **Blend material** row, and its trash can takes the material away.
+- **Tools > Displacement** has the same commands; **Fill Blend** there always fills 100 %.
 
-Other ways to set the blend:
+### In the game
 
-- **Load blend mask…** stretches a grayscale picture over the picked faces, white for the second material, as **Load heightmap** does for heights.
-- The trash button on the **Blend material** row, or **Tools > Displacement > Remove Blend Material**, takes the second material away and keeps the shares.
-- **Tools > Displacement > Fill Blend** always fills 100 %, and **Invert Blend** and **Clear Blend** match the buttons.
-
-> [!NOTE]
-> A face's own material, tool materials, the SDK's skies and materials the game's plugin says cannot blend, such as Godot shader materials, cannot be a second material.
-
-### Seams and games
-
-Neighboring faces with the same material and second material share one value where they meet.
-A blend meets a different material with a hard edge.
-
-Merging, clipping or carving a brush so that a displaced face changes shape flattens that face and drops its blend.
-The status bar says how many faces that hit.
-
-Godot draws the blend as the views do, when both materials are plain `StandardMaterial3D`s; see [Blended terrain](godot.md#blended-terrain).
-Source exports the blend as alphas, which the game draws only through a WorldVertexTransition material; see [Displacements](cstrike.md#displacements).
+- Godot draws the blend as the views do, when both materials are plain; the technical [Godot addon](../../godot/README.md#blended-terrain) page has the exact rules.
+- Counter-Strike: Source needs a special material for it; see [Counter-Strike: Source](cstrike.md#terrain).
+- Sides with the same two materials join smoothly.
+  Next to another material there is a hard edge.

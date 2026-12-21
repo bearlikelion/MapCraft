@@ -1,202 +1,213 @@
 # Surf ramps and bhop
 
-Surf ramps are the steep slopes players slide along, and bhop (bunny hop) platforms are the blocks they jump between.
-The SurfsUp SDK adds both to the Block tool as two shapes: **Surf Ramp** and **Bhop Platforms**.
-Both stay editable after you place them, so you can keep tuning a ramp until it plays right.
+**Surfing** is sliding along a steep ramp to gain speed.
+**Bhop** (bunny hop) is jumping from platform to platform without stopping.
+The SurfsUp SDK builds both for you: you choose the settings, and MapCraft makes the blocks.
+
+New to this?
+Place one ramp, play it, change one setting, and play it again.
+You learn more from ten tries than from reading.
 
 ## Place a ramp
 
-1. Press `B` for the Block tool, then click **Surf Ramp** in the top bar.
-2. Set **Facing** in the inspector, or click the turn icon next to it to add a quarter turn.
-3. Click in a view to place it: on the ground or a face in the 3D view, or at the last block's depth in a 2D view.
-
-A yellow ghost shows where the ramp will land.
-It stays where the pointer left it while you change settings.
-`Alt+B` switches back to the plain shapes.
+1. Press `B` for the Block tool, and click **Surf Ramp** on the top bar.
+2. Set **Facing** in the inspector, or click the curved arrow to turn it a quarter.
+3. Click in a view to place it.
+   The yellow outline shows where it goes.
 
 ![Surf Ramp picked in the top bar (1), the quarter-turn icon next to Facing (2) and the yellow ghost in the Top view (3)](img/first-ramp.webp)
 
-> [!TIP]
-> The **Plugins** menu makes the same ramps from a window instead.
+The ramp you get is ready to surf.
 
-## Edit a placed ramp
+## Change a ramp
 
-A placed ramp is a group that remembers its settings.
-Select it with the Select tool (`Q`) and change its settings in the inspector.
-The ramp rebuilds as you type, all in one undo step.
-A new ramp starts with the settings of the ramp you last placed, changed or resized, so set one ramp to the size you want and the rest follow, also after a restart.
-**Set as default** under the settings keeps them as your own defaults, which placing and changing ramps never overwrites.
-The arrow beside a changed setting puts back its default, **Use default** puts them all back, and **Forget default** returns to the plugin's own.
+Press `Q`, click the ramp, and change its settings in the inspector.
+It rebuilds while you type.
+The first ones to try:
 
-You can also resize it in a view, with the Select tool's handles or the Scale tool.
-When you let go, the settings take the new size, in the same undo step:
-
-- **Length or radius**, **Gap**, **Lead in**, **Lead out** and **End slope** follow the ramp's length.
-- **Width** and **Ridge** follow its width.
-- **Height**, **Tip** and **Drop** follow its height, and **Rise** does on a spiral.
-- **Thickness** follows the slab on a thin ramp.
-- **Trim top** and **Trim bottom** follow the length of the surf face, and **Trim depth** scales like **Thickness**.
-
-**Angle**, **Bank**, **Shape** and **Segments** stay as you set them.
-A taller or narrower box makes the surf face steeper, so check [Keep it surfable](#keep-it-surfable) after a big change.
-A curve stays round: it grows by whichever side you stretched more, so stretching a 90 degree turn longer also makes it wider.
-Moving and turning a ramp keep its settings as they are.
-
-A ramp that is mirrored, tilted, or resized at an angle to its own direction keeps that change on top of its settings, and the inspector says so; changing a setting keeps it too.
-Bhop platforms work the same way: a resized group keeps its new size when you change a setting.
-Vertex edits, clips and face drags on a ramp's brushes are replaced the next time you change a setting, so ungroup the ramp first to keep them.
+| Setting | Does |
+|---|---|
+| **Shape** | Straight, curved, dip, spiral and more |
+| **Length or radius** | How long it is, or how wide a curve |
+| **Angle** | How far a curve turns, in degrees |
+| **Surf side** | Which side you surf: left, right or both |
+| **Height**, **Width** | How big it is, and so how steep |
 
 ![A curved ramp selected in the Top and Side views, with its Shape, Turn, Length, Angle, Rise, Bank and Segments outlined in the inspector](img/surf-ramp-settings.webp)
 
+You can also drag its white squares to resize it.
+
+> [!WARNING]
+> Changes you make to a ramp's blocks by hand, such as cutting off a corner, are lost the next time you change a setting.
+> Ungroup it first (`Ctrl+U`) if you want to work by hand.
+
 ## Pick a shape
-
-**Shape** sets the path the ramp follows.
-
-| Shape | Follows |
-|---|---|
-| Straight | A straight line |
-| Left, Right | A flat curve turning left or right |
-| Up, Down | A curve that bends upward or downward along its length |
-| Dip | A valley: down, then back up |
-| Arc | A hump: up, then back down |
-| Spiral | A curve that keeps turning and climbs by **Rise** |
-| S-Curve | A turn one way, then the other |
-
-**Length or radius** is the length of a straight ramp, or the radius of a curve.
-**Angle** is how far a curve turns, in degrees.
 
 ![Nine orange ramps, one for each shape: Straight, Left, Right, Up, Down, Dip, Arc, Spiral and S-Curve](img/surf-shapes.webp)
 
-## Shape the cross-section
-
-The cross-section is the ramp's profile, what you would see if you cut straight across it.
-These settings shape it:
-
-| Setting | Does |
+| Shape | Follows |
 |---|---|
-| **Style** | **Wedge** is a solid ramp; **Thin** is a slab under the surf face |
-| **Surf side** | The side players surf: Left, Right, Both, or Inside for a trough of two ramps facing each other |
-| **Width**, **Height** | The size of the cross-section |
-| **Tip** | A slab under a wedge, below the surf face, so the face never thins to a knife edge players can slip through |
-| **Thickness** | How thick a thin ramp's slab is |
-| **Ridge** | A flat top on the peak, or the floor of an Inside trough |
-| **Bank** | Leans a curve into its turn |
-| **Drop** | Height the ramp loses along its length; on a straight ramp it makes a slide |
-| **Gap** | Breaks the ramp into pieces this far apart |
-| **End slope** | Straight only: the base reaches past the top at each end; negative undercuts, and length 0 makes a pyramid |
-| **Lead in**, **Lead out** | Straight runs before and after a curve |
-| **Surf**, **Side** and **Bottom material** | Empty uses the current material; the bucket (**Use current material**) fills one in |
-| **UV scale** | Map units per texel; the texture runs along the ramp and down its faces, as SURGE lays it out |
-| **Skip hidden faces** | Puts `tools/skip` on the faces pressed between pieces, so a see-through surf or side material does not show them; on by default |
+| **Straight** | A straight line |
+| **Left**, **Right** | A turn |
+| **Up**, **Down** | A bend upward or downward |
+| **Dip** | Down, then up again |
+| **Arc** | Up, then down again |
+| **Spiral** | A turn that climbs by **Rise** |
+| **S-Curve** | One way, then the other |
 
-**Skip hidden faces** is on by default, so a see-through surf or side material never shows the ramp's insides.
-Turn it off when players can fall under a ramp and should see its bottom; opaque ramps look the same either way, since the game already leaves out faces pressed flat between pieces.
+## Three rules for a good ramp
 
-## Add trim
+1. **Steep enough.**
+   Under about 46 degrees, players stand on it and stop.
+   The normal ramp is 512 tall and 416 wide, about 51 degrees.
+   Too flat? Make it taller or narrower.
+2. **Smooth curves.**
+   A curve is made of straight pieces.
+   Give it one **Segment** for every 5 degrees: a 90 degree turn needs 18.
+3. **Somewhere to land.**
+   Start the next ramp a little lower than the end of this one.
 
-Trim is a strip of another material along the top or bottom of each surf face, such as a metal edge on a pointy ramp.
-The ramp underneath still does the colliding, so trim never changes how the ramp surfs.
+The **Output** panel (`Ctrl+5`) warns about the first two.
+To see it with your own eyes, press `Ctrl+Alt+5`: blue sides can be surfed, green ones cannot.
 
-| Setting | Does |
-|---|---|
-| **Trim top** | How far down each surf face the top trim reaches; it also caps a pointy peak, and covers a flat ridge whole |
-| **Trim bottom** | How far up each surf face the bottom trim reaches from its low edge; it covers an Inside trough's floor whole |
-| **Trim depth** | How far the trim stands off the surf face |
-| **Trim material** | Empty uses the side material |
+![A curved ramp in the Top view built from 16 pieces, with Segments outlined in the inspector](img/surf-segments.webp)
 
-**Trim top** and **Trim bottom** are 0 by default, which means no trim; **Trim depth** is 1.
-The trim follows curves, gaps and both sides of a ramp.
-It is a `func_illusionary` in the ramp's group, so players see it but pass through it, and SurfsUp draws it without collision.
-Keep **Trim depth** small: players surf on the ramp underneath, so their feet sit that far inside the trim.
+## Place bhop platforms
 
-## Keep it surfable
-
-A face is surfable when it is steeper than 45.573 degrees.
-Anything flatter is floor that players can walk on.
-The default ramp is 512 tall and 416 wide with a 64 tip under it, about 51 degrees.
-
-If a ramp comes out too flat, the Output panel (`Ctrl+5`) says so.
-Make it taller or narrower to steepen it.
-
-> [!NOTE]
-> The angle is `atan(height / width)`; the tip sits under the ramp and does not change it.
-> [Surf mapping](../surf-mapping.md) has the geometry behind it.
-
-## Smooth curves
-
-Curves are built from straight pieces, and a seam between pieces can stop a player dead.
-Keep each piece to 5 degrees of turn or less: **Segments** should be at least the **Angle** divided by 5.
-A 90 degree turn needs 18 segments or more.
-The Output panel warns when a curve has too few.
-
-> [!TIP]
-> In Godot, the SurfsUp entity map turns on trimesh collision, so the seams between pieces cannot catch players.
-> See [Play it in Godot](godot.md#import-options).
-
-![A curved ramp in the Top view built from 14 pieces, with Segments outlined in the inspector](img/surf-segments.webp)
-
-## Bhop platforms
-
-1. Click **Bhop Platforms** in the Block tool's top bar.
-2. Pick a **Pattern**: **Linear**, **Grid** or **Spiral**.
-3. Click in a view to place them.
-
-**Platforms** sets how many there are.
-The inspector lists every pattern's settings together in the **Bhop Platforms** section; hover one to see which pattern it belongs to.
-Linear uses **Spacing** and **Rise**, for example, and Spiral uses **Radius** and **Rise per turn**.
-
-To vary them:
-
-- **Shape** makes them boxes, triangles or cylinders.
-- **Size variation** and **Jitter** make them uneven.
-- **Face the path** turns each one toward the next.
-
-On a Surf map, landing on a platform resets the run unless a jump area covers it.
-Turn on **Bhop zones** to give every platform its own `bhop_zone`, fitted to its top and 80 units tall, which is the height SurfsUp needs to catch a landing.
-The zones are part of the group, so they follow every setting you change.
-A map whose **Game mode** is not Surf never resets on its floors, so it can leave them off.
+1. Press `B` and click **Bhop Platforms** on the top bar.
+2. Pick a **Pattern**: **Linear** (a row), **Grid** or **Spiral**.
+3. Click in a view.
 
 ![Thirty orange platforms climbing in a spiral, with the Spiral pattern outlined in the inspector](img/surf-bhop.webp)
 
-## Game mode
+- **Platforms** is how many you get.
+- **Spacing** is how far you have to jump.
+- **Size variation** and **Jitter** make them uneven, which looks more natural.
 
-Select the World and pick its **Game mode**: Surf, Bhop, Climb, Long Jump or Strafe.
-SurfsUp plays the map by that mode's rules, and File > Publish to Steam Workshop tags it with the same mode.
-A map that never set it is judged by its name, where `bhop_`, `kz_`, `climb_`, `jump_` and `strafe_` maps are not surf maps.
+> [!TIP]
+> On a surf map, landing on a platform ends the run.
+> Turn on **Bhop zones** to allow it.
 
 ## Zones
 
-Zones are see-through boxes that the game watches: start and finish timers, checkpoints, teleports and kill boxes.
-[Zone from Selection](entities.md#zone-from-selection) fits one to a platform, and [Entities and zones](entities.md) lists every zone class.
+A map needs a start, a finish, and something that catches players who fall.
+[Entities and zones](entities.md#make-a-zone) shows how to make them.
 
-A few rules keep them working:
+| Zone | Tip |
+|---|---|
+| `zone_start` | Big enough to run up in, with the player's spawn inside it |
+| `zone_finish` | Where nobody can miss it |
+| `kill_box` | Under every ramp |
+| `zone_split` | One between stages, for halfway times |
 
-- Make zones at least 256 units tall, so players cannot jump over them.
-- Make them at least 64 units thick, so fast players cannot skip through them between ticks.
-- Make start zones big enough to strafe in before leaving.
-- Space checkpoints so each stage takes about ten seconds or more.
-- Put a kill zone under every stage.
-
-A `zone_start` whose **Course** is 1 or higher starts a bonus.
-Tick its **Bhop bonus** when the bonus is bunny hop: its floors do not reset the run, the ground keeps its friction and W Guard stays off.
-
-**Check** (`Alt+P`) warns about zones that are too short or too thin, and about a player start outside the start zone.
+Make every zone at least **256 tall**, so nobody jumps over it, and at least **64 thick**, because fast players can skip through a thin one.
+**Check** (`Alt+P`) warns you when a zone is too small.
 
 ![A zone_start over a platform with the player start inside it, and its settings and description in the inspector](img/surf-zone.webp)
 
-## Teleports between stages
+## Send players to the next stage
 
-1. Put a `teleport_destination` where the next stage starts, and give it a name.
-2. Make a `teleport_zone` where the stage ends.
-3. Set the zone's **Destination** to that name.
+1. Put a `teleport_destination` where the next stage starts, and name it, such as `stage2`.
+2. Put a `teleport_zone` where this stage ends.
+3. Set the zone's **Destination** to `stage2`.
 
-A yellow line joins the selected zone to its destination.
-Point each destination the way the stage continues, so players arrive facing forward.
-For a teleport players should not notice, set the zone's **Offset from** to an entity standing where the destination stands on the far side: the player lands as far from the destination as they were from that entity, with their view and speed kept.
+Turn the destination so players arrive looking the right way.
 
 ![A teleport_zone selected, with a yellow line to its destination and Destination set to stage2 in the inspector](img/surf-teleport.webp)
 
-## Symmetric maps and terrain
+## Tell the game what kind of map it is
 
-- Build one half of a map and mirror it: [Mirror groups](mirror-groups.md).
-- Sculpt rocky ground around the course: [Terrain](displacements.md).
+Select nothing, and set **Game mode** in the inspector: Surf, Bhop, Climb, Long Jump or Strafe.
+SurfsUp then plays the map by that mode's rules.
+
+## Save yourself work
+
+- Build half and [mirror](mirror-groups.md) it.
+- Put rocky ground around it with [Terrain](displacements.md).
+- The next ramp starts with the settings of the last one, so get the first one right.
+
+## More detail
+
+You can skip the rest until you need it.
+
+### Every ramp setting
+
+The inspector sorts them under **Path**, **Profile**, **Materials** and **Trim**.
+
+| Setting | Does |
+|---|---|
+| **Style** | **Wedge** is solid; **Thin** is only a slab |
+| **Surf side** | Left, Right, Both, or Inside: two ramps facing each other, like a trough |
+| **Tip** | A slab under a wedge, so its low edge is not knife thin and players cannot slip through |
+| **Thickness** | Of a thin ramp's slab |
+| **Ridge** | A flat top on the peak, or the floor of a trough |
+| **Bank** | Leans a curve into its turn |
+| **Drop** | How much height the ramp loses along its length |
+| **Gap** | Cuts the ramp into pieces with space between them |
+| **End slope** | Straight ramps: slants the ends; below 0 cuts in underneath, and with length 0 you get a pyramid |
+| **Lead in**, **Lead out** | A straight piece before and after a curve |
+| **Surf**, **Side** and **Bottom material** | Empty uses the current material; the bucket fills it in |
+| **UV scale** | How big the texture is |
+| **Skip hidden faces** | Leaves out the sides between pieces, so a see-through ramp does not show its insides |
+
+Turn **Skip hidden faces** off only when players can fall under a ramp and should see its bottom.
+
+### Trim
+
+Trim is a strip of another material along the top or bottom of the ramp, such as a metal edge.
+
+| Setting | Does |
+|---|---|
+| **Trim top**, **Trim bottom** | How wide the strip is; 0 is none |
+| **Trim depth** | How far it sticks out; keep it small, since players' feet sink into it |
+| **Trim material** | Empty uses the side material |
+
+It is only for looks: players surf on the ramp underneath (it is a `func_illusionary` in the ramp's group).
+
+### Your own defaults
+
+- **Set as default** under the settings keeps them as your own.
+- The arrow beside a setting puts back its default, and **Use default** does it for all.
+- **Forget default** goes back to the original ones.
+
+### Resizing by hand
+
+When you drag a ramp bigger, its settings follow:
+
+- Its length sets **Length or radius**, **Gap**, **Lead in**, **Lead out** and **End slope**.
+- Its width sets **Width** and **Ridge**.
+- Its height sets **Height**, **Tip** and **Drop**, and **Rise** on a spiral.
+- **Thickness** and **Trim depth** follow the slab, and **Trim top** and **Trim bottom** the surf face.
+- **Angle**, **Bank**, **Shape** and **Segments** stay.
+
+A curve stays round, so making it longer also makes it wider.
+A taller or narrower ramp is steeper, so check the angle after a big change.
+A ramp you mirrored, tilted, or resized at an angle keeps that change on top of its settings, and the inspector says so.
+Moving and turning change nothing.
+
+### The exact angle
+
+A side can be surfed when it is steeper than 45.573 degrees.
+The angle is `atan(height / width)`, and the tip does not count.
+[Surf mapping](../surf-mapping.md) explains more.
+
+In SurfsUp the seams between pieces cannot catch players, because its maps collide as one mesh.
+
+### More about bhop
+
+- The settings of the pattern you picked are under its own name, and the platforms' size and look are under **Platform**.
+- **Shape** makes boxes, triangles or cylinders, and **Face the path** turns each toward the next.
+- **Rise** climbs per platform, and a spiral uses **Radius** and **Rise per turn**.
+- **Bhop zones** gives each platform a `bhop_zone` 80 units tall, which is what SurfsUp needs to catch a landing.
+  Maps with another **Game mode** than Surf do not need them.
+- A group you resized keeps its new size when you change a setting.
+
+### More about zones
+
+- Leave about ten seconds or more between checkpoints.
+- A `zone_start` with **Course** 1 or higher starts a bonus.
+  Tick **Bhop bonus** when it is for bunny hopping: the floors do not reset the run, the ground keeps its friction and W Guard stays off.
+- For a teleport nobody notices, set **Offset from** to an entity that stands where the destination stands on the other side.
+  Players keep their place, view and speed.
+- Without a **Game mode**, SurfsUp looks at the map's name: `bhop_`, `kz_`, `climb_`, `jump_` and `strafe_` maps are not surf maps.
+- The **Plugins** menu makes ramps and platforms from a window.

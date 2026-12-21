@@ -33,11 +33,20 @@ const PAGE_ICONS: &[(&str, &str)] = &[
     ("docs/tutorial/README.md", "flag_checkered"),
     ("docs/guide/README.md", "house"),
     ("docs/guide/installing.md", "cloud_arrow_down"),
+    ("docs/guide/words.md", "help"),
+    ("docs/guide/saving.md", "floppy_disk"),
     ("docs/guide/views.md", "orbit"),
     ("docs/guide/hotkeys.md", "keyboard"),
     ("docs/guide/tools.md", "cursor"),
+    ("docs/guide/brush-commands.md", "box"),
+    ("docs/guide/vertex.md", "vertex"),
+    ("docs/guide/boolean-groups.md", "boolean_union"),
     ("docs/guide/materials.md", "swatches"),
+    ("docs/guide/uv-editor.md", "unwrap"),
+    ("docs/guide/own-materials.md", "palette"),
     ("docs/guide/entities.md", "location"),
+    ("docs/guide/models.md", "cube"),
+    ("docs/guide/logic.md", "node_graph"),
     ("docs/guide/surf.md", "angle"),
     ("docs/guide/curves.md", "road"),
     ("docs/guide/displacements.md", "mountains"),
@@ -48,7 +57,7 @@ const PAGE_ICONS: &[(&str, &str)] = &[
     ("docs/guide/trenchbroom.md", "file_cog"),
     ("docs/guide/importing-bsp.md", "file_arrow_down"),
     ("docs/guide/importing-sdk.md", "folder_open"),
-    ("docs/guide/gltf.md", "cube"),
+    ("docs/guide/gltf.md", "mesh_polygon"),
     ("docs/guide/cstrike.md", "reticle"),
     ("docs/guide/sdks-and-plugins.md", "jigsaw_piece"),
     ("docs/guide/shortcuts.md", "list_unordered"),
@@ -63,6 +72,7 @@ const PAGE_ICONS: &[(&str, &str)] = &[
     ("docs/lighting.md", "sun"),
     ("docs/surf-mapping.md", "angle"),
     ("docs/trenchbroom-import.md", "file_arrow_down"),
+    ("docs/bsp-import.md", "file_arrow_down"),
     ("godot/README.md", "play"),
 ];
 const FONTS: &str = "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,600..900&family=Source+Sans+3:ital,wght@0,400..700;1,400&family=JetBrains+Mono:wght@400..600&display=swap";
@@ -261,7 +271,9 @@ fn version_key(v: &str) -> Vec<u64> {
 
 /// (tag, `YYYY-MM-DD`) for every tag; empty when git or the tags are missing.
 fn tag_dates(root: &Path) -> Vec<(String, String)> {
-    let Ok(out) = std::process::Command::new("git").arg("-C").arg(root).args(["for-each-ref", "refs/tags", "--format=%(refname:short) %(creatordate:short)"]).output() else {
+    let Ok(out) =
+        std::process::Command::new("git").arg("-C").arg(root).args(["for-each-ref", "refs/tags", "--format=%(refname:short) %(creatordate:short)"]).output()
+    else {
         return Vec::new();
     };
     String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.split_once(' ').map(|(t, d)| (t.to_string(), d.to_string()))).collect()
@@ -291,7 +303,10 @@ fn changelog(releases: &[Release], ctx: &Ctx) -> String {
         let id = esc(&r.version);
         let when = r.date.as_deref().map_or_else(|| "Unreleased".to_string(), |d| short_date(d, false));
         let _ = writeln!(nav, "<li><a href=\"#{id}\"><span>{id}</span><small>{when}</small></a></li>");
-        let date = r.date.as_deref().map_or_else(|| "<span>Unreleased</span>".to_string(), |d| format!("<time datetime=\"{}\">{}</time>", esc(d), short_date(d, true)));
+        let date = r
+            .date
+            .as_deref()
+            .map_or_else(|| "<span>Unreleased</span>".to_string(), |d| format!("<time datetime=\"{}\">{}</time>", esc(d), short_date(d, true)));
         let latest = if i == 0 && r.date.is_some() { "<span class=\"release-latest\">Latest</span>" } else { "" };
         let _ = writeln!(
             body,
@@ -360,7 +375,8 @@ impl Block<'_> {
         if self.level == 0 {
             return text + &self.wide;
         }
-        let (class, media) = if self.media.is_empty() { ("", String::new()) } else { (" has-media", format!("<div class=\"block-media\">\n{}</div>\n", self.media)) };
+        let (class, media) =
+            if self.media.is_empty() { ("", String::new()) } else { (" has-media", format!("<div class=\"block-media\">\n{}</div>\n", self.media)) };
         let wide = if self.wide.is_empty() { String::new() } else { format!("<div class=\"block-wide\">\n{}</div>\n", self.wide) };
         let kind = if self.level == 1 { "intro" } else { "block" };
         let class = if head.is_empty() { class.to_string() } else { format!("{class} has-lead") };
@@ -820,7 +836,10 @@ fn shortcut_table(root: &Path) -> Result<String> {
     let dialogs = read(&root.join("crates/ui/src/dialogs.rs"))?;
     let mut actions: Vec<[String; 3]> = Vec::new();
     for t in tuples(block(&ui, "UI_ACTIONS", "];")?) {
-        if let [id, label, chord] = t.as_slice() {
+        if let [id, label, chord] = t.as_slice()
+            // The clipboard's keys are fixed, so they are in the last table.
+            && !["edit.cut", "edit.copy", "edit.paste", "edit.paste_in_place"].contains(&id.as_str())
+        {
             actions.push([id.clone(), label.clone(), chord.clone()]);
         }
     }
@@ -840,6 +859,7 @@ fn shortcut_table(root: &Path) -> Result<String> {
         ("clip.", "Tool options"),
         ("inspector.", "Tool options"),
         ("tools.", "Brushes and organizing"),
+        ("transform.", "Brushes and organizing"),
         ("layer.", "Brushes and organizing"),
         ("prefab.", "Prefabs"),
         ("view.", "View"),
@@ -874,21 +894,25 @@ fn shortcut_table(root: &Path) -> Result<String> {
             let _ = writeln!(out, "| {label} | {} |", cell(chord));
         }
     }
-    let overrides = |name: &str| -> Result<Vec<Vec<String>>> { Ok(tuples(block(&ui, &format!("Preset::{name} => &["), "],")?)) };
-    let (hammer, trench) = (overrides("Hammer")?, overrides("TrenchBroom")?);
+    let presets = ["Hammer", "TrenchBroom", "Blender"];
+    let overrides: Vec<Vec<Vec<String>>> = presets.iter().map(|name| Ok(tuples(block(&ui, &format!("Preset::{name} => &["), "],")?))).collect::<Result<_>>()?;
     let mut unique_ids: Vec<&String> = Vec::new();
-    for id in hammer.iter().chain(&trench).filter_map(|t| t.first()) {
+    for id in overrides.iter().flatten().filter_map(|t| t.first()) {
         if !unique_ids.contains(&id) {
             unique_ids.push(id);
         }
     }
-    out.push_str("\n### Hammer and TrenchBroom presets\n\nThese actions change when you pick a preset; everything else keeps the keys above.\n\n| Action | Hammer | TrenchBroom |\n|---|---|---|\n");
+    let _ = writeln!(
+        out,
+        "\n### Presets\n\nThese actions change when you pick a preset; everything else keeps the keys above.\n\n| Action | {} |\n|---|---|---|---|",
+        presets.join(" | ")
+    );
     for id in unique_ids {
         let Some(action) = actions.iter().find(|a| &a[0] == id) else { continue };
-        let pick = |list: &[Vec<String>]| list.iter().find(|t| t.first() == Some(id)).and_then(|t| t.get(1).cloned()).unwrap_or_else(|| action[2].clone());
-        let (h, t) = (pick(&hammer), pick(&trench));
-        if h != action[2] || t != action[2] {
-            let _ = writeln!(out, "| {} | {} | {} |", action[1], cell(&h), cell(&t));
+        let pick = |list: &Vec<Vec<String>>| list.iter().find(|t| t.first() == Some(id)).and_then(|t| t.get(1).cloned()).unwrap_or_else(|| action[2].clone());
+        let chords: Vec<String> = overrides.iter().map(pick).collect();
+        if chords.iter().any(|c| *c != action[2]) {
+            let _ = writeln!(out, "| {} | {} |", action[1], chords.iter().map(|c| cell(c)).collect::<Vec<_>>().join(" | "));
         }
     }
     Ok(out)
@@ -1087,10 +1111,39 @@ mod tests {
         let pages = collect(&root).unwrap_or_default();
         let guide: Vec<&Page> = pages.iter().filter(|p| p.section == "Guide").collect();
         let tutorial = guide.iter().find(|p| p.link_only && p.out == "tutorial/index.html");
-        assert_eq!(tutorial.map(|p| p.group.as_str()), Some("Getting started"));
+        assert_eq!(tutorial.map(|p| p.group.as_str()), Some("Start here"));
         let install = guide.iter().find(|p| p.src == "docs/guide/installing.md");
-        assert_eq!(install.map(|p| p.group.as_str()), Some("Getting started"));
+        assert_eq!(install.map(|p| p.group.as_str()), Some("Start here"));
         assert!(pages.iter().filter(|p| p.out == "tutorial/index.html" && !p.link_only).count() == 1);
+    }
+
+    /// Every link and picture in the docs leads to a file that exists, and to a heading in it.
+    #[test]
+    fn docs_links_land() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let pages = collect(&root).unwrap_or_default();
+        let ctx = Ctx { root: &root, pages: &pages, repo: "r" };
+        let headings = |src: &str| -> Option<String> {
+            let p = pages.iter().find(|p| p.src == src && !p.link_only)?;
+            Some(markdown(&p.text, p, &ctx, true).0)
+        };
+        let mut broken = Vec::new();
+        for p in pages.iter().filter(|p| !p.link_only) {
+            let dir = p.src.rsplit_once('/').map_or("", |(d, _)| d);
+            let targets = Parser::new(&p.text).filter_map(|e| match e {
+                Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) if !dest_url.contains("://") => Some(dest_url.to_string()),
+                _ => None,
+            });
+            for t in targets {
+                let (path, id) = t.split_once('#').unwrap_or((&t, ""));
+                let src = if path.is_empty() { p.src.clone() } else { normalize(&format!("{dir}/{path}")).unwrap_or_default() };
+                let lands = id.is_empty() || !src.ends_with(".md") || headings(&src).is_none_or(|h| h.contains(&format!(" id=\"{id}\"")));
+                if !root.join(&src).exists() || !lands {
+                    broken.push(format!("{}: {t}", p.src));
+                }
+            }
+        }
+        assert!(broken.is_empty(), "{broken:#?}");
     }
 
     #[test]

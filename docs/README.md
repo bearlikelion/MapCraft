@@ -12,6 +12,7 @@ If you only want to make maps, start with the [user guide](guide/README.md).
 - [SDK manifests](sdk-format.md): write the `sdk.toml` that describes a game to MapCraft.
 - [SDK registries](sdk-registry.md): publish your SDKs so anyone can install them from the SDK Manager.
 - [TrenchBroom and func_godot import](trenchbroom-import.md): how a TrenchBroom game config and func_godot's map settings turn into an `sdk.toml`.
+- [BSP import](bsp-import.md): what the Source BSP importer reads, and how it turns a map into one for SurfsUp.
 - [Plugin API](plugin-api.md): write a WebAssembly plugin in any language.
 - [Lit preview](lighting.md): the light keys and material maps the Lit render mode reads.
 - [Surf mapping](surf-mapping.md): the geometry rules that make a ramp surfable.

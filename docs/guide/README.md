@@ -1,59 +1,109 @@
 # User guide
 
-This guide shows you how to build maps with MapCraft, from your first block to playing the map in your game.
-Never used mapping software? Start with the [Tutorial](../tutorial/README.md), which builds a room from scratch.
-If you have mapped before, [install MapCraft](installing.md) and read [Getting around](views.md), then pick the pages you need.
+MapCraft is a program for building game levels.
+This guide takes you from your first block to playing your own map.
 
-## The editor at a glance
+**Never made a map before?**
+Do these three things, in this order:
+
+1. [Install MapCraft](installing.md) and add your game.
+2. Follow the [Tutorial](../tutorial/README.md).
+   You build a small room and walk around in it, in about 20 minutes.
+3. Read [Getting around](views.md), so moving through your map feels easy.
+
+After that, open a page when you need it.
+You do not have to read the guide from start to end.
+
+**Made maps before?**
+[Install MapCraft](installing.md), skim [Getting around](views.md), and pick the Hammer, TrenchBroom or Blender keys in [Keyboard shortcuts](shortcuts.md#change-a-shortcut).
+
+## The window
 
 ![The MapCraft window: the top bar, the panels, the tool column, the four views, the inspector and the status bar](img/editor-overview.webp#wide)
 
-1. **Top bar**: the menus, the selection mode, the grid size, snapping and the current material.
-   **Check** (a checklist) and **Run** (an orange play button) sit at its right end.
-   Hover any icon to see its name and shortcut.
-2. **Panels**: the Scene tree, Tags, Materials, Entities and Models tabs, shown as icons.
-3. **Tools**: Select, Move, Extrude, Rotate, Scale, Block, Entity, Clip, Vertex, Face, Sculpt and Path.
-4. **Views**: 3D, Top, Front and Side.
-   Press `Space` to fill the window with the one under the pointer.
-5. **Inspector**: shows the settings of whatever is selected, and lets you change them.
-6. **Status bar**: what is selected, the grid, and a hint for the current tool.
-   What an action did, such as **Merged 8 corners**, or why it could not, shows here and for a few seconds over the bottom of the views.
+1. **Top bar**: menus and settings.
+   The orange play button at the right end starts your game on the map.
+2. **Panels**: lists to pick from.
+   The top one shows everything in your map, and the bottom one shows your maps, materials, entities and models.
+3. **Tools**: what your mouse does, such as select, move or draw a block.
+4. **Views**: your map from four sides at once.
+5. **Inspector**: the settings of whatever you have selected.
+6. **Status bar**: a hint for the current tool, and messages about what just happened.
 
+Hover any button to see its name and its key.
 
-## Getting started
+## Start here
 
-- [Install MapCraft](installing.md): download it for Linux, Windows or macOS, and add the SDK for your game.
-- [Tutorial: your first room](../tutorial/README.md): never mapped before? Build a room from scratch, one step at a time.
-- [Getting around](views.md): the four views, the 3D camera, the grid and snapping.
-- [Hotkeys](hotkeys.md): the keys to learn first, shown on a keyboard.
+- [Install MapCraft](installing.md): download it and add your game.
+- [Tutorial: your first room](../tutorial/README.md): build a room from nothing, one step at a time.
+- [Words to know](words.md): brush, entity, SDK and the rest, in plain words.
+- [Getting around](views.md): look at your map, move the camera, and use the grid.
+- [Hotkeys](hotkeys.md): the keys worth learning first.
+- [Saving and backups](saving.md): save, open, and get lost work back.
 
-## Building
+## Build
 
-- [Tools](tools.md): every tool in the tool column, and the right click menu.
-- [Materials](materials.md): pick, apply and line up textures.
-- [Entities and zones](entities.md): spawns, triggers, zones, lights and props.
-- [Surf ramps and bhop](surf.md): place and tune surf ramps and bunny hop platforms.
-- [Paths, sweeps and spins](curves.md): curved roads, rails, arches and round towers.
-- [Boolean groups](boolean-groups.md): cut live holes, such as a round window, that follow when you move the cutting brush.
-- [Terrain](displacements.md): sculpt uneven ground with displacements.
+- [Tools](tools.md): what each tool does and how to use it.
+- [Brush commands](brush-commands.md): hollow, cut, join, flip, copy in rows.
+- [The Vertex tool](vertex.md): reshape a block by its corners and edges, and round it off.
+- [Surf ramps and bhop](surf.md): ready made ramps and jump platforms you can tune.
+- [Boolean groups](boolean-groups.md): cut a hole that you can still move later.
+- [Paths, sweeps and spins](curves.md): curved roads, pipes, arches and round towers.
+- [Terrain](displacements.md): hills, cliffs and uneven ground.
 
-## Organizing
+## Paint
 
-- [Organizing](organizing.md): selection modes, groups, layers, the scene tree, tags, cordons, and undoing one edit from the History tab.
-- [Mirror groups](mirror-groups.md): build one half of a symmetric map and MapCraft draws the other half.
-- [Prefabs](prefabs.md): reuse a piece of a map across maps.
+- [Materials](materials.md): put textures on your blocks and line them up.
+- [The UV editor](uv-editor.md): place a texture exactly where you want it.
+- [Your own materials](own-materials.md): use your own pictures, with shine and bumps.
 
-## Games
+## Bring it to life
 
-- [Play it in Godot](godot.md): send your map to a Godot game such as SurfsUp.
-- [TrenchBroom and func_godot](trenchbroom.md): turn your func_godot game's TrenchBroom setup into an SDK, and send maps back to Godot.
-- [Import a BSP map](importing-bsp.md): bring in a compiled Counter-Strike: Source map to zone it.
-- [Import a SurfsUp SDK map](importing-sdk.md): bring in a map made with the SurfsUp SDK in Godot.
-- [Blender and glTF](gltf.md): bring in a Blender blockout as brushes, or send a map to any 3D tool.
-- [Counter-Strike: Source](cstrike.md): make CS:S maps with Hammer `.vmf` files and Valve's compilers.
-- [SDKs and plugins](sdks-and-plugins.md): how MapCraft supports a game, and how to add more games.
+- [Entities and zones](entities.md): spawn points, lights, triggers and timer zones.
+- [Props and models](models.md): place 3D models such as crates and trees.
+- [Making things happen](logic.md): let a button open a door.
 
-## Reference
+## Keep it tidy
 
-- [Keyboard shortcuts](shortcuts.md): every shortcut, the Hammer and TrenchBroom presets, and how to change them.
-- [Technical docs](../README.md): building from source, SDKs, plugins and file formats; you do not need them to make maps.
+- [Organizing](organizing.md): groups, layers, hiding things, and several maps at once.
+- [Mirror groups](mirror-groups.md): build half of a symmetric map and get the other half for free.
+- [Prefabs](prefabs.md): build something once and use it in many places.
+
+## Play and share
+
+- [Play your map](godot.md): try your map in SurfsUp or your own Godot game.
+- [Counter-Strike: Source](cstrike.md): make CS:S maps.
+- [SDKs and plugins](sdks-and-plugins.md): add another game, or change a game's settings.
+
+## Bring in other work
+
+- [Import a BSP map](importing-bsp.md): open a finished Counter-Strike: Source map.
+- [Import a SurfsUp SDK map](importing-sdk.md): open a map made with the SurfsUp SDK in Godot.
+- [Blender and glTF](gltf.md): trade shapes with Blender and other 3D programs.
+- [TrenchBroom and func_godot](trenchbroom.md): use MapCraft with a func_godot game.
+
+## Look it up
+
+- [Keyboard shortcuts](shortcuts.md): every key, and how to change them.
+- [Technical docs](../README.md): file formats, plugins and building MapCraft; you do not need them to make maps.
+
+## How do I...?
+
+| I want to... | Go to |
+|---|---|
+| make a room | [Tutorial](../tutorial/README.md#6-hollow-it-into-a-room) |
+| cut a door or a window | [Boolean groups](boolean-groups.md) |
+| make a ramp | [Tools](tools.md#block) |
+| make a surf ramp | [Surf ramps and bhop](surf.md) |
+| copy something many times | [Brush commands](brush-commands.md#the-array-dialog) |
+| change a texture | [Materials](materials.md#put-a-material-on-something) |
+| fix a stretched or crooked texture | [Materials](materials.md#line-a-texture-up) |
+| use my own picture | [Your own materials](own-materials.md) |
+| see the sides of my blocks in the game | [Materials](materials.md#special-materials) |
+| add a light or a sun | [Entities and zones](entities.md#add-light) |
+| add a start and a finish | [Entities and zones](entities.md#make-a-zone) |
+| hide the ceiling while I work | [Organizing](organizing.md#hide-things-that-are-in-the-way) |
+| move something between two maps | [Organizing](organizing.md#copy-and-paste-between-maps) |
+| find something I lost | [Organizing](organizing.md#search) |
+| get back work I lost | [Saving and backups](saving.md) |
+| play my map | [Play your map](godot.md) |

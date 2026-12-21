@@ -1,0 +1,96 @@
+# Words to know
+
+Mapping has its own words.
+Here is what they mean, in the order you are likely to meet them.
+You do not need to learn them all now: come back when you meet one you do not know.
+
+## The first six
+
+These six are enough for the tutorial.
+
+| Word | What it means |
+|---|---|
+| **Map** | The level you build. It is saved as a `.mcmap` file. |
+| **Brush** | A solid block. Floors, walls, ramps and pillars are all brushes. It has nothing to do with painting. |
+| **Entity** | Anything in a map that is more than a plain block: a spawn point, a light, a zone, a crate. |
+| **Material** | The picture on the side of a brush, such as bricks or grass. Also called a **texture**. |
+| **SDK** | What MapCraft needs to know about one game: its entities, its materials and how to start it. You install one for each game you make maps for. |
+| **Unit** | How MapCraft measures. One unit is one inch, so a meter is about 39 units. |
+
+## How big is a unit?
+
+These sizes help when you start building:
+
+| Thing | Size in units |
+|---|---|
+| A SurfsUp player | 32 wide, 72 tall |
+| A step of the grid when you start MapCraft | 16 |
+| A doorway | about 64 wide, 112 tall |
+| A normal room's ceiling | 128 to 192 high |
+| A big room or hall | 512 or more on each side |
+
+A room that feels right on paper often feels cramped in the game.
+When you are not sure, build it bigger.
+
+## Shapes
+
+| Word | What it means |
+|---|---|
+| **Face** | One flat side of a brush. A box has six. |
+| **Edge** | The line where two faces meet. |
+| **Vertex** | A corner. Several corners are **vertices**. |
+| **Convex** | With no dents or hollows. A box and a pyramid are convex; an L shape and a doughnut are not. Every brush is convex, so an L shaped wall is two brushes. |
+| **Displacement** | A face turned into bendy ground, for hills and rocks. |
+| **Clip** (the tool) | Cuts a brush in two along a line. |
+| **Clip** (the material) | An invisible wall. |
+
+## Entities
+
+| Word | What it means |
+|---|---|
+| **Class** | What kind of entity it is, such as `info_player_start` (where the player appears). |
+| **Point entity** | An entity that sits at one spot, such as a light or a spawn point. |
+| **Brush entity** | An entity made of brushes, such as a door or a zone. |
+| **Zone**, **trigger** | An invisible area that does something when a player enters it. |
+| **Prop** | A 3D model placed as decoration, such as a crate. |
+| **Property**, **key** | One setting of an entity, such as its name or its color. |
+| **Spawn** | Where a player appears. |
+| **World** | All the plain brushes that belong to no entity. |
+
+## Textures
+
+| Word | What it means |
+|---|---|
+| **UV** | Where a texture sits on a face. U goes across and V goes down, like X and Y. |
+| **Texel** | One dot of a texture picture. |
+| **Tiling** | A texture repeating across a big face. |
+| **PBR** | A material made of several pictures, so it can also be shiny, rough or bumpy. |
+| **Lightmap** | Light and shadow worked out ahead of time and stored with the map. |
+
+## Working in the editor
+
+| Word | What it means |
+|---|---|
+| **View** | One of the windows onto your map: 3D, Top, Front or Side. |
+| **Grid** | The lines in the 2D views. Things you draw and move jump to them. |
+| **Snap** | That jump. It keeps walls lined up. |
+| **Axis** | A direction: X, Y or Z. Z is up. |
+| **Origin** | The middle of the map, at 0, 0, 0. An entity's origin is the point it is placed by. |
+| **Pivot** | The point something turns around. |
+| **Inspector** | The panel on the right, with the settings of what you selected. |
+| **Group** | Several things tied together so you can select and move them as one. |
+| **Layer** | A big part of a map, such as "decoration", that you can hide or lock in one go. |
+| **Prefab** | A piece saved in its own file, so you can use it in many maps. |
+| **Generator** | Something that builds brushes from settings, such as the Surf Ramp. Change a setting and it builds them again. |
+
+## Getting it into a game
+
+| Word | What it means |
+|---|---|
+| **Run** | Send the map to the game and start it. |
+| **Compile** | Turn a map into the file a game plays. Counter-Strike: Source and Quake need this; SurfsUp does not. |
+| **Bake** | Work out the light and shadows ahead of time. |
+| **Leak** | A gap in the outside wall of a map. It breaks lighting in Source and Quake maps. |
+| **Import**, **export** | Bring in a file from another program, or write one for it. |
+| **Plugin** | An add-on that teaches MapCraft something new, such as another file type. |
+| **FGD** | The file that lists a game's entities. It comes with the SDK. |

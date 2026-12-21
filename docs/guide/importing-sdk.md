@@ -1,54 +1,58 @@
 # Import a SurfsUp SDK map
 
-If you built a map with the SurfsUp SDK in Godot, import it into MapCraft and keep editing it here, with its ramps, zones and spawn.
+Did you make a map with the SurfsUp SDK in Godot?
+Bring it into MapCraft and go on here, with its ramps, zones and spawn point.
 
-## Import
+## Bring it in
 
-1. Open or make a map with the SurfsUp SDK.
+1. Choose **File > New Map** and pick **SurfsUp**.
 2. Choose **File > Import > SurfsUp SDK map**.
-3. Pick the map's `.pck` pack, or its level scene (`.tscn` or `.scn`) from the SDK project.
+3. Pick the map's `.pck` file, or its level scene (`.tscn` or `.scn`).
 
-![The File menu with Import open, showing the SurfsUp SDK map importer](img/sdks-import-menu.webp)
+![The File menu with Import open and SurfsUp SDK map outlined](img/sdks-import-menu.webp)
 
-Everything goes into a new layer named after the file, as one undo step, and the views frame it.
-The Output panel (`Ctrl+5`) sums up what came in, and lists everything left out by kind.
+It comes in as a new layer.
+Press `Ctrl+Z` if you change your mind.
 
-Packs exported from Godot 4 come in whether their scenes are text or binary (Godot's default), compressed or not.
+## Check three things
 
-![An imported SurfsUp SDK map: its zones, spawn, sky and ramp groups in the scene tree, with a curved ramp selected](img/sdk-imported.webp#wide)
+1. **What is missing?**
+   The **Output** panel (`Ctrl+5`) lists what did not come in.
+2. **Plain colored walls?**
+   Those materials exist only in MapCraft.
+   Swap them for SurfsUp's own with [Replace Materials](materials.md#swap-one-material-for-another), or the game will not find them.
+3. **Problems?**
+   Press `Alt+P`.
 
-## What comes in
+Then [play it](godot.md).
 
-- **CSG shapes:** boxes, cylinders and polygons (extruded, spun or swept along a path) become convex brushes, one group per shape, named after its Godot node.
-- **Solid or not:** a shape with collision on is solid, and so is one inside a baked collision mesh, the way SDK ramps are made.
-  Everything else becomes `func_illusionary`, which you can see but not touch.
-- **Simple meshes:** boxes, planes, quads, cylinders, prisms and tori become brushes too.
-  Planes become slabs one unit thick, and a torus becomes a brush per segment.
-- **Drawn meshes:** an `ArrayMesh` with no collision of its own, such as trim along a ramp, splits into convex `func_illusionary` brushes, with one sided surfaces one unit thick.
-- **Baked ramps:** a static body's concave collision mesh, such as the `ArrayMesh` ramps a track generator bakes, splits into convex brushes, one group per ramp.
-  Surf faces stay exact, curved ramps become a brush per segment, and one sided surfaces get 16 units of thickness behind them.
-  Each face takes the material of the mesh surface drawn over it; collision with no mesh drawn over it becomes player clip.
-- **Zones:** zones placed with the SDK's **Add Zone** become the matching SurfsUp entity, with all their settings.
-  Older maps are read by node name (`StartZone`, `FinishZone`, `KillBox` and the others) and by the game's utility scenes.
-- **Teleport targets:** a node that a teleport, respawn or point teleport names becomes a `teleport_destination` with that name.
-- **Spawn:** `SpawnPoint` becomes `info_player_start`, facing the same way.
-- **Platforms:** SurfsUp's starting and landing platforms become `starting_platform` and `finish_line`, which the views draw with the platform's model and pictures.
-- **Sky and sun:** the scene's sky and its first sun become a `light_environment`, so the [Lit view](views.md#lit) shows the map's sky.
-- **Materials:** a texture from SurfsUp's `Assets/Textures` keeps its SDK name.
-  Other materials become a color swatch named after the map, such as `surf_synthwave/g_pink`, saved in MapCraft's data folder like [BSP textures](importing-bsp.md#what-comes-in).
-  A shader material takes the color parameter its code writes to `ALBEDO`, since MapCraft cannot run Godot shaders.
-- **Size:** Godot meters become map units (39.37 per meter), and Godot's Y up becomes Z up.
+## More detail
 
-## Limits
+### What comes in
 
-- Encrypted packs are refused with a message.
-- CSG subtractions and intersections, spheres, tori and CSG meshes are left out.
-- Imported models, `Label3D` text, particles and lights other than the sun are left out.
-- Drawn meshes of more than 4096 triangles are left out, rather than becoming that many brushes.
-- Collision meshes shaped to the ground inside zones are left out; add a `kill_box` brush there instead.
-- A kill zone with a world boundary becomes a slab 512 units thick under the boundary, reaching 4096 units past the map.
-- Shapes reaching past MapCraft's world, 131072 units from the origin, are cut to fit.
+- **Shapes:** boxes, cylinders and polygons become blocks, one group for each, with their Godot names.
+  So do simple meshes: planes, prisms and tori.
+- **Ramps:** a baked ramp becomes blocks too.
+  The surf faces stay exact, and thin ones get 16 units of thickness behind them.
+- **Solid or not:** what has collision is solid.
+  Everything else becomes `func_illusionary`, which you see but do not touch.
+- **Collision you cannot see** becomes player clip.
+- **Zones** keep all their settings.
+  In older maps they are found by name, such as `StartZone` and `KillBox`.
+- **Teleports, the spawn point and SurfsUp's platforms** become the matching entities.
+- **The sky and sun** become a `light_environment`.
+- **Materials** from SurfsUp keep their names.
+  Others become a plain color, named after the map, such as `surf_synthwave/g_pink`.
+- **Size** is converted from Godot's meters, with 39.37 units to a meter.
 
-> [!NOTE]
-> Swatch materials exist only in MapCraft.
-> Swap them for SurfsUp textures before you [play the map in SurfsUp](godot.md), or the game will not find them.
+Exported packs work whether their scenes are text or binary, compressed or not.
+
+### What does not
+
+- Encrypted packs.
+- Shapes that cut (subtractions and intersections), spheres, tori and meshes made with CSG.
+- Imported models, 3D text, particles and lights other than the sun.
+- Drawn meshes with more than 4096 triangles.
+- Collision shaped to the ground inside a zone; draw a `kill_box` there instead.
+- A kill zone that was endless becomes a slab 512 units thick, reaching 4096 units past the map.
+- Anything more than 131072 units from the middle is cut off.

@@ -1,63 +1,58 @@
 # Keyboard shortcuts
 
-Menu items, panels, tools and switches can all have shortcuts, and you can change any of them.
-The Hammer and TrenchBroom presets use those editors' keys, so you can keep the keys you already know.
-[Hotkeys](hotkeys.md) covers the keys you use most, and its [cheat sheet](hotkeys.md#every-key-on-one-page) prints every key on one page.
+This page lists every key and shows how to change them.
+New here? [Hotkeys](hotkeys.md) has the few worth learning first.
 
-## See every shortcut
+## Find a key
 
-Press `F1` for the list of every shortcut, with a search box.
-**Edit in Preferences** opens Preferences so you can change them.
+- Press `F1` for a list of every key, with a search box.
+- Menus and button hints show the key too, so you learn them as you go.
 
-Menus and tooltips also show the current key, so you can pick them up as you go.
+![The Keyboard Shortcuts window with its search box and the File shortcuts at the top](img/shortcuts-f1.webp)
 
 ## Search commands
 
-When you know what you want but not where it lives, press `F3` (**Edit > Search Commands**) and type part of a command's name, such as `drop` or `hollow`.
+You know what you want, but not where it is?
+Press `F3` (**Edit > Search Commands**), type part of the name, such as `drop` or `hollow`, and press `Enter`.
 
-- The list shows each match with its icon and key; hover one to see its menu.
-- `Up` and `Down` move through the list, `Enter` or a click runs the command, and `Escape` closes it.
-- Commands that cannot run right now are grayed out, and the ones you ran last come first.
-- Typing the first letters of each word also finds a command, such as `dtf` for Drop to Floor.
-
-![The Keyboard Shortcuts window with its search box and the File shortcuts at the top](img/shortcuts-f1.webp)
+- `Up` and `Down` move through the list, and `Escape` closes it.
+- The first letters of the words work too: `dtf` finds Drop to Floor.
+- Gray ones cannot run right now, usually because nothing is selected.
+- Hover one to see which menu it lives in.
 
 ## Change a shortcut
 
 1. Open **Edit > Preferences** (`Ctrl+Comma`).
-2. Pick a **Preset** under **Shortcuts**: MapCraft, Hammer or TrenchBroom.
-3. Open **Key bindings** and type a chord such as `Ctrl+Shift+K` next to an action, or clear it to unbind the action.
-   Put commas between chords to give an action more than one, such as `Ctrl+Shift+Z, Ctrl+Y`.
+2. Under **Shortcuts**, pick a **Preset**: MapCraft, Hammer, TrenchBroom or Blender.
+3. To change a single key, open **Key bindings** and type the new one beside the command, such as `Ctrl+Shift+K`.
+   Empty the field to give it no key.
 
-To go back to the preset's key, click the circular arrow after the action's key (**Back to the preset's chord**).
+![Preferences (1) with the Preset menu of its Shortcuts section open on MapCraft, Hammer, TrenchBroom and Blender (2), and Key bindings below (3)](img/shortcuts-preferences.webp)
 
-![Preferences (1) with the Preset menu of its Shortcuts section open on MapCraft, Hammer and TrenchBroom (2), and Key bindings below (3)](img/shortcuts-preferences.webp)
-
-- Keys you type win over the preset, so they survive a preset switch.
-- A chord MapCraft cannot read turns red.
-- No two actions share a key in any preset.
+- The round arrow beside a key puts the preset's key back.
+- For two keys on one command, put a comma between them: `Ctrl+Shift+Z, Ctrl+Y`.
+- A key MapCraft does not understand turns red.
+- Your own keys stay when you switch presets.
 
 > [!NOTE]
-> Some keys only work in one place, where they win over the same key elsewhere:
-> - the UV editor's keys work with the pointer over a UV editor;
-> - the Vertex tool's keys (select modes, Merge, Bevel and Delete) work in the Vertex tool;
-> - Remove Last Clip Point (`Delete`) works in the Clip tool.
+> Some keys mean something else in one place, and win there:
+> - the UV editor's keys, with the mouse over a UV editor;
+> - the Vertex tool's keys, in the Vertex tool;
+> - `Delete`, which takes back the last point in the Clip tool.
 
-## Show pressed keys
+## Show your keys on screen
 
-For screen recordings and tutorials, MapCraft can show each shortcut you press over the views.
-Pick a corner under **Show pressed keys** in **Edit > Preferences** (`Ctrl+Comma`): Top Left, Top Right, Bottom Left or Bottom Right.
-It is off to start with.
+Recording a video?
+Pick a corner under **Show pressed keys** in **Edit > Preferences**, and MapCraft shows each shortcut you press.
 
-- Each press shows its keys as the menus write them, such as `Ctrl+Shift+D`, and the command it ran.
-- The last four presses stack up, the newest nearest the corner, and each fades out after a second and a half.
-- Pressing the same shortcut again counts it, such as `x3`, instead of adding another line.
-- Keys typed into text fields, such as the inspector or a search box, are not shown.
+- It shows the keys and the command, such as `Ctrl+Shift+D`, and fades after a second and a half.
+- The last four stay in view, and pressing one again counts it, such as `x3`.
+- What you type into text fields is not shown.
 
 ## All shortcuts
 
 These are the MapCraft preset's keys.
-The tables are generated from the editor's code, so they match the version this site was built from.
+The tables come from the editor itself, so they match the version this page was built from.
 
 <!-- shortcuts:start -->
 
@@ -70,11 +65,15 @@ The tables are generated from the editor's code, so they match the version this 
 | Save | `Ctrl+S` |
 | Save As | `Ctrl+Shift+S` |
 | Revert | *none* |
+| Close Map | `Ctrl+W` |
+| Next Map | `Ctrl+Tab` |
+| Previous Map | `Ctrl+Shift+Tab` |
 | Export glTF | *none* |
 | Export Custom Asset Pack | *none* |
 | Add Material | *none* |
 | Add Model | *none* |
 | Reload Assets | `F5` |
+| Refresh Port | *none* |
 | SDK Settings | `Ctrl+Shift+Comma` |
 | Switch SDK | *none* |
 | SDK Manager | *none* |
@@ -124,6 +123,7 @@ The tables are generated from the editor's code, so they match the version this 
 | Action | Shortcut |
 |---|---|
 | Smart Edit | `Ctrl+Alt+E` |
+| Only Changed Settings | *none* |
 | Next Block Shape | `Alt+B` |
 | Next Clip Side | `Ctrl+Enter` |
 | Remove Last Clip Point | `Delete` |
@@ -137,6 +137,11 @@ The tables are generated from the editor's code, so they match the version this 
 | Shader Material: Script | *none* |
 | Transform | `Ctrl+M` |
 | Move to Pointer | `Shift+G` |
+| Grab | `G` |
+| Rotate with Pointer | *none* |
+| Scale with Pointer | *none* |
+| Duplicate and Grab | *none* |
+| Place Pivot | `Shift+C` |
 | Array | `Ctrl+Shift+D` |
 | Randomize Transform | *none* |
 | Replace Materials | *none* |
@@ -209,6 +214,7 @@ The tables are generated from the editor's code, so they match the version this 
 | Show Sky | *none* |
 | Show Nodraw | *none* |
 | Show Grid in 3D | *none* |
+| Heights in 2D Views | *none* |
 | Color Brushes by Object | `Ctrl+Alt+C` |
 | Show FPS | *none* |
 | Color by Slope | `Ctrl+Alt+5` |
@@ -220,6 +226,12 @@ The tables are generated from the editor's code, so they match the version this 
 | Find Entities | `Ctrl+F` |
 | Snap to Grid | `Shift+W` |
 | Snap to Corners | `Shift+Q` |
+| Snap to Surfaces | `Shift+R` |
+| Align to Surface | *none* |
+| Pivot at Center | *none* |
+| Pivot at Origin | *none* |
+| Pivot Where Placed | *none* |
+| Local Axes | `Shift+O` |
 | Paste at Pointer | *none* |
 | Lock Selected | `Ctrl+Alt+K` |
 | Unlock All | `Ctrl+Alt+Shift+K` |
@@ -236,12 +248,14 @@ The tables are generated from the editor's code, so they match the version this 
 | Scene Panel | `Ctrl+1` |
 | Search Scene | `Ctrl+Shift+F` |
 | Tags Panel | `Ctrl+2` |
+| Maps Panel | `Ctrl+9` |
 | Materials Panel | `Ctrl+3` |
 | Entities Panel | `Ctrl+4` |
 | Models Panel | `Ctrl+6` |
 | Shaders Panel | `Ctrl+7` |
 | History Panel | `Ctrl+8` |
 | Output Panel | `Ctrl+5` |
+| Logic Graph | *none* |
 
 ### Run
 
@@ -325,6 +339,11 @@ These cannot be rebound.
 | Copy, or copy the active face in the Face tool | `Ctrl+C` |
 | Cut | `Ctrl+X` |
 | Paste, or paste a face on the picked faces in the Face tool | `Ctrl+V` |
+| Paste where it was copied, in this map or another tab's | `Ctrl+Shift+V` |
+| Keep a grab, turn or scale to an axis, or with Shift to the other two | `X, Y, Z` |
+| Move, turn or scale by an exact amount | `Type a number during a grab` |
+| Apply a grab, turn or scale | `Click, Enter` |
+| Cancel a grab, turn or scale | `Escape, Right Click` |
 | Cancel the current drag or tool step, leave the tool, then deselect | `Escape` |
 | Apply the clip | `Enter` |
 | Extrude a face | `Shift+Drag` |
@@ -365,33 +384,42 @@ These cannot be rebound.
 | Select the loop of faces through a face in the Face tool, across its edge nearest the pointer | `Double-click the face` |
 | Orbit the 3D camera around the point under the pointer | `Alt+Right Drag` |
 
-### Hammer and TrenchBroom presets
+### Presets
 
 These actions change when you pick a preset; everything else keeps the keys above.
 
-| Action | Hammer | TrenchBroom |
-|---|---|---|
-| Select Tool | `Shift+S` | `Q` |
-| Block Tool | `Shift+B` | `B` |
-| Entity Tool | `Shift+E` | *none* |
-| Clip Tool | `Shift+X` | `C` |
-| Vertex Tool | `Shift+V` | `V` |
-| Face Tool | `Shift+A` | `Shift+F` |
-| Carve | `Ctrl+Shift+C` | `Ctrl+K` |
-| Hollow | `Ctrl+H` | `Ctrl+Shift+K` |
-| Ungroup | `Ctrl+U` | `Ctrl+Shift+G` |
-| Flip Y | `Ctrl+I` | *none* |
-| Tie to Entity | `Ctrl+T` | *none* |
-| Isolate Selected | `I` | `Ctrl+I` |
-| Hide Selected | `H` | `Ctrl+Alt+I` |
-| Show All | `U` | `Ctrl+Shift+I` |
-| Smaller Grid | `[` | `Minus` |
-| Larger Grid | `]` | `Plus` |
-| Roll 90° Clockwise | *none* | `Alt+Up` |
-| Roll 90° Counter-Clockwise | *none* | `Alt+Down` |
-| Pitch 90° Clockwise | *none* | `Alt+PageUp` |
-| Pitch 90° Counter-Clockwise | *none* | `Alt+PageDown` |
-| Yaw 90° Clockwise | *none* | `Alt+Left` |
-| Yaw 90° Counter-Clockwise | *none* | `Alt+Right` |
+| Action | Hammer | TrenchBroom | Blender |
+|---|---|---|---|
+| Select Tool | `Shift+S` | `Q` | `Q` |
+| Block Tool | `Shift+B` | `B` | `B` |
+| Entity Tool | `Shift+E` | *none* | `N` |
+| Clip Tool | `Shift+X` | `C` | `C` |
+| Vertex Tool | `Shift+V` | `V` | `Tab, V` |
+| Face Tool | `Shift+A` | `Shift+F` | `Shift+F` |
+| Carve | `Ctrl+Shift+C` | `Ctrl+K` | `Ctrl+Shift+C` |
+| Hollow | `Ctrl+H` | `Ctrl+Shift+K` | `Ctrl+H` |
+| Ungroup | `Ctrl+U` | `Ctrl+Shift+G` | `Ctrl+U` |
+| Flip Y | `Ctrl+I` | *none* | `Ctrl+I` |
+| Tie to Entity | `Ctrl+T` | *none* | `Ctrl+T` |
+| Isolate Selected | `I` | `Ctrl+I` | `Slash, I` |
+| Hide Selected | `H` | `Ctrl+Alt+I` | `H` |
+| Show All | `U` | `Ctrl+Shift+I` | `Alt+H, U` |
+| Smaller Grid | `[` | `Minus` | `[` |
+| Larger Grid | `]` | `Plus` | `]` |
+| Roll 90° Clockwise | *none* | `Alt+Up` | *none* |
+| Roll 90° Counter-Clockwise | *none* | `Alt+Down` | *none* |
+| Pitch 90° Clockwise | *none* | `Alt+PageUp` | *none* |
+| Pitch 90° Counter-Clockwise | *none* | `Alt+PageDown` | *none* |
+| Yaw 90° Clockwise | *none* | `Alt+Left` | *none* |
+| Yaw 90° Counter-Clockwise | *none* | `Alt+Right` | *none* |
+| Rotate with Pointer | *none* | *none* | `R` |
+| Scale with Pointer | *none* | *none* | `S` |
+| Duplicate and Grab | *none* | *none* | `Shift+D` |
+| Rotate Tool | `R` | `R` | *none* |
+| Delete | `Delete` | `Delete` | `Delete, X` |
+| Delete Vertices or Dissolve Faces | `Delete` | `Delete` | `Delete, X` |
+| Remove Last Clip Point | `Delete` | `Delete` | `Delete, X` |
+| Select All | `Ctrl+A` | `Ctrl+A` | `A, Ctrl+A` |
+| Select None | `Ctrl+Shift+A` | `Ctrl+Shift+A` | `Alt+A, Ctrl+Shift+A` |
 
 <!-- shortcuts:end -->

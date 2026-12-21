@@ -78,7 +78,73 @@ Anti-tiled faces and blended displacements draw through the addon's shaders in `
 Only a plain `StandardMaterial3D` can take these shaders; any other material draws as it is, with a warning.
 A map's embedded shaders ([the format](../docs/mcmap-format.md#embedded-shaders)) become a `ShaderMaterial`: the world's sky shader is the environment's sky, and a brush's spatial shader draws all of that brush's faces.
 Their `shader_params` set the uniforms, and a `sampler2D` parameter names a material and gets its albedo picture, from the map's pack first and then the game.
-The guide covers [anti-tiling](../docs/guide/godot.md#anti-tiling), [blended terrain](../docs/guide/godot.md#blended-terrain) and [which materials qualify](../docs/guide/godot.md#shader-wrappers).
+
+### Anti-tiling
+
+Anti-tiling hides the repeat of a texture across a big surface, so a long ramp or wall stops showing the same tile over and over.
+You set it with the **Anti-tiling** row of the face panel (see [Anti-tiling](../docs/guide/materials.md#hide-a-repeating-pattern)), which stores one of two values in the face's `anti_tile` attribute:
+
+- `macro` (**Variation**) draws the texture under gentle light and dark patches a few meters across.
+- `hex` (**Hex tiling**) draws the same patches over hex tiling: the texture breaks into hexagons about one repeat across, each shifted and turned at random and blended into its neighbors.
+
+MapCraft's Textured and Lit views draw the same patches and tiles in the same places, so the editor shows what the game will.
+
+> [!NOTE]
+> - Hex tiling costs more: it reads the albedo and normal maps three times where a plain face reads them once.
+>   The other maps are still read once.
+> - The views differ from the game on a material with a UV scale, which the views do not show yet, or a UV offset: their tiles sit elsewhere in the game.
+> - A face whose material, or a blend's second material, uses a Nearest filter draws `hex` as `macro`, since blended hexagons of big texels (texture pixels) read as double images.
+>   The views do the same.
+> - Inside a prefab, the game places the patches by the prefab's own origin, so they repeat with each copy and differ from the views.
+
+### Blended terrain
+
+A displacement (a face sculpted into uneven ground) can [blend a second material](../docs/guide/displacements.md#paint-grass-over-rock) into its own, such as grass over rock.
+It looks the same in the game as in MapCraft's views.
+The map imports with each vertex's share of the second material in the vertex color's alpha, and the addon's shader mixes the two materials by it, brighter parts of each texture showing through first.
+Each material keeps its own texture size, so the second material tiles in the game as it does in the views.
+
+- Faces with the same pair of materials share one mesh surface, named like `rock|grass`.
+- A displaced face whose `blend_material` is empty, its own material or a `tools/` material imports with one material, as MapCraft draws it.
+- Godot's Output panel warns when the second material uses a different texture filter group from the face's own, since the blend draws both with the face's filter.
+
+### Shader wrappers
+
+To draw anti-tiling and blends, the addon wraps the face's material in one of its shaders in `addons/mapcraft/shaders`.
+Your game needs that folder too; an older addon without it draws these faces plain.
+
+Only a plain `StandardMaterial3D` with Godot's default modes can be wrapped:
+
+- per-pixel shading, back-face culling, Mix blending, Burley diffuse, Schlick GGX specular and texture repeat;
+- no transparency;
+- no features other than normal and ambient occlusion maps.
+
+A blend needs both of its materials to qualify.
+Any other material draws as it is, without its blend or anti-tiling, and Godot's Output panel names the reason:
+
+- `not found`, for a second material missing from the material root;
+- the material's class, such as `ShaderMaterial`;
+- a mode: `unshaded`, `per-vertex shading`, `cull mode`, `transparency`, `blend mode`, `depth draw`, `diffuse mode`, `specular mode`, `billboard`, `distance fade`, `proximity fade`, `grow` or `no texture repeat`;
+- a feature: `emission` (unless it gives off no light: black with no emission texture, or energy 0), `rim`, `clearcoat`, `anisotropy`, `heightmap`, `subsurface scattering`, `transmittance`, `backlight`, `refraction` or `detail`;
+- a flag: `triplanar`, `vertex color`, `forced sRGB`, `ambient occlusion on UV2`, `no depth test`, `no shadows`, `no ambient light`, `no fog`, `shadow to opacity`, `point size`, `fixed size`, `particle trails` or `MSDF`.
+
+The wrapper copies the material's albedo, UV scale and offset, roughness, metallic, specular, normal and ambient occlusion maps and next pass.
+It keeps the material's texture filter: Nearest stays pixelated, Nearest Mipmap and Nearest Mipmap Anisotropic stay pixelated with mipmaps, and every other filter draws smooth with mipmaps.
+Anisotropic filtering is not kept.
+
+> [!TIP]
+> The copy is built into the imported scene, so after changing a material that anti-tiled or blended faces use, reimport the map.
+> Each wrapper shader compiles the first time a map uses it; a game can move that wait to its loading screen by loading the six shaders there.
+
+### Godot materials in the views
+
+MapCraft reads each material's `.tres` so the views draw it the way the game does:
+
+- A material's UV scale (`uv1_scale`) tiles its texture as densely in the views as in the game.
+- A triplanar material's UV scale counts in world space, so the views keep such a material at its own texture size.
+- A material's UV offset (`uv1_offset`) is not shown: the views tile every texture from offset 0, so a material with an offset sits shifted against the game.
+- A material with a Nearest, Nearest Mipmap or Nearest Mipmap Anisotropic texture filter draws pixelated.
+- A material the shader wrappers cannot take, for one of the reasons above, cannot be a blend layer, so the Sculpt tool's Paint mode refuses it.
 
 ## Decals
 

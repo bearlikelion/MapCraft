@@ -1,74 +1,74 @@
 # TrenchBroom and func_godot
 
-If you make Godot maps with TrenchBroom and the func_godot addon, MapCraft can build an SDK from your game's entities, textures and scale.
-You then make the same maps in MapCraft and build them with func_godot as before, and you can still open them in TrenchBroom.
+This page is for people who make a Godot game with the **func_godot** addon and build its maps in TrenchBroom.
+MapCraft can read your TrenchBroom setup, so you can build the same maps here.
+You can still open them in TrenchBroom too.
 
-## Before you start
+New to all this?
+Skip it: [Play your map](godot.md#for-your-own-godot-game) shows an easier way for a new game.
 
-In Godot, select your `TrenchBroomGameConfig` resource and click **Export GameConfig** in the inspector, as you do for TrenchBroom.
-That writes `GameConfig.cfg` and your `.fgd` (the file that lists your entities) into TrenchBroom's games folder, where MapCraft reads them.
+## Bring your game in
 
-## Import your game
+1. In Godot, select your `TrenchBroomGameConfig` resource and click **Export GameConfig**, as you do for TrenchBroom.
+2. In MapCraft, choose **File > SDK Manager** and open the **Create** tab.
+3. Under **Import from TrenchBroom / func_godot**, click **Browse…** and pick your Godot project folder.
+4. Click **Import SDK**.
 
-1. Choose **File > SDK Manager**, then the **Create** tab.
-2. Under **Import from TrenchBroom / func_godot**, click **Browse…** and pick your Godot project folder, or your game's folder in TrenchBroom's games folder (`~/.TrenchBroom/games/<game>` on Linux, `%APPDATA%\TrenchBroom\games\<game>` on Windows).
-3. Click **Import SDK**.
+![The SDK Manager's Create tab with the Import from TrenchBroom / func_godot section and its Browse button outlined](img/sdks-import-trenchbroom.webp)
 
-To start from a map instead, click **Open .map…** and pick any `.map` file inside the game or project.
-MapCraft imports the SDK from the folder around it, then opens the map on it when the current map is empty.
-
-![The SDK Manager's Create tab with the Import from TrenchBroom / func_godot section and its Browse button highlighted](img/sdks-import-trenchbroom.webp)
-
-The new SDK opens in the **Installed** tab, and MapCraft runs its check.
-The message at the top lists anything MapCraft had to guess, such as a Godot project it could not find.
-
-Now make a map with **File > New Map** and pick the new SDK.
-**File > SDK Settings** holds your Godot project folder; it is filled in when MapCraft found the project.
-
-## What comes over
-
-- **Entities:** every point and brush entity in your exported FGD, with their display models.
-- **Materials:** the textures and `.tres` materials in func_godot's base texture folder, named as func_godot names them, so a face textured `walls/brick` builds with `walls/brick` in Godot.
-- **Scale:** func_godot's inverse scale factor, so 32 map units are one Godot meter unless you changed it.
-- **Default material:** the texture your maps use most.
-- **Texture scale:** TrenchBroom's default texture scale for new faces.
+A message lists anything MapCraft had to guess.
+Now choose **File > New Map** and pick your game.
 
 ## Send a map to Godot
 
 1. Choose **Run > Export .map to Godot project**.
-   MapCraft writes the map as a Valve `.map` into the folder your project keeps its maps in, named after your map.
-2. In Godot, point your FuncGodotMap node at that file and click **Build**, as you do for maps made in TrenchBroom.
+2. In Godot, point your FuncGodotMap node at that file and click **Build**, as always.
 
-Layers and groups are written as TrenchBroom writes them, so func_godot's groups hierarchy setting works, and layers left out of exports are dropped.
-When the folder already holds a different `.map` with that name, MapCraft keeps it as `<name>.map.bak`.
+## Open maps from TrenchBroom
 
-To keep working on a map you made in TrenchBroom, open it with **File > Import > Quake map**.
+- **A map you have:** choose **File > Import > Quake map**, or drag the `.map` file onto the window.
+- **Back to TrenchBroom:** choose **File > Export > Quake map (Valve220)**.
+  Layers and groups come along.
 
-## Open a map in TrenchBroom
+## You changed your entities?
 
-**File > Export > Quake map (Valve220)** writes any map of an SDK that uses the Quake plugin, such as Quake or a func_godot game, as a `.map` TrenchBroom opens.
+Export the game config in Godot again, remove the SDK in the SDK Manager, and import it once more.
+Your maps still find it.
 
-- The file's first line names the SDK as the game, such as `// Game: Quake`, so TrenchBroom opens it with the game of that name.
-- Layers and groups come back as TrenchBroom layers and groups, with their names.
-- Faces without a material are written as `__TB_empty`, as TrenchBroom writes them.
-- What a `.map` cannot hold is written plainly, and the Output panel counts it: displacements come out flat, and anti-tiling is dropped.
-- Long texture names only draw a warning when the map uses WAD files, since func_godot games read loose pictures.
+If you only edited the `.fgd` of the SDK itself, `F5` is enough.
 
-## After you change your entities
+## More detail
 
-Export the game config again in Godot, remove the SDK in the SDK Manager (its **Remove…** button), and import it again.
-The SDK keeps its id, which comes from your game's name, so your maps still find it.
+### What comes over
 
-> [!TIP]
-> If you only edited the FGD of an SDK you already imported, **File > Reload Assets** (`F5`) rereads it without reopening the map.
+- **Entities**, with their models.
+- **Materials**, with the names func_godot uses, so `walls/brick` here is `walls/brick` there.
+- **Scale**: 32 units to a meter, unless you changed it.
+- **The default material**: the one your maps use most.
+- **The texture scale** for new blocks.
 
-## Limits
+### Other ways to start
 
-- MapCraft reads the FGD func_godot exported, not your FuncGodotFGDFile resources, so export the game config first.
-- A Godot project leads to TrenchBroom's folder through the TrenchBroom game config folder you set in func_godot's local config.
-  When that is not found, pick the TrenchBroom folder instead.
-- TrenchBroom's folder leads to the project through the game path set in TrenchBroom's preferences.
-- `.def` and `.ent` entity files, `.wal` textures, texture WADs listed in your map settings, and NetRadiant Custom gamepacks are not read.
-- Clip, skip and origin textures are plain materials in MapCraft; func_godot still treats them as tool textures when it builds the map.
+- Instead of the project folder, you can pick your game's folder in TrenchBroom: `~/.TrenchBroom/games/<game>` on Linux, `%APPDATA%\TrenchBroom\games\<game>` on Windows.
+- **Open .map…** picks a map, makes the SDK from the folder around it, and opens the map.
+- **File > SDK Settings** holds your project folder.
 
-[TrenchBroom and func_godot import](../trenchbroom-import.md) lists how each setting maps onto the SDK.
+### Export
+
+- The file is a Valve `.map` with your map's name, in the folder where your project keeps its maps.
+  If another file with that name is there, it is kept as `<name>.map.bak`.
+- func_godot's groups hierarchy setting works, and layers with **Leave out of exports** stay out.
+- The first line names the game, such as `// Game: Quake`, so TrenchBroom opens it with the right one.
+- Sides without a material are written as `__TB_empty`.
+- Terrain comes out flat and anti-tiling is dropped, and the Output panel counts them.
+- Long texture names only give a warning when the map uses WAD files.
+
+### Limits
+
+- MapCraft reads the exported FGD, not your FuncGodotFGDFile resources.
+- When the project or the TrenchBroom folder cannot be found from the other, pick the other one.
+  A Godot project points at TrenchBroom through the game config folder in func_godot's local config, and TrenchBroom points back through the game path in its preferences.
+- `.def` and `.ent` files, `.wal` textures, texture WADs from the map settings and NetRadiant Custom gamepacks are not read.
+- Clip, skip and origin textures are plain materials here; func_godot still treats them as special.
+
+[TrenchBroom and func_godot import](../trenchbroom-import.md) lists how each setting is read.
