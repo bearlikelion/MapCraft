@@ -2866,3 +2866,41 @@ fn the_logic_graph_connects_and_disconnects_entities() {
     h.run_steps(2);
     assert!(h.query_by_label("Logic node func_door").is_none());
 }
+
+#[test]
+fn agents_run_the_editors_own_actions() {
+    let (mut h, _settings) = editor();
+    let app = h.state_mut();
+    let listed = app.tool_call_for_test("list_commands", &json!({})).unwrap();
+    let find = |id: &str| listed.as_array().unwrap().iter().find(|c| c["id"] == id).cloned();
+    assert_eq!(find("view.heights_2d").unwrap()["on"], true, "2D views start filled by height");
+    assert!(find("edit.undo").is_some() && find("file.open").is_none() && find("file.quit").is_none());
+
+    let run = |app: &mut MapCraftApp, id: &str| app.tool_call_for_test("run_command", &json!({"id": id}));
+    assert_eq!(run(app, "view.heights_2d").unwrap()["on"], false);
+    assert_eq!(run(app, "tool.vertex").unwrap()["editor"], true);
+    assert_eq!(app.tool_for_test(), "Vertex");
+    assert!(run(app, "file.open").is_err(), "a file dialog would block the editor");
+    assert!(run(app, "prefab.make_local").is_err(), "nothing is selected");
+    assert!(run(app, "no.such.command").is_err());
+}
+
+#[test]
+fn z_switches_the_look_of_the_2d_view_under_the_pointer() {
+    let (mut h, _settings) = editor();
+    let heights = |h: &mut Harness<MapCraftApp>| {
+        let all = h.state_mut().tool_call_for_test("list_commands", &json!({})).unwrap();
+        let on = |id: &str| all.as_array().unwrap().iter().find(|c| c["id"] == id).unwrap()["on"].as_bool().unwrap();
+        (on("view.heights_2d"), on("view.render_textured"))
+    };
+    h.hover_at(Pos2::new(1050.0, 300.0));
+    h.run_steps(2);
+    h.key_press(egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(heights(&mut h), (false, true), "over a 2D view Z turns its look and leaves the 3D view's");
+    h.hover_at(Pos2::new(550.0, 300.0));
+    h.run_steps(2);
+    h.key_press(egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(heights(&mut h), (false, false), "over the 3D view it steps the render mode");
+}

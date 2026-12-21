@@ -280,6 +280,7 @@ impl MapCraftApp {
             "vertex.mode_vertex" => self.vertex.mode == HandleKind::Vertex,
             "vertex.mode_edge" => self.vertex.mode == HandleKind::Edge,
             "vertex.mode_face" => self.vertex.mode == HandleKind::Face,
+            "inspector.smart_edit" => self.smart_edit,
             "tools.toggle_texture_lock" => self.session.texture_lock,
             "tools.toggle_extrude_top_level" => self.session.extrude_top_level,
             _ => return None,

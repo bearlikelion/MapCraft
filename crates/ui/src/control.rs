@@ -18,6 +18,7 @@ use mapcraft_render::{Shot, render_sheet};
 use serde_json::{Value, json};
 
 use crate::app::MapCraftApp;
+use crate::shortcuts::UI_ACTIONS;
 
 /// How long a call waits for the editor; the UI drops calls older than this unanswered.
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -142,6 +143,29 @@ fn param_json(p: &ParamSpec) -> Value {
 
 fn flag(a: &Value, key: &str) -> bool {
     a.get(key).and_then(Value::as_bool).unwrap_or_default()
+}
+
+/// Whether agents may run an editor action. File dialogs would block the editor until someone closes them, and
+/// quitting, closing, the clipboard and what follows the pointer belong to whoever sits at the editor.
+fn open_to_agents(id: &str) -> bool {
+    let groups = ["view.", "panel.", "tool.", "sculpt.", "vertex.", "inspector.", "shape.", "clip."];
+    let single = [
+        "file.next_map",
+        "file.prev_map",
+        "file.reload_assets",
+        "tools.collision_to_brushes",
+        "tools.place_pivot",
+        "material.revert",
+        "prefab.make_local",
+        "prefab.reload",
+        "layer.new",
+        "run.auto_bake",
+        "run.cancel",
+        "run.unload_pointfile",
+        "run.point_next",
+        "run.point_prev",
+    ];
+    groups.iter().any(|g| id.starts_with(g)) || single.contains(&id)
 }
 
 fn class_kind(k: &ClassKind) -> &'static str {
@@ -280,6 +304,41 @@ impl MapCraftApp {
                 let lines: Vec<&String> = self.output.iter().skip(self.output.len().saturating_sub(n)).collect();
                 Ok(json!({"running": self.compile.is_some(), "lines": lines}))
             }
+            "list_commands" => {
+                let mut all = control::call(&mut self.session, name, a).map_err(msg)?;
+                let own = UI_ACTIONS.iter().filter(|(id, ..)| open_to_agents(id));
+                let own = own.map(|(id, label, _)| json!({"id": id, "label": label, "enabled": self.action_enabled(id), "on": self.action_checked(id)}));
+                if let Some(list) = all.as_array_mut() {
+                    list.extend(own);
+                }
+                Ok(all)
+            }
+            "run_command" => {
+                let id = str_arg(a, "id").map_err(msg)?;
+                if !UI_ACTIONS.iter().any(|(own, ..)| *own == id) {
+                    let result = control::call(&mut self.session, name, a).map_err(msg);
+                    self.mark_changed();
+                    return result;
+                }
+                if !open_to_agents(id) {
+                    return Err(format!("{id} needs the person at the editor; use the tool made for it, such as open, save, insert_prefab, duplicate or compile"));
+                }
+                if !self.action_enabled(id) {
+                    return Err(format!("{id} cannot run right now"));
+                }
+                let before = std::mem::take(&mut self.status);
+                self.run_action(id);
+                let said = self.status.clone();
+                if said.is_empty() {
+                    self.status = before;
+                }
+                let mut v = self.info();
+                if let Some(o) = v.as_object_mut() {
+                    o.insert("status".into(), json!(said));
+                    o.insert("on".into(), json!(self.action_checked(id)));
+                }
+                Ok(v)
+            }
             "batch" => control::batch(a, |n, a| self.tool(n, a)).map_err(msg),
             "screenshot" => Err("screenshot cannot run inside a batch".into()),
             _ => {
@@ -288,6 +347,11 @@ impl MapCraftApp {
                 result
             }
         }
+    }
+
+    /// Answers an agent's call, for tests.
+    pub fn tool_call_for_test(&mut self, name: &str, arguments: &Value) -> Result<Value, String> {
+        self.tool(name, arguments)
     }
 
     fn info(&self) -> Value {

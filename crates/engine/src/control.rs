@@ -109,13 +109,13 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_commands",
-        description: "Editor commands for run_command, with whether each can run right now.",
+        description: "Commands for run_command, with whether each can run right now. While the editor is open the list adds its own actions, such as view.*, panel.* and tool.*, with whether a toggle is on.",
         schema: || object(json!({}), &[]),
         run: |s, _| Ok(commands().iter().map(|c| json!({"id": c.id, "label": c.label, "menu": c.menu, "enabled": (c.enabled)(s)})).collect()),
     },
     Tool {
         name: "run_command",
-        description: "Runs an editor command by id on the selection, e.g. edit.undo, edit.delete, tools.carve, tools.group, tools.merge.",
+        description: "Runs a command by id on the selection, e.g. edit.undo, edit.delete, tools.carve, tools.group, tools.merge. In the editor also its own actions, e.g. view.heights_2d, view.render_lit, panel.logic, tools.collision_to_brushes, prefab.reload; those answer with the status line they left.",
         schema: || object(json!({"id": string()}), &["id"]),
         run: |s, a| {
             execute(s, str_arg(a, "id")?)?;
