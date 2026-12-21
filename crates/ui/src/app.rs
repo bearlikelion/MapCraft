@@ -51,6 +51,7 @@ pub(crate) struct Gpu {
 pub(crate) enum LeftTab {
     Scene,
     Tags,
+    Maps,
     Materials,
     Entities,
     Models,
@@ -124,6 +125,7 @@ pub struct MapCraftApp {
     pub(crate) shader_quit_approved: bool,
     pub(crate) session: Session,
     pub(crate) tabs: Tabs,
+    pub(crate) maps: crate::maps::MapsPanel,
     /// The SDK and asset folders `project` was loaded for.
     pub(crate) loaded_for: Option<ProjectKey>,
     pub(crate) prefs: SettingsStore<Prefs>,
@@ -376,6 +378,7 @@ impl MapCraftApp {
         let mut app = Self {
             shader_editor: Default::default(),
             tabs: Tabs::default(),
+            maps: Default::default(),
             loaded_for: None,
             logic: Default::default(),
             material_inspector: None,
@@ -770,6 +773,7 @@ impl MapCraftApp {
         }
         self.prefs.update(|p| p.push_recent(&path.to_string_lossy()));
         self.status = format!("Saved {}", path.display());
+        self.maps.stale = true;
         Ok(())
     }
 
@@ -1684,6 +1688,7 @@ impl MapCraftApp {
             "panel.tags" => self.left_tab = LeftTab::Tags,
             "panel.materials" => self.asset_tab = LeftTab::Materials,
             "panel.entities" => self.asset_tab = LeftTab::Entities,
+            "panel.maps" => self.asset_tab = LeftTab::Maps,
             "panel.models" => self.asset_tab = LeftTab::Models,
             "panel.shaders" => self.asset_tab = LeftTab::Shaders,
             "panel.history" => self.left_tab = LeftTab::History,
@@ -1743,7 +1748,11 @@ impl MapCraftApp {
 
     fn insert_prefab(&mut self) {
         let Some(path) = rfd::FileDialog::new().add_filter("MapCraft map", &["mcmap"]).pick_file() else { return };
-        let stored = self.session.relative_path(&path);
+        self.place_prefab(&path);
+    }
+
+    pub(crate) fn place_prefab(&mut self, path: &Path) {
+        let stored = self.session.relative_path(path);
         let at = self.cursor_world.map_or(DVec3::ZERO, |p| mapcraft_geom::snap(p, self.session.grid));
         if let Err(e) = self.session.insert_prefab(&stored, at) {
             self.status = e.to_string();

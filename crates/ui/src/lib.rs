@@ -17,6 +17,7 @@ mod inspect;
 mod keys;
 mod ktx2;
 mod logic;
+mod maps;
 mod material_inspector;
 mod measure;
 mod menus;

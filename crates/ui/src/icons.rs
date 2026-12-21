@@ -283,6 +283,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "panel.entities" => "diamond",
         "panel.models" => "mesh_polygon",
         "panel.shaders" => "wave",
+        "panel.maps" => "map",
         "panel.history" => "clock",
         "panel.output" => "window_terminal",
         "panel.logic" => "lightning_bolt",

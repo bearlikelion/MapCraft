@@ -213,6 +213,7 @@ impl MapCraftApp {
         let assets = egui::Panel::bottom("assets").resizable(true).default_size(height * 0.5).size_range(LEAST..=(height - LEAST).max(LEAST));
         assets.frame(egui::Frame::NONE.inner_margin(egui::Margin { top: 6, ..egui::Margin::ZERO })).show(ui, |ui| {
             let tabs = [
+                (LeftTab::Maps, "Maps", "panel.maps"),
                 (LeftTab::Materials, "Materials", "panel.materials"),
                 (LeftTab::Entities, "Entities", "panel.entities"),
                 (LeftTab::Models, "Models", "panel.models"),
@@ -246,6 +247,7 @@ impl MapCraftApp {
         match tab {
             LeftTab::Scene => self.scene_tree(ui),
             LeftTab::Tags => self.tags_panel(ui),
+            LeftTab::Maps => self.maps_panel(ui),
             LeftTab::Materials => self.material_browser(ui),
             LeftTab::Entities => self.entity_browser(ui),
             LeftTab::Models => self.model_browser(ui),

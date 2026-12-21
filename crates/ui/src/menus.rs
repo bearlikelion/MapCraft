@@ -170,6 +170,7 @@ const VIEW: &[Row] = &[
         &[
             Named("panel.scene", "Scene"),
             Named("panel.tags", "Tags"),
+            Named("panel.maps", "Maps"),
             Named("panel.materials", "Materials"),
             Named("panel.entities", "Entities"),
             Named("panel.models", "Models"),

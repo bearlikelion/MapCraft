@@ -184,6 +184,29 @@ fn saving_over_a_map_open_in_another_tab_is_refused() {
 }
 
 #[test]
+fn the_maps_panel_opens_the_maps_of_the_project() {
+    let (mut h, settings) = editor();
+    let project = settings.path().join("game");
+    std::fs::create_dir_all(project.join("maps")).unwrap();
+    std::fs::write(project.join("project.godot"), "").unwrap();
+    saved_map(&project.join("maps/alpha.mcmap"), 1);
+    saved_map(&project.join("maps/beta.mcmap"), 2);
+    drop_file(&mut h, &project.join("maps/alpha.mcmap"));
+    h.state_mut().run_command_for_test("panel.maps");
+    for _ in 0..100 {
+        h.run_steps(1);
+        if h.query_by_label("beta").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run_steps(2);
+    h.get_by_label("beta").click();
+    h.run_steps(3);
+    assert_eq!(h.state().tabs_for_test(), (vec!["alpha".into(), "beta".into()], 1), "{}", h.state().status_for_test());
+}
+
+#[test]
 fn dropping_an_unknown_file_leaves_the_map_alone() {
     let (mut h, settings) = editor();
     h.state_mut().session_for_test().create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();

@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct Prefs {
     pub recent: Vec<String>,
+    /// Folders the Maps panel lists besides the projects of maps opened lately.
+    pub map_folders: Vec<String>,
     pub last_sdk: Option<String>,
     /// Extra folders searched for SDKs.
     pub sdk_dirs: Vec<String>,
@@ -41,6 +43,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             recent: Vec::new(),
+            map_folders: Vec::new(),
             last_sdk: None,
             sdk_dirs: Vec::new(),
             registries: vec![mapcraft_sdk_manager::DEFAULT_REGISTRY.to_string()],

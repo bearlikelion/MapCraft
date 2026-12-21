@@ -185,6 +185,7 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("panel.scene", "Scene Panel", "Ctrl+1"),
     ("panel.scene_search", "Search Scene", "Ctrl+Shift+F"),
     ("panel.tags", "Tags Panel", "Ctrl+2"),
+    ("panel.maps", "Maps Panel", "Ctrl+9"),
     ("panel.materials", "Materials Panel", "Ctrl+3"),
     ("panel.entities", "Entities Panel", "Ctrl+4"),
     ("panel.models", "Models Panel", "Ctrl+6"),
