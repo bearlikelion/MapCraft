@@ -1,8 +1,7 @@
 # Hotkeys
 
-You can do everything with the menus, but keys are much faster.
-Start with the ten below.
-Learn more when you notice you keep opening the same menu.
+You can do everything with the menus, but keys are faster.
+Start with these ten, and learn another one each time you notice you keep opening the same menu.
 
 ## The first ten
 
@@ -23,35 +22,37 @@ Forgot one?
 `F1` lists every key.
 `F3` finds any command by name: type `hollow`, for example, and press `Enter`.
 
-![A keyboard with MapCraft's hotkeys colored by kind: the tools in orange on the left hand side, the view keys in blue, hide and show in purple, the grid keys in green, and Escape, F1, F9, Enter, Delete and the arrow keys in white](img/hotkeys-keyboard.webp#wide)
+![A keyboard with MapCraft's hotkeys colored by kind: the tools in orange, mostly under the left hand, the view keys in blue, hide and show in purple, the grid keys in green, and the rest, such as Escape, F1, F9 and Delete, in white](img/hotkeys-keyboard.webp#wide)
 
 ## Every key on one page
 
 Print this one, or keep it open on a second screen.
 
-![The MapCraft hotkeys cheat sheet: every key in five columns, grouped as Tools, Tool options, Sculpt, Run and help, File, Edit, Panels, Brushes, Curves, Organize, Prefabs, View, Render and grid, Hide and lock, Fly and pan, UV editor, Vertex tool, and Mouse and fixed keys](img/hotkeys-cheatsheet.webp#wide "Click the sheet to open it full size for printing.")
+![The MapCraft hotkeys cheat sheet: every key in five columns, grouped as Tools, Tool options, Sculpt, Run and help, File, Edit, Panels, Blocks, Curves, Organize, Prefabs, View, Looks and grid, Hide and lock, Fly and pan, Vertex and Edge tools, Grab, UV editor, and Mouse and fixed keys](img/hotkeys-cheatsheet.webp#wide "Click the sheet to open it full size for printing.")
 
 ## Tools
 
-They sit under your left hand, so your right hand can stay on the mouse.
+A tool decides what your mouse does.
+The keys sit under your left hand, so your right hand can stay on the mouse.
 
-| Key | Tool |
-|---|---|
-| `Q` | Select |
-| `W` | Move |
-| `E` | Extrude: push or pull one side |
-| `R` | Rotate |
-| `T` | Scale |
-| `B` | Block |
-| `N` | Entity |
-| `C` | Clip: cut in two |
-| `V` | Vertex: move corners |
-| `Shift+F` | Face: texture one side |
-| `D` | Sculpt terrain |
-| `P` | Path |
+1. **Select** (`Q`): pick things, move them, resize them.
+2. **Move** (`W`): move in one exact direction.
+3. **Extrude** (`E`): push or pull one side of a block.
+4. **Rotate** (`R`): turn things.
+5. **Scale** (`T`): make things bigger or smaller.
+6. **Block** (`B`): draw new blocks.
+7. **Entity** (`N`): place spawn points, lights and props.
+8. **Clip** (`C`): cut a block in two.
+9. **Vertex** (`V`): move the corners of a block.
+10. **Edge** (`Shift+E`): move the edges of a block, or round them off.
+11. **Face** (`Shift+F`): pick one side of a block.
+12. **Sculpt** (`D`): shape hills.
+13. **Path** (`P`): draw a curve.
+
+![The tool column beside the 3D view, from Select at the top to Path at the bottom](img/tools-column.webp)
 
 `Escape` goes back to Select.
-In Select, it selects nothing.
+In Select, it lets go of what you picked.
 
 ## Look around
 
@@ -110,6 +111,11 @@ In Select, it selects nothing.
 
 ## Coming from another editor
 
-If your hands know Hammer, TrenchBroom or Blender, keep the keys you know.
-Open **Edit > Preferences** (`Ctrl+Comma`) and pick one under **Shortcuts > Preset**.
+Do your hands know Hammer, TrenchBroom or Blender?
+Keep the keys you know.
+
+1. Press `Ctrl+Comma`, and pick your editor under **Shortcuts > Preset**.
+
+![The Preferences window, and its Preset menu open on MapCraft, Hammer, TrenchBroom and Blender (1)](img/hotkeys-preset.webp)
+
 This guide uses the MapCraft keys.

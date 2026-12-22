@@ -2,133 +2,110 @@
 
 **Surfing** is sliding along a steep ramp to gain speed.
 **Bhop** (bunny hop) is jumping from platform to platform without stopping.
-The SurfsUp SDK builds both for you: you choose the settings, and MapCraft makes the blocks.
-
-New to this?
-Place one ramp, play it, change one setting, and play it again.
-You learn more from ten tries than from reading.
+In SurfsUp maps you do not build either by hand: you choose the settings, and MapCraft makes the blocks.
 
 ## Place a ramp
 
-1. Press `B` for the Block tool, and click **Surf Ramp** on the top bar.
-2. Set **Facing** in the inspector, or click the curved arrow to turn it a quarter.
-3. Click in a view to place it.
-   The yellow outline shows where it goes.
+1. Press `B`, and click **Surf Ramp** on the top bar.
+2. To turn it a quarter, click the curved arrow beside **Facing** in the inspector.
+3. Click in a view.
+   The yellow outline shows where the ramp goes.
 
-![Surf Ramp picked in the top bar (1), the quarter-turn icon next to Facing (2) and the yellow ghost in the Top view (3)](img/first-ramp.webp)
+![Surf Ramp picked on the top bar (1), Facing in the inspector (2), and the outline of the ramp in the Top view (3)](img/surf-place.webp)
 
-The ramp you get is ready to surf.
+This ramp is ready to surf.
+Place one, play it, change one setting, and play it again: that is how you learn what feels good.
 
 ## Change a ramp
 
-Press `Q`, click the ramp, and change its settings in the inspector.
+Press `Q`, click the ramp, and change it in the inspector.
 It rebuilds while you type.
-The first ones to try:
 
-| Setting | Does |
-|---|---|
-| **Shape** | Straight, curved, dip, spiral and more |
-| **Length or radius** | How long it is, or how wide a curve |
-| **Angle** | How far a curve turns, in degrees |
-| **Surf side** | Which side you surf: left, right or both |
-| **Height**, **Width** | How big it is, and so how steep |
+1. **Shape** makes it straight, curved, a dip or a spiral.
+2. **Length or radius** is how long it is, or how wide the curve.
+3. **Angle** is how far a curve turns.
+4. **Surf side** is the side players surf on: left, right or both.
+5. **Width** and **Height** make it flatter or steeper.
 
-![A curved ramp selected in the Top and Side views, with its Shape, Turn, Length, Angle, Rise, Bank and Segments outlined in the inspector](img/surf-ramp-settings.webp)
-
-You can also drag its white squares to resize it.
+![A ramp that curves to the left, and its Shape (1), Length or radius (2), Angle (3), Surf side (4), Width and Height (5) in the inspector](img/surf-settings.webp)
 
 > [!WARNING]
-> Changes you make to a ramp's blocks by hand, such as cutting off a corner, are lost the next time you change a setting.
-> Ungroup it first (`Ctrl+U`) if you want to work by hand.
+> If you cut or move a ramp's blocks by hand, that work is lost when you change a setting.
+> Press `Ctrl+U` first to turn the ramp into plain blocks.
 
 ## Pick a shape
 
 ![Nine orange ramps, one for each shape: Straight, Left, Right, Up, Down, Dip, Arc, Spiral and S-Curve](img/surf-shapes.webp)
 
-| Shape | Follows |
-|---|---|
-| **Straight** | A straight line |
-| **Left**, **Right** | A turn |
-| **Up**, **Down** | A bend upward or downward |
-| **Dip** | Down, then up again |
-| **Arc** | Up, then down again |
-| **Spiral** | A turn that climbs by **Rise** |
-| **S-Curve** | One way, then the other |
+**Dip** goes down and up again, and **Arc** goes up and down again.
+A **Spiral** climbs by the number in **Rise**.
 
-## Three rules for a good ramp
+## Make it steep enough
 
-1. **Steep enough.**
-   Under about 46 degrees, players stand on it and stop.
-   The normal ramp is 512 tall and 416 wide, about 51 degrees.
-   Too flat? Make it taller or narrower.
-2. **Smooth curves.**
-   A curve is made of straight pieces.
-   Give it one **Segment** for every 5 degrees: a 90 degree turn needs 18.
-3. **Somewhere to land.**
-   Start the next ramp a little lower than the end of this one.
+<a id="three-rules-for-a-good-ramp"></a>
 
-The **Output** panel (`Ctrl+5`) warns about the first two.
-To see it with your own eyes, press `Ctrl+Alt+5`: blue sides can be surfed, green ones cannot.
+On a ramp that is too flat, players stand still.
 
-![A curved ramp in the Top view built from 16 pieces, with Segments outlined in the inspector](img/surf-segments.webp)
+1. Point at the 3D view and press `Ctrl+Alt+5`.
+   Blue sides can be surfed, and green ones can not.
+
+![A steep ramp colored blue beside a flatter one colored green, with Color by Slope on (1)](img/surf-steep.webp)
+
+Is yours green?
+Make it taller or narrower.
+Press `Ctrl+Alt+5` again to get the normal colors back.
+
+## Make curves smooth
+
+A curve is made of straight pieces.
+With too few, players bump into the corners and lose their speed.
+
+![The same curve in the Top view, made of 4 pieces on the left and of 18 on the right](img/surf-smooth.webp "Left: 4 segments. Right: 18 segments.")
+
+Give a quarter turn 18 **Segments**, and a half turn 36.
+
+> [!TIP]
+> Start the next ramp a little lower than the end of this one, so players land on it instead of flying into its side.
 
 ## Place bhop platforms
 
-1. Press `B` and click **Bhop Platforms** on the top bar.
-2. Pick a **Pattern**: **Linear** (a row), **Grid** or **Spiral**.
+1. Press `B`, and click **Bhop Platforms** on the top bar.
+2. Pick a **Pattern** in the inspector: a row, a grid or a spiral.
 3. Click in a view.
 
-![Thirty orange platforms climbing in a spiral, with the Spiral pattern outlined in the inspector](img/surf-bhop.webp)
+![Bhop Platforms picked on the top bar (1), Spiral picked as the Pattern (2), and the platforms climbing in a spiral (3)](img/surf-bhop.webp)
 
 - **Platforms** is how many you get.
-- **Spacing** is how far you have to jump.
+- **Spacing** is how far players have to jump.
 - **Size variation** and **Jitter** make them uneven, which looks more natural.
 
-> [!TIP]
-> On a surf map, landing on a platform ends the run.
-> Turn on **Bhop zones** to allow it.
+On a surf map, touching a platform ends the run.
+Turn on **Bhop zones** to allow it.
 
-## Zones
+## Finish the course
 
-A map needs a start, a finish, and something that catches players who fall.
-[Entities and zones](entities.md#make-a-zone) shows how to make them.
+<a id="zones"></a>
+<a id="tell-the-game-what-kind-of-map-it-is"></a>
+<a id="save-yourself-work"></a>
+<a id="send-players-to-the-next-stage"></a>
 
-| Zone | Tip |
-|---|---|
-| `zone_start` | Big enough to run up in, with the player's spawn inside it |
-| `zone_finish` | Where nobody can miss it |
-| `kill_box` | Under every ramp |
-| `zone_split` | One between stages, for halfway times |
-
-Make every zone at least **256 tall**, so nobody jumps over it, and at least **64 thick**, because fast players can skip through a thin one.
-**Check** (`Alt+P`) warns you when a zone is too small.
-
-![A zone_start over a platform with the player start inside it, and its settings and description in the inspector](img/surf-zone.webp)
-
-## Send players to the next stage
-
-1. Put a `teleport_destination` where the next stage starts, and name it, such as `stage2`.
-2. Put a `teleport_zone` where this stage ends.
-3. Set the zone's **Destination** to `stage2`.
-
-Turn the destination so players arrive looking the right way.
-
-![A teleport_zone selected, with a yellow line to its destination and Destination set to stage2 in the inspector](img/surf-teleport.webp)
-
-## Tell the game what kind of map it is
-
-Select nothing, and set **Game mode** in the inspector: Surf, Bhop, Climb, Long Jump or Strafe.
-SurfsUp then plays the map by that mode's rules.
-
-## Save yourself work
-
-- Build half and [mirror](mirror-groups.md) it.
-- Put rocky ground around it with [Terrain](displacements.md).
-- The next ramp starts with the settings of the last one, so get the first one right.
+- Put a [start zone and a finish zone](entities.md#make-a-zone) on your course, and a `kill_box` under every ramp.
+- Make zones at least **256 tall**, so nobody jumps over them, and **64 thick**, because fast players can skip through a thin one.
+- Send players to the next stage with a [teleport](entities.md#send-players-somewhere-with-a-teleport).
+- Click an empty spot, and set **Game mode** in the inspector to **Surf** or **Bhop**.
+- Press `Alt+P` to check your work.
 
 ## More detail
 
 You can skip the rest until you need it.
+
+### How steep, how smooth
+
+- Under about 46 degrees, players stand on a ramp and stop.
+- The normal ramp is 512 tall and 416 wide, which is about 51 degrees.
+- Give a curve one **Segment** for every 5 degrees it turns.
+- The **Output** panel (`Ctrl+5`) warns when a ramp is too flat or a curve too rough.
+- The next ramp you place starts with the settings of the last one.
 
 ### Every ramp setting
 

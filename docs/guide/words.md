@@ -6,6 +6,8 @@ You do not need to learn them all now: come back when you meet one you do not kn
 
 ## The first seven
 
+<a id="the-first-six"></a>
+
 These seven are enough for the tutorial.
 
 | Word | What it means |

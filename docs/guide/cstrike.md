@@ -4,64 +4,64 @@ You can make maps for Counter-Strike: Source with the game's own materials and m
 
 ## Set it up
 
-1. Install Counter-Strike: Source.
+1. Install Counter-Strike: Source on your computer.
 2. In MapCraft, choose **File > SDK Manager**, open **Available**, and install **Counter-Strike: Source**.
-3. In **File > SDK Settings**, set **Counter-Strike: Source game folder** to the `cstrike` folder, inside the folder the game is installed in.
+3. In **File > SDK Settings**, pick the `cstrike` folder, inside the folder the game is installed in.
 
-![Counter-Strike: Source SDK Settings with the game folder set](img/cstrike-settings.webp)
-
-4. Choose **File > New Map**, pick **Counter-Strike: Source** and click **Create**.
-
-![The New Map window with the SDK list open and Counter-Strike: Source outlined](img/cstrike-new-map.webp)
+![Counter-Strike: Source SDK Settings, with the game's folder filled in and its Browse button (3)](img/cstrike-settings.webp)
 
 **On Linux** you need one thing more, since the Linux game comes without the programs that finish a map; see [Linux](#linux).
 
-## What every CS:S map needs
+## Start a map
 
-- **A closed outside.**
-  No gaps, or you get a [leak](views.md#leak-trails).
-  Put `tools/toolsskybox` on the walls and roof where you want to see sky.
-- **Spawn points:** `info_player_terrorist` and `info_player_counterterrorist`, one for each player.
-- **Light:** a `light_environment` for the sun, or `light` entities indoors.
+1. Choose **File > New Map**, pick **Counter-Strike: Source** and click **Create**.
+
+![The New Map window with the SDK list open and Counter-Strike: Source picked (1)](img/cstrike-new-map.webp)
+
+<a id="what-every-css-map-needs"></a>
+
+Every map needs three things:
+
+- **Walls all around.**
+  A gap to the outside is a [leak](views.md#leak-trails), and it spoils the light.
+  Put `tools/toolsskybox` where you want to see sky.
+- **Spawn points:** one `info_player_terrorist` or `info_player_counterterrorist` for each player.
+- **Light:** a `light_environment` for the sun, or `light` indoors.
 
 ## Play it
 
 1. Choose **Run > Build and play**.
 
-Unlike SurfsUp, this game needs its maps **compiled**: turned into a `.bsp`.
-MapCraft does that for you and then starts the game.
-It can take a minute, or much longer for a big map.
+![The Run menu with Build and play picked (1), below Fast, Compile and Final](img/cstrike-run.webp)
 
-![The Run menu with Build and play outlined, between Fast, Compile, Final and Compile with Wine](img/cstrike-run.webp)
+This game needs its maps **compiled** first, which MapCraft does for you.
+It takes a minute, or much longer for a big map.
 
-| Choose | For |
-|---|---|
-| **Fast** | A quick look while you build; the light is rough |
-| **Compile** | Normal quality |
-| **Final** | The version you share |
-| **Build and play** | Compile, and start the game |
+- **Fast** is for a quick look, with rough light.
+- **Final** is for the version you share.
 
 If something is wrong, the **Issues** panel opens.
 Click a line to go to the block that caused it.
 
-After **Compile**, start the game yourself and type `map <name>` in the console.
-
 ## Open a map from Hammer
 
-Choose **File > Import > Valve map (VMF)** and pick the `.vmf`.
-Files from Hammer, Hammer++ and decompilers such as BSPSource all work.
+1. Choose **File > Import > Valve map (VMF)**, and pick the `.vmf`.
 
-![The File menu with Import open and Valve map (VMF) outlined](img/cstrike-import.webp)
+![The File menu with Import open and Valve map (VMF) picked (1)](img/cstrike-import.webp)
 
-If a window says that materials or models are missing, click **Locate Folder…** and pick the folder that has them, or **Skip** to go on without.
+Are materials or models missing?
+Click **Locate Folder…** and pick the folder that has them, or **Skip** to go on without.
 
 ## Send a map to Hammer
 
-Choose **File > Export > Valve map (VMF)**.
+1. Choose **File > Export > Valve map (VMF)**.
 
-![The File menu with Export open and Valve map (VMF) outlined](img/cstrike-export.webp)
+![The File menu with Export open and Valve map (VMF) picked (1)](img/cstrike-export.webp)
 
 ## More detail
+
+- **Compile** makes the `.bsp` in normal quality without starting the game; start it yourself and type `map <name>` in the console.
+- Files from Hammer, Hammer++ and decompilers such as BSPSource can all be imported.
 
 ### Linux
 

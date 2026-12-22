@@ -1,169 +1,121 @@
-# Getting around
+# Get around faster
 
-This page shows you how to look at your map: the four views, the 3D camera and the grid.
-Spend five minutes here and everything else gets easier.
+The [tutorial](../tutorial/README.md#2-look-around) showed you how to fly, zoom and set the grid.
+These tricks save you time on every map after that.
 
-> [!TIP]
-> Open a sample map to practice on: **File > SDK Manager**, then **Test** next to your game.
+Keys work on the view under your mouse, so **point first, then press**.
 
-## The four views
+## Go to something
 
-MapCraft shows the same map four times:
+<a id="move-in-a-flat-view"></a>
+<a id="i-am-lost"></a>
 
-- **3D** is a camera you fly through the map.
-- **Top** looks straight down, like a floor plan.
-- **Front** and **Side** look at the map from two sides.
+1. Click it, here or in the list on the left.
+2. Point at a view and press `F`.
 
-Use the 3D view to see what you are making, and the flat ones to draw and line things up.
+![A pillar picked far away (1), and the same pillar up close after Focus Selection (2)](img/view-focus.webp)
 
-The view under your mouse has an orange outline.
-Keys act on that view, so **point first, then press**.
+Completely lost?
+`Home` shows the whole map.
 
-1. Click a view's name to change what it shows.
-2. Drag the gap between views to resize them.
+## Make one view big
 
-![The four views of the sample surf map, with the 3D view's name and the spot where the views meet marked](img/views-four.webp)
+<a id="hide-what-is-in-the-way"></a>
+<a id="see-one-view-bigger"></a>
 
-## Fly the 3D camera
+1. Point at a view and press `Space`.
+   Press it again to get all four back.
 
-Hold the **right mouse button**, and the camera moves like a player in a game:
+![The 3D view filling the whole window after Maximize View (1)](img/view-max.webp)
 
-| Do this | To |
-|---|---|
-| Move the mouse | Look around |
-| `W` `A` `S` `D` | Fly forward, left, back, right |
-| `Q` or `E` | Go down or up |
-| Add `Shift` | Fly three times as fast |
-| Scroll | Change your flying speed |
+## Fly up, down and around
 
-Without the right button:
+<a id="fly-through-your-map"></a>
+<a id="fly-the-3d-camera"></a>
 
-| Do this | To |
-|---|---|
-| Scroll | Move forward or back |
-| Middle drag | Slide sideways |
-| Hold `Alt` and the right button | Circle around what you point at |
+While you hold the right mouse button in the 3D view:
 
-## Move in a flat view
+- `E` goes up, and `Q` goes down.
+- `Shift` goes faster.
+- The mouse wheel sets how fast you fly.
 
-- **Scroll** to zoom in and out where you point.
-- **Hold the right or middle button and drag** to slide the map.
-- **Double click** to go to what you selected.
+To circle around something, point at it, hold `Alt`, and drag with the right button.
 
-## I am lost
+## Change what the views show
 
-| Key | Shows |
-|---|---|
-| `Home` | The whole map |
-| `F` | What you selected |
-| `Shift+Home` | The middle of the map |
+<a id="the-four-views"></a>
 
-`F` works on the view under your mouse, or on all of them when the mouse is elsewhere.
-You can also double click anything in the Scene panel to go to it.
+1. Click a view's name to show something else in it.
+2. Drag the middle to make a view bigger.
 
-## See one view bigger
+![The four views of a small room, with their names (1) and the point where they meet (2)](img/view-four.webp)
 
-Press `Space` to fill the window with the view under your mouse.
-Press it again to get all four back.
+## Let things snap together
 
-1. The button with four corners, at the right end of a view's bar, does the same.
+<a id="snapping"></a>
+<a id="set-the-grid"></a>
+<a id="the-grid"></a>
 
-![The 3D view filling the window, with the button that brings back all four views marked](img/views-maximize.webp)
+Two buttons on the top bar make things jump into place.
+Both start turned on.
 
-## The grid
+1. The magnet is **Snap** (`Shift+W`): things jump to the grid.
+2. **Corners** (`Shift+Q`): things also jump to the corners of other blocks.
 
-The lines in the flat views are the grid, and what you draw or move jumps to them.
-That is what keeps your walls lined up.
+![Snap (1) and Corners (2) on the top bar, and a small crate jumping to the side of a bigger one](img/view-snap.webp)
 
-- `[` makes the grid smaller, for small details.
-- `]` makes it bigger, for big rooms.
+An orange cross shows where it will land.
 
-The size is on the top bar.
-It starts at 16 units, and sizes such as 8, 16, 32 and 64 work well for most things.
+Use the biggest grid that works: small grids make small gaps.
+16 or more is good for walls, and 8 or less for details.
 
-![The top bar with the grid size and its Smaller grid and Larger grid buttons highlighted](img/views-grid.webp)
-
-> [!TIP]
-> Build with the biggest grid that works.
-> Small grids make small gaps that are hard to find later.
-
-If a flat view shows an orange number in its bar, you are zoomed out so far that it uses a bigger grid.
-Zoom in to get yours back.
-
-## Snapping
-
-Snapping is that jump to the grid.
-Two buttons on the top bar control it, and both start on:
-
-- **Snap** (the magnet, `Shift+W`): things jump to the grid.
-- **Corners** (`Shift+Q`): what you drag also jumps to the corners of nearby blocks.
-
-![The top bar with the Snap and Corners switches highlighted](img/views-snapping.webp)
-
-While you drag, an orange cross shows where you will land, and a yellow ring means you caught a corner.
-
-Want to place a prop on a slope?
-Turn on **Snap to Surfaces** (`Shift+R`), and what you drag in the 3D view slides over floors, walls and ramps.
-Turn it off again when you are done.
+To put props on a slope, turn on **Snap to Surfaces** (`Shift+R`): what you drag in the 3D view then follows the ground.
 
 ## Change how the 3D view looks
 
-Press `Z` with the mouse over the 3D view to step through four looks:
+Point at it and press `Z` to go to the next look.
 
-| Look | Shows | Good for |
-|---|---|---|
-| **Textured** | Your materials | Most of the time |
-| **Flat Shaded** | Plain gray blocks, a different gray for each direction, darker in the corners | Seeing shapes |
-| **Wireframe** | Only lines | Finding things behind other things |
-| **Lit** | Your materials with the map's lights | Checking the mood |
+- **Textured** is for most of the time.
+- **Flat Shaded** shows shapes without the materials.
+- **Wireframe** shows only lines, to find what is behind something.
+- **Lit** shows your [lights](lighting.md).
 
 ![The same room in the four render modes: Textured, Flat, Wireframe and Lit](img/views-render-modes.webp#wide)
 
-You can also pick one from the menu in the 3D view's bar.
+## Read the flat views
 
-## Change how the flat views look
+<a id="change-how-the-flat-views-look"></a>
 
-The flat views color each floor by its height, so a map reads like a floor plan.
-Dark blue is lowest, then teal, green, yellow, orange and red, and pink is highest.
-Walls are black.
+The colors show **height**: dark blue is lowest, then green, yellow and red, and pale pink is highest.
 
-Would you rather see lines?
-Press `Z` with the mouse over a flat view to switch to **Wireframe**, and again to switch back.
+![The Top view of a room with colors for height on the left, and with only lines on the right](img/view-heights.webp "Left: heights. Right: lines.")
 
-Each flat view's bar also shows:
+Do you like lines better?
+Point at the view and press `Z`.
+
+## More detail
+
+You can skip the rest until you need it.
+
+### The bar of a flat view
 
 1. Which way you are looking and how far you are zoomed in.
 2. The menu for heights or wireframe.
 3. The chain, which makes all flat views zoom together.
 4. The button that fills the window with this view.
 
-![The Top view's header with the axes and scale, the look menu, the chain button and the maximize button marked](img/views-2d-header.webp)
+![The bar of the Front view: its name, axes and zoom (1), the look menu (2), the chain (3) and the button that makes it big (4)](img/views-2d-header.webp)
 
-## Hide what is in the way
+An orange number in the bar means you are zoomed out so far that the view uses a bigger grid.
+Zoom in to get yours back.
 
-| Key | Does |
-|---|---|
-| `H` | Hides what you selected |
-| `I` | Hides everything else |
-| `U` | Shows everything again |
-
-![Ramp 3 isolated: the other rows in the Scene panel are dimmed and only the ramp is drawn](img/views-isolate.webp)
-
-Hidden things are still in your map and still go to the game.
-[Organizing](organizing.md#hide-things-that-are-in-the-way) has more ways to hide things.
-
-## The status bar
+### The status bar
 
 The bar at the bottom shows what is selected, where your mouse is, the grid size and your game.
 On the right it gives a hint for the current tool, or says what just happened.
-
-![The status bar showing Ramp 3 selected, the cursor position, grid 16, groups mode, texture lock on and the SurfsUp SDK](img/views-status-bar.webp)
-
 The button at its far right opens the **Output** panel, where longer messages go.
 
-## More detail
-
-You can skip the rest until you need it.
+![The status bar: a brush selected, grid 16, groups mode, texture lock on, the SurfsUp SDK, and a hint for the Select tool](img/views-status-bar.webp)
 
 ### Which way is which
 
@@ -227,7 +179,7 @@ Lit shows roughly how your lights and materials will look, without waiting for t
 - A map with no lights gets a stand-in sun, so you still see something.
 - A `light_environment` draws the same sky and sun the Godot addon builds, so you can tune them in the inspector.
 - Quake lights shade like the game's own lighting.
-- For games whose light MapCraft [bakes](entities.md#add-light), such as SurfsUp, it shows the baked light with its shadows.
+- For games whose light MapCraft [bakes](lighting.md), such as SurfsUp, it shows the baked light with its shadows.
   For other games nothing casts shadows.
 - Fog is not shown.
 - Triggers and zones disappear once the light is baked, as in the game.
@@ -238,7 +190,7 @@ Lit shows roughly how your lights and materials will look, without waiting for t
 ![A surf stage in the Lit mode, with ice and lava ramps under a blue Godot sky](img/views-lit.webp)
 
 [Lit preview](../lighting.md) lists the light settings it reads.
-To change how shiny or bumpy a material looks here, see [Your own materials](own-materials.md#how-a-plain-picture-looks-in-lit).
+To change how shiny or bumpy a material looks here, see [Use your own pictures](own-materials.md#how-a-plain-picture-looks-in-lit).
 
 ### Sky
 

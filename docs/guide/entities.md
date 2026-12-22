@@ -1,163 +1,101 @@
-# Entities and zones
+# Zones and teleports
 
-Blocks give your map its shape.
-**Entities** make it work: where the player appears, where the light comes from, where the timer starts and stops.
+<a id="place-where-players-start"></a>
+<a id="place-a-point-entity"></a>
 
-There are two kinds:
+In the [tutorial](../tutorial/README.md#7-place-the-player) you placed a player start and made your first zones.
+Everything on this page goes in the same way: click its name in the **Entities** tab (`Ctrl+4`), and then click or draw in a view.
 
-- **Point entities** sit at one spot: a spawn point, a light, a crate.
-- **Brush entities** are an area or a thing made of blocks: a start zone, a door.
+The names are those of SurfsUp.
+Other games have their own.
 
-Your game decides which entities exist.
-The names in this page are those of SurfsUp.
+<a id="add-light"></a>
+<a id="light"></a>
 
-## Place a point entity
+For a sun, lamps and spotlights, see [Light your map](lighting.md).
 
-1. Open the **Entities** tab (`Ctrl+4`).
-2. Click the one you want.
-   Hover it to read what it does.
-3. Click in the 3D view, on the floor where it should stand.
+## Time a run from start to finish
 
-![A newly placed info_player_start selected on a room's floor in the 3D view, with its origin in the inspector](img/entities-place.webp#wide)
+<a id="make-a-zone"></a>
 
-A diamond in the list means a point entity, and a cube means one made of blocks.
+In a surf or bhop map, players race the clock, so the map needs a start and a finish.
+You make both the way you [made the start zone](../tutorial/README.md#8-add-the-start-zone) in the tutorial:
 
-![The Entities tab listing SurfsUp's brush classes (zone_start, zone_finish, kill_box and more) and point classes (info_player_start, teleport_destination, prop_static and more)](img/entities-tab.webp)
-
-**Every map needs one `info_player_start`.**
-Without it, the game does not know where to put the player.
-
-## Make a zone
-
-A **zone** is an invisible area that does something when a player enters it.
-The start and finish of a run are zones.
-
-The quick way is to let MapCraft fit one to a platform:
-
-1. Click `zone_start` in the **Entities** tab.
-2. Select the platform the run starts on.
-3. Choose **Tools > Organize > Zone from Selection**.
-
-A see-through box now stands on the platform.
-Do the same with `zone_finish` for the end of the run.
-
-![Zone from Selection: zone_start (1) clicked in the Entities tab, and the new zone (3) standing on the start platform in the 3D view](img/entities-zone-from-selection.webp)
-
-You can also draw a zone by hand: click its class in the Entities tab, then draw a block where you want it.
-
-![A surf course in the 3D view with a green start zone, blue split zones and a red finish zone](img/entities-zones.webp)
+- On the first platform, use `zone_start`.
+  The timer starts when a player leaves it.
+- On the last platform, use `zone_finish`.
+  The timer stops there.
 
 ### Which zone do I need?
 
-| Class | What it does |
-|---|---|
-| `zone_start` | Starts the timer when the player leaves it |
-| `zone_finish` | Stops the timer |
-| `zone_split` | Records a time halfway |
-| `kill_box` | Sends the player back; put one under everything they can fall off |
-| `teleport_zone` | Moves the player to a `teleport_destination` |
-| `zone_respawn` | Changes where the player comes back |
-| `zone_booster` | Pushes the player |
-| `zone_checkpoint`, `bhop_zone` | Lets players bunny hop here without losing their run |
-| `zone_distance` | Long Jump: measures the jump from here to where the player lands |
-| `zone_point_tp` | Moves the player to a point |
+- **`kill_box`** sends the player back.
+  Put one under everything they can fall off.
+- **`zone_split`** records a time halfway.
+- **`teleport_zone`** moves the player somewhere else.
+- **`zone_booster`** pushes the player.
+- **`bhop_zone`** lets players bunny hop here without losing their run.
+- **`zone_distance`** measures a long jump, as in the tutorial.
 
-`starting_platform` and `finish_line` are ready made platforms with their zones included.
-[Surf ramps and bhop](surf.md#zones) has tips on size and placing.
+Point at a name in the list to read what the others do.
 
-## Add light
+## Send players somewhere with a teleport
 
-**The sun and the sky:** place one `light_environment` anywhere.
-It lights the whole map.
-Change the sun's direction, the sky's colors and the fog in the inspector.
+<a id="connect-two-things"></a>
 
-**A lamp:** place a `light` where the lamp hangs.
-For a spotlight, use `light_spot`; it shines straight down until you turn it.
+A teleport is two entities, and the first one finds the second by its **name**.
 
-- **Range** is how far the light reaches.
-- **Color and brightness** is its color, and how strong it is.
+1. Place a `teleport_destination` where players should come out, and type a name for it, such as `jump_start`.
+2. Click `teleport_zone` in the **Entities** tab, and draw a box where players should go in.
+3. Pick that name in the zone's **Destination**.
 
-To see your light, point at the 3D view and press `Ctrl+Alt+4` for **Lit**.
-MapCraft works out the shadows in the background while you build.
-When you are happy, choose **Run > Bake Lighting** for a sharper version.
+![A teleport_destination named jump_start (1), a teleport_zone under two platforms with a line to it (2), and jump_start in its Destination field (3)](img/ent-link.webp)
 
-> [!TIP]
-> A lamp outside in the sun does little.
-> Lamps matter in rooms with a roof.
+A line in the views shows that they belong together.
+Is the word **Destination** orange?
+Then nothing in the map has that name: look for a typing mistake.
+
+For buttons and doors, see [Buttons and doors](logic.md).
 
 ## Change an entity's settings
 
-Select it, and its settings are in the **inspector** on the right.
+Click an entity, and its settings are in the **inspector** on the right.
 
-![The inspector for a teleport_zone with numbered markers on the name, the class dropdown, Class help, Smart edit and the filter](img/entities-inspector.webp)
-
-1. Its name.
-   Give it one when something else has to find it, such as a teleport.
-2. Its class.
+1. Its name, for when something else has to find it.
+2. What it is.
    Pick another to turn it into something else.
 3. The question mark explains what it is for.
-4. **Smart edit**: friendly fields, or the raw settings.
+4. This switches between friendly fields and the raw settings.
 5. Type here to find a setting.
 
-Then change what you need:
+![The inspector of a teleport zone: its name (1), its class (2), help (3), Smart edit (4) and the filter (5)](img/ent-settings.webp)
 
-- Hover a setting's name to read what it does.
-- Drag a number to change it, or click it to type.
-- An orange bar marks what you changed.
-- The curved arrow puts the normal value back.
+- Point at a setting's name to read what it does.
+- An orange bar marks what you changed, and the curved arrow puts the normal value back.
+- With nothing selected, you see the settings of the whole map, such as its title and game mode.
 
-Lots of settings, and you only want to see yours?
-Click the pencil (**Only Changed**).
+## Let players walk through a block
 
-With nothing selected, the inspector shows the settings of the whole map.
+<a id="turn-blocks-into-an-entity"></a>
 
-## Connect two things
+For a curtain, a bush or a hologram:
 
-Some entities point at another one by name.
-A teleport is a good example:
+1. Click the block.
+2. Click **illusionary** under **Type** in the inspector.
 
-1. Place a `teleport_destination` and type a name for it in the inspector, such as `stage2`.
-2. Make a `teleport_zone`.
-3. In its **Destination** field, pick `stage2`.
+![A crate picked in a room (1), and World, detail and illusionary under Type in the inspector (2)](img/ent-type.webp)
 
-A line in the views shows that they belong together.
+- **detail** is for small decoration, such as trim and pillars.
+- **World** makes it a plain block again.
 
-![A selected teleport_zone in the Top view with a line running to its teleport destination](img/entities-link-lines.webp)
+## Find something
 
-If the field's name is orange, nothing in the map has that name.
-Look for a typing mistake.
+<a id="find-an-entity"></a>
 
-For buttons, doors and other things that react to each other, see [Making things happen](logic.md).
+1. Press `Ctrl+F`.
+2. Type part of a name or a setting.
+3. Click a result to go there.
 
-## Turn blocks into an entity
-
-Did you draw something that should be a door, or something players can walk through?
-
-1. Select the blocks.
-2. Right click and open **Brush Type**.
-3. Pick what they should be.
-
-**World** in the same menu turns them back into plain blocks.
-
-Two useful ones in SurfsUp:
-
-- `func_detail`: small decoration, such as trim and pillars.
-- `func_illusionary`: you see it, but walk right through it.
-
-![The Type row in the inspector: World, detail and illusionary](img/entities-brush-type.webp)
-
-## Find an entity
-
-Press `Ctrl+F` and type part of a name or a setting.
-Click a result to go to it.
-
-![The Find tab below the views listing info_player_start, zone_start and the zone_split entities, with Select all and Replace in values](img/entities-find.webp#wide)
-
-## Check your work
-
-Press `Alt+P`.
-MapCraft lists entities with a problem, such as a teleport to a name that does not exist.
-**Fix** repairs the ones it can.
+![The Find tab searched for start (2), with the entities it found below (3)](img/ent-find.webp)
 
 ## More detail
 
@@ -173,13 +111,20 @@ You can skip the rest until you need it.
 
 ### The Entities tab
 
+- A diamond is an entity that sits at one spot, and a cube is one made of blocks.
+- Click a class made of blocks and draw in a view to make it by hand.
+- `starting_platform` and `finish_line` are ready made platforms with their zones included.
+- `zone_respawn` changes where the player comes back, `zone_checkpoint` works like `bhop_zone`, and `zone_point_tp` moves the player to a point.
+- [Surf ramps and bhop](surf.md#zones) has tips on the size and place of zones.
 - Clicking a class of blocks also picks the Block tool: every block you draw then becomes one of that class, until you choose another tool.
   Zones and triggers get no texture.
 - The class you clicked last is also what **Zone from Selection** and **Tie to Entity** make.
-- An empty tab means the map has no game; see [SDKs and plugins](sdks-and-plugins.md).
+- An empty tab means the map has no game; see [Add another game](sdks-and-plugins.md).
 
 ### The inspector
 
+- Drag a number to change it, or click it to type.
+- The pencil, **Only Changed**, hides every setting you did not touch.
 - **Fold All** (the double arrow) folds every section.
   Click a section's bar to fold just that one; MapCraft remembers it.
 - With three sections or more, a row of their names lets you jump to one.
@@ -240,10 +185,3 @@ For a class your game does not define, the keys `target`, `parentname`, `respawn
 - A brush entity without blocks, which **Fix** removes.
 - A point entity that holds blocks.
 - A name that points nowhere, which **Fix** clears.
-
-### Light
-
-- The Entities tab describes every light setting, and [Lit preview](../lighting.md) lists which ones the Lit view reads.
-- **Run > Automatic Light Bake** turns the background bake on and off.
-- **Lightmap scale**, in the map's own settings (select nothing), is how fine the shadows are: 64 is soft, 16 is sharp and slower.
-- **Bake Lighting** saves the light beside the map, and playing the map sends it along.

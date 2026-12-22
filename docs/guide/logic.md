@@ -1,65 +1,54 @@
-# Making things happen
+# Buttons and doors
 
 A button opens a door.
 Walking into a room turns on the light.
-In mapping, this works with **outputs**: when something happens to one entity, it tells another one what to do.
+You make this by letting one entity tell another what to do.
 
 > [!NOTE]
-> This works in games whose entities have outputs, such as Counter-Strike: Source.
-> SurfsUp's zones do their job without them, so you can skip this page if you only make SurfsUp maps.
-
-## Think of it as a sentence
-
-> When **this button** is **pressed**, tell **the door** to **open**.
-
-Each part is a field:
-
-| Part | Field | Example |
-|---|---|---|
-| When this happens | **Output name** | `OnPressed` |
-| to this entity | **Target** | `my_door` |
-| do this | **Input** | `Open` |
+> This works in games such as Counter-Strike: Source.
+> SurfsUp's zones do their job without it, so skip this page if you only make SurfsUp maps.
 
 ## Let a button open a door
 
-1. Select the door and give it a name in the inspector, such as `my_door`.
-2. Select the button.
-3. In the **Outputs** section, click **Add output**.
+<a id="think-of-it-as-a-sentence"></a>
+
+Say it as a sentence first: when **my button** is **pressed**, tell **my door** to **open**.
+
+1. Click the door, and give it a name in the inspector, such as `my_door`.
+2. Click the button.
+3. Go to **Outputs** in the inspector, and click **Add output**.
 4. Pick `OnPressed`, `my_door` and `Open`.
    The fields suggest what fits.
 
-![The Outputs section with one output: Output name, Target, Input, Parameter, Delay and Once](img/entities-outputs.webp)
+![A wall with a door (1) and a button beside it (2), and the button's output: OnPressed, my_door, Open (4)](img/logic-output.webp)
 
 - **Delay** waits this many seconds first.
 - **Once** does it only the first time.
-- **Parameter** is an extra value some inputs need, such as a speed.
-
-The trash can removes an output.
+- The trash can removes it.
 
 ## See it as a picture
 
-With many outputs it gets hard to follow who tells whom.
-Click the **Logic Graph** tab beside **Viewport**.
+With many buttons and doors, it gets hard to follow who tells whom.
 
-Each box is an entity, and a line runs from it to whatever it controls:
+1. Click **Logic Graph**, beside **Viewport**.
+2. Each box is an entity, and a line runs to whatever it controls.
+3. Drag from the ring of one box to another box to connect them, then pick the **Input** in the inspector.
 
-- **Yellow**: an output.
-- **Gray**: a setting that names another entity, such as a teleport and its destination.
-- **Red**: goes nowhere, because no entity has that name.
+![The Logic Graph tab (1), with a line from the box my_button to the box my_door (2), and the ring to drag from (3)](img/logic-graph.webp)
 
-Drag from the ring at the right of a box to another box to connect them.
-Then pick the **Input** in the inspector.
+A **red** line goes nowhere, because no entity has that name.
 
 ## Who controls this?
 
-Select an entity and look at its **Inputs** section.
-It lists every entity that tells this one something, and the pointer at the end of a row takes you there.
-An entity without a name has none, since nothing can find it.
+Your door opens, and you do not know why?
+Click it, and look at **Inputs** in the inspector.
+It lists everything that tells this door something, and the pointer at the end of a row takes you there.
 
 ## More detail
 
 ### The Logic Graph
 
+- A yellow line is an output, and a gray one is a setting that names another entity, such as a teleport and its destination.
 - With something selected, it shows only what is linked to that.
   Click **Whole map** for everything.
 - Click a box to select its entity, or a line to select its output.

@@ -1,61 +1,58 @@
-# Saving and backups
+# Get back lost work
 
-Press `Ctrl+S` to save, and do it often.
-MapCraft also keeps copies for you, so a crash or a mistake rarely costs much.
+MapCraft keeps copies for you, so a crash or a mistake rarely costs much.
 
-## Save
+## Is my map saved?
 
-- `Ctrl+S` saves the map.
-  The first time, it asks where to put it.
-- `Ctrl+Shift+S` (**File > Save As**) saves a copy under another name.
+<a id="save"></a>
 
-A `*` in the window title and on the map's tab means there are changes you have not saved.
+1. Look at the map's tab.
+   A star means there is something you have not saved.
 
-> [!TIP]
-> Make a folder for each project and keep its maps together.
-> The [Maps panel](organizing.md#the-maps-panel) then lists them all.
+![A star on the tab of a map with unsaved changes (1)](img/save-star.webp)
 
-## Open
-
-- `Ctrl+O` opens a map, and **File > Open Recent** lists the last ones.
-- You can also drag a `.mcmap` file onto the MapCraft window.
-- Every map opens in its own tab, so you can have several open; see [Organizing](organizing.md#several-maps-at-once).
+`Ctrl+S` saves it, and `Ctrl+Shift+S` saves a copy under another name.
 
 ## I made a mistake
 
-`Ctrl+Z` takes back the last thing you did, and `Ctrl+Shift+Z` brings it back.
-You can press it many times.
-
-To throw away everything since your last save, choose **File > Revert**.
-It asks first.
+- `Ctrl+Z` takes back the last thing you did, and you can press it many times.
+- `Ctrl+Shift+Z` brings it back.
+- **File > Revert** throws away everything since your last save.
+  It asks first.
 
 ## MapCraft closed before I saved
 
-Start MapCraft again.
+Start it again.
 It asks **Recover unsaved work?**
+Click **Open**, look at your map, and save it.
 
-- **Open** brings your work back.
-  Save it after you have looked at it.
-- **Not now** keeps it for later.
-- **Delete autosaves** throws it away.
-
-This works because MapCraft saves a hidden copy every 5 minutes while you have unsaved changes.
+This works because MapCraft keeps a hidden copy, made every 5 minutes while you work.
 
 ## I want yesterday's version
 
-Every time you save, MapCraft first copies the old file into a `backups` folder beside your map.
-Open one like any other map:
+Every time you save, the old file goes into a folder named `backups`, beside your map.
 
-- `level.1.mcmap` is the version before your last save.
-- `level.2.mcmap` is the one before that.
+1. Press `Ctrl+O` and open that folder.
+2. Open `level.1.mcmap` for the version before your last save, or `level.2.mcmap` for the one before that.
 
-It keeps 3 of them.
-To keep more, change **Keep backups** in **Edit > Preferences** (`Ctrl+Comma`).
+It keeps three.
+For more, press `Ctrl+Comma` and raise **Keep backups**.
+
+## Open an older map
+
+<a id="open"></a>
+
+Press `Ctrl+O`, or drag a `.mcmap` file onto the window.
+**File > Open Recent** has your last maps.
+
+Keep all your maps in one folder.
+The **Maps** tab (`Ctrl+9`) then lists them, and you open one with a click.
 
 ## More detail
 
 ### Autosave
 
+- In **Recover unsaved work?**, **Not now** keeps the copy for later, and **Delete autosaves** throws it away.
 - **Autosave every** in **Edit > Preferences** sets the minutes between autosaves; 0 turns them off.
 - Autosaves wait until you finish a drag, so they never catch half a move.
 - Saving the map, or quitting normally, deletes its autosave.
@@ -78,7 +75,7 @@ While you drag a file over the window, it dims and says what will happen.
 | `.mcmap` | Opens the map |
 | A map from another program, such as a Quake `.map` or a Hammer `.vmf` | Comes into the open map as a new layer, as **File > Import** does |
 | `.glb` or `.gltf` | Comes in as a prop or as brushes; see [Blender and glTF](gltf.md) |
-| A picture | Starts a new material; see [Your own materials](own-materials.md) |
+| A picture | Starts a new material; see [Use your own pictures](own-materials.md) |
 
 A file MapCraft cannot read changes nothing, and the status bar says so.
 

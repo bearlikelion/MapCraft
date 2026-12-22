@@ -5,7 +5,9 @@ It takes a few minutes, and there are three parts: get MapCraft, add your game, 
 
 MapCraft is free, and runs on Windows, Linux and macOS.
 
-## 1. Get MapCraft
+<a id="1-get-mapcraft"></a>
+
+## Get MapCraft
 
 ### Windows
 
@@ -39,28 +41,23 @@ You only do this once.
 
 MapCraft needs macOS 11 or newer, on Apple Silicon or Intel.
 
-## 2. Add your game
+<a id="2-add-your-game"></a>
 
-MapCraft can make maps for several games.
-Each game comes as an **SDK**, a small package that tells MapCraft about the game's materials, spawn points and so on.
-You need one before you can start.
+## Add your game
 
-The first time you open MapCraft, the **Add an SDK** window shows the games you can pick.
+The first time you open MapCraft, it asks which game you want to make maps for.
 
-1. Click **Install…** under your game.
-   Not sure which one? Pick **SurfsUp**, which the tutorial uses.
-2. Read what it installs, and click **Install**.
-3. **SDK Settings** opens when it is done.
-   This is where you tell MapCraft where the game is on your computer; [the Tutorial](../tutorial/README.md#13-find-your-game) shows how.
-   You can close it for now and build first.
+- **SurfsUp**, or not sure yet?
+  The [tutorial](../tutorial/README.md#1-start-a-new-map) starts right there, so go on with that.
+- **Another game?**
+  Click **Install…** under it, and then [tell MapCraft where it is](sdks-and-plugins.md#tell-mapcraft-where-your-game-is).
 
 This needs the internet.
 If the list stays empty, check your connection and click **Retry**.
 
-Want another game later?
-Choose **File > SDK Manager** and open its **Available** tab.
+<a id="3-check-that-it-works"></a>
 
-## 3. Check that it works
+## Check that it works
 
 1. Choose **File > SDK Manager**.
 2. Click **Test** (the play icon) next to your game.
@@ -69,9 +66,7 @@ A sample map opens.
 For SurfsUp it is a small course with a curved orange ramp.
 If you see it, you are ready for the [Tutorial](../tutorial/README.md).
 
-![The SDK Manager listing Counter-Strike: Source, Quake and SurfsUp, with the Test button next to SurfsUp highlighted](img/install-sdk-manager.webp)
-
-![The SurfsUp sample map open in MapCraft: a curved orange ramp over a lava floor in the 3D view, and the course from above in the Top view](img/install-sample.webp)
+![The SDK Manager, with the Test button beside SurfsUp (2)](img/install-sdk-manager.webp)
 
 An SDK without a sample map runs a check instead and lists what it found.
 
@@ -88,8 +83,8 @@ An SDK without a sample map runs a check instead and lists what it found.
 ## More detail
 
 - **Making maps for your own Godot game?**
-  Your game needs the MapCraft addon; see [Play your map](godot.md#for-your-own-godot-game).
+  Your game needs the MapCraft addon; see [Play and share your map](godot.md#for-your-own-godot-game).
 - **Want to build MapCraft yourself?**
   See [Building from source](../building.md).
 - **Keep SDKs in a folder of your own?**
-  See [SDKs and plugins](sdks-and-plugins.md#where-mapcraft-looks-for-sdks).
+  See [Add another game](sdks-and-plugins.md#where-mapcraft-looks-for-sdks).

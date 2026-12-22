@@ -1,7 +1,6 @@
-# Your own materials
+# Use your own pictures
 
-You can use any picture as a material: a photo, something you drew, or a texture you downloaded.
-MapCraft keeps it with your game's materials, so every map can use it.
+A photo, something you drew, a texture you downloaded: any picture can go on your walls.
 
 > [!NOTE]
 > Only use pictures you are allowed to share, since they travel with your map.
@@ -9,39 +8,52 @@ MapCraft keeps it with your game's materials, so every map can use it.
 ## Add a picture
 
 1. Drag the picture from your file manager onto the MapCraft window.
-   **File > Add Material** does the same.
 2. Give it a name.
 3. Click **Create**.
 
-It is now in the Materials panel, in the **Custom** folder.
+![The New Material window with the name tiles (2) and the Create button (3)](img/own-add.webp)
 
-For a good result, use a picture that repeats without a visible edge (search for "seamless texture"), with sides such as 512 by 512 or 1024 by 1024 dots.
+It is now in the **Materials** tab, in the **Custom** folder, for every map you make.
+
+It looks best with a picture that repeats without a visible edge.
+Search for "seamless texture", and take one of 512 by 512 or 1024 by 1024 dots.
 
 ## Make it shiny or bumpy
 
-Many texture sites give you several pictures for one material.
-Together they are called **PBR**, and each does one job:
+Texture sites often give you several pictures for one material: one for the color, one for the bumps, one for the shine.
 
-| Picture | Often named | Does |
-|---|---|---|
-| Albedo | `_albedo`, `_basecolor`, `_diffuse` | The color |
-| Normal | `_normal` | Small bumps |
-| Roughness | `_roughness` | Dull or shiny |
-| Metallic | `_metallic`, `_metalness` | Metal or not |
-| Emission | `_emission`, `_glow` | Parts that glow |
-| Height | `_height`, `_displacement` | Depth |
+1. Choose **File > Add Material**, and pick them all at once.
+2. MapCraft puts each one in its place, by the end of its name.
+   Is one wrong?
+   Pick another in its row.
+3. Click **Create**.
 
-Choose **File > Add Material** and pick them all at once.
-MapCraft puts each in the right place by the end of its name.
-If one is wrong, pick another beside its row.
+![The New Material window with an albedo, a normal and a roughness picture filled in (2), and the Create button (3)](img/own-pbr.webp)
 
-To see the result, point at the 3D view and press `Ctrl+Alt+4` for **Lit**.
+- **Albedo** is the color.
+- **Normal** is small bumps.
+- **Roughness** is dull or shiny.
+- **Metallic** is for bare metal.
+- **Emission** glows.
+- **Height** is depth.
 
 ## Change it later
 
-1. Right click the material in the Materials panel and choose **Inspect Material**.
-2. Drag the settings, and watch the 3D view change.
-3. Let go, and it is saved.
+1. Right click it in the **Materials** tab, and choose **Inspect Material**.
+2. Drag the settings, and watch the 3D view.
+   When you let go, it is saved.
+
+![Glazed tiles on the floor of a lit room, and the material's settings, from Albedo tint to Height scale (2)](img/own-change.webp)
+
+To see shine and bumps, point at the 3D view and press `Ctrl+Alt+4` for **Lit**.
+Your map needs [a light](lighting.md) for that.
+
+Went too far?
+**Revert Material**, the curved arrow, puts it back.
+
+## More detail
+
+### What the settings do
 
 | Setting | Does |
 |---|---|
@@ -52,9 +64,7 @@ To see the result, point at the 3D view and press `Ctrl+Alt+4` for **Lit**.
 | **Normal strength** | Stronger or weaker bumps |
 | **Height scale** | How deep the height picture goes |
 
-**Revert Material** (the curved arrow) puts back how it was when you opened it.
-
-## More detail
+The name endings MapCraft knows: `_albedo`, `_basecolor` and `_diffuse`; `_normal`; `_roughness`; `_metallic` and `_metalness`; `_emission` and `_glow`; `_height` and `_displacement`.
 
 ### How a plain picture looks in Lit
 

@@ -9,19 +9,18 @@ Bring it into MapCraft and go on here, with its ramps, zones and spawn point.
 2. Choose **File > Import > SurfsUp SDK map**.
 3. Pick the map's `.pck` file, or its level scene (`.tscn` or `.scn`).
 
-![The File menu with Import open and SurfsUp SDK map outlined](img/sdks-import-menu.webp)
+![The File menu with Import open and SurfsUp SDK map picked (2)](img/sdks-import-menu.webp)
 
 It comes in as a new layer.
-Press `Ctrl+Z` if you change your mind.
 
 ## Check three things
 
-1. **What is missing?**
+1. **Is something missing?**
    The **Output** panel (`Ctrl+5`) lists what did not come in.
-2. **Plain colored walls?**
-   Those materials exist only in MapCraft.
-   Swap them for SurfsUp's own with [Replace Materials](materials.md#swap-one-material-for-another), or the game will not find them.
-3. **Problems?**
+2. **Are walls one plain color?**
+   The game does not have those materials.
+   [Swap them](materials.md#swap-one-material-for-another) for SurfsUp's own.
+3. **Any problems?**
    Press `Alt+P`.
 
 Then [play it](godot.md).

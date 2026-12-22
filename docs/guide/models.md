@@ -1,52 +1,59 @@
 # Props and models
 
-A **prop** is a 3D model you put in your map: a crate, a tree, a lamp.
+A **prop** is a 3D model you put in your map: a barrel, a tree, a lamp.
 Blocks are for walls and floors; props are for everything too detailed to build from blocks.
 
 ## Place a prop
 
 1. Open the **Models** tab (`Ctrl+6`).
 2. Click a model.
-3. Click in a view to place it.
+3. Click on the floor in the 3D view.
 
-![The Models tab with platform.glb picked, the platform model placed in the map and drawn in all four views, and its prop_static settings in the inspector](img/entities-models.webp#wide)
+![The Models tab (1) with a barrel picked (2), and the barrel standing in a room (3)](img/model-place.webp)
 
-Move and turn it like anything else.
-Press `End` to drop it on the floor.
+Move and turn it like anything else, and press `End` to drop it on the floor.
 
 > [!TIP]
-> To put props on a slope, turn on **Snap to Surfaces** (`Shift+R`) and drag them over it.
-> To make a row of trees look natural, use [Randomize Transform](brush-commands.md#make-copies-look-different).
+> Decorating a slope?
+> Turn on **Snap to Surfaces** (`Shift+R`), and props follow the ground while you drag them.
+> [Randomize Transform](brush-commands.md#make-copies-look-different) makes a row of trees look natural.
 
 ## Use your own model
 
-Drag a `.glb` file from your file manager onto a view.
-It is copied in with your game's models, and placed where you let go.
+Is the **Models** tab empty?
+Then add one:
 
-You can make `.glb` files in Blender (**File > Export > glTF 2.0**), or download them from asset sites.
+1. Drag a `.glb` file from your file manager onto the 3D view.
+2. Let go where it should stand.
+
+It is copied in with your game's models, so every map can use it.
+You can make `.glb` files in [Blender](gltf.md), or download them.
 Mind the license: the model travels with your map.
 
-To add one without placing it, choose **File > Add Model**.
+## Change its size, or let players walk through it
 
-## Should players bump into it?
+<a id="should-players-bump-into-it"></a>
+<a id="make-it-bigger"></a>
 
-Select the prop and set **Collision** in the inspector:
+Click the prop, and look in the inspector:
 
-| Setting | Means | Good for |
-|---|---|---|
-| **Convex** | A simple shape around it | Crates, rocks; this is the normal one |
-| **Trimesh** | Its exact shape | Arches, stairs, anything with a hole |
-| **None** | Players walk through it | Grass, small decoration |
+1. **Scale** makes it bigger or smaller.
+   2 is twice as big.
+2. **Collision** is what players bump into.
 
-## Make it bigger
+![The inspector of a barrel, with Scale (1) and Collision (2)](img/model-settings.webp)
 
-Set **Scale** in the inspector, or use the Scale tool (`T`).
+Pick a **Collision** that fits:
+
+- **Convex**, a simple shape around it, is good for crates and rocks.
+- **Trimesh**, its exact shape, is for arches, stairs and anything with a hole.
+- **None** lets players walk through it, for grass and small decoration.
 
 ## Play an animation
 
-If the model has animations, pick one from **Animation** in the inspector.
+Does the model move, such as a fan or a flag?
+Pick its **Animation** in the inspector, and keep the prop selected to see it.
 **Animation loop** sets whether it starts over, goes back and forth, or stops at the end.
-Select the prop to see it move.
 
 ## More detail
 
@@ -67,6 +74,7 @@ A part is named by its glTF node, or `#<index>` when the name is missing or used
 
 ### The Models tab
 
+- **File > Add Model** adds one without placing it.
 - Type to search, hover a picture for the full path, and use **Previews** to switch to a plain list.
 - Your own models are in the **Custom** folder, under **Folders**.
 - To remove one you added, right click it and choose **Delete**.

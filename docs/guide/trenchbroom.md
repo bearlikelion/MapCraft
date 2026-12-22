@@ -1,20 +1,19 @@
 # TrenchBroom and func_godot
 
-This page is for people who make a Godot game with the **func_godot** addon and build its maps in TrenchBroom.
-MapCraft can read your TrenchBroom setup, so you can build the same maps here.
-You can still open them in TrenchBroom too.
+This page is for people who make a Godot game with the **func_godot** addon, and build its maps in TrenchBroom.
+MapCraft can read that setup, so you can build the same maps here, and still open them in TrenchBroom.
 
-New to all this?
-Skip it: [Play your map](godot.md#for-your-own-godot-game) shows an easier way for a new game.
+Starting a new game?
+[Play and share your map](godot.md#for-your-own-godot-game) shows an easier way.
 
 ## Bring your game in
 
-1. In Godot, select your `TrenchBroomGameConfig` resource and click **Export GameConfig**, as you do for TrenchBroom.
-2. In MapCraft, choose **File > SDK Manager** and open the **Create** tab.
+1. In Godot, select your `TrenchBroomGameConfig` resource, and click **Export GameConfig**.
+2. In MapCraft, choose **File > SDK Manager**, and open the **Create** tab.
 3. Under **Import from TrenchBroom / func_godot**, click **Browse…** and pick your Godot project folder.
 4. Click **Import SDK**.
 
-![The SDK Manager's Create tab with the Import from TrenchBroom / func_godot section and its Browse button outlined](img/sdks-import-trenchbroom.webp)
+![The SDK Manager's Create tab, with the tab itself (2), and the Browse (3) and Import SDK (4) buttons for a TrenchBroom game](img/sdks-import-trenchbroom.webp)
 
 A message lists anything MapCraft had to guess.
 Now choose **File > New Map** and pick your game.
@@ -26,8 +25,8 @@ Now choose **File > New Map** and pick your game.
 
 ## Open maps from TrenchBroom
 
-- **A map you have:** choose **File > Import > Quake map**, or drag the `.map` file onto the window.
-- **Back to TrenchBroom:** choose **File > Export > Quake map (Valve220)**.
+- To open one, drag the `.map` file onto the window, or choose **File > Import > Quake map**.
+- To go back, choose **File > Export > Quake map (Valve220)**.
   Layers and groups come along.
 
 ## You changed your entities?
@@ -35,9 +34,9 @@ Now choose **File > New Map** and pick your game.
 Export the game config in Godot again, remove the SDK in the SDK Manager, and import it once more.
 Your maps still find it.
 
-If you only edited the `.fgd` of the SDK itself, `F5` is enough.
-
 ## More detail
+
+- If you only edited the `.fgd` of the SDK itself, `F5` is enough.
 
 ### What comes over
 

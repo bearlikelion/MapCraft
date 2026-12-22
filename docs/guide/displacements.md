@@ -1,76 +1,94 @@
-# Terrain
+# Hills and terrain
 
-For hills, cliffs and rocky ground, you turn the top of a block into a bendy sheet and push it into shape.
-Mappers call such a sheet a **displacement**.
+Blocks are flat, but the ground outside is not.
+Here you turn a flat block into hills, make a level spot for a house, and paint a path to it.
 
-![Sculpted rock mountains around a surf course, in the Lit 3D view](img/terrain-mountains.webp)
+Mappers call this kind of ground a **displacement**.
 
-## Make your first hill
+## Make the ground soft
 
-1. Draw a big flat block, such as 1024 by 1024, with the Block tool (`B`).
-2. Press `Shift+F` and click only its **top**.
-3. In the inspector, open **Displacement** and click **Make**.
+<a id="terrain"></a>
 
-![The Face tool with a flat block's top picked (2), and the Displacement section in the inspector with Power 3 and Make outlined (3)](img/terrain-make.webp#wide)
+Draw a big, flat block first, such as 1024 by 1024.
 
-4. Press `D` for the Sculpt tool.
-   A yellow ring shows your brush.
-5. Drag over the ground to pull it up.
+1. Press `Shift+F`, and click only the **top** of the block.
+2. In the inspector, open **Displacement** and click **Make**.
+
+![The Face tool with the top of a flat block picked (1), and Make in the Displacement section of the inspector (2)](img/terrain-make.webp)
+
+It still looks flat, but now you can shape it.
+
+## Pull up a hill
+
+<a id="make-your-first-hill"></a>
+<a id="the-sculpt-brushes"></a>
+
+1. Press `D`.
+2. Drag over the ground to pull it up.
    Hold `Ctrl` to push it down.
+3. Too bumpy?
+   Press `3` for **Smooth**, and drag over it.
 
-![The Sculpt tool raising hills on a displacement, with the yellow brush ring in the 3D and Top views and the modes, radius and strength on the top bar](img/terrain-sculpt.webp#wide)
+![The Sculpt tool (1), the round brush on a hill (2), and the seven brushes on the top bar (3)](img/terrain-sculpt.webp)
 
-> [!WARNING]
-> Only the top should turn cyan in step 2.
-> If the sides are picked too, click the top once more, or they become terrain as well.
+Make the big shapes first, and the small ones last.
+**radius** on the top bar is the size of the brush, and **strength** is how fast it works.
 
-## The sculpt brushes
+## Make a flat spot for a house
 
-Pick one on the top bar, or press its number:
+1. With the Sculpt tool on, press `4` for **Flatten**.
+2. Press the mouse button at the height you want, and drag around.
+   Everything you touch goes to that height.
+3. Put your house on it.
 
-| Key | Brush | Does |
-|---|---|---|
-| `1` | **Raise** | Pulls up |
-| `2` | **Lower** | Pushes down |
-| `3` | **Smooth** | Evens out bumps |
-| `4` | **Flatten** | Makes it level, at the height where you started |
-| `5` | **Noise** | Makes it rough |
-| `6` | **Paint** | Paints a second material |
-| `7` | **Blur** | Softens the edge of what you painted |
+![The Flatten brush (1) on a spot halfway up a hill (2), and a house standing on the level ground (3)](img/terrain-flat.webp)
 
-**radius** is the size of the brush, and **strength** how fast it works.
+## Paint a path
 
-A good order: big shapes with Raise, then Smooth, then a little Noise.
+<a id="paint-grass-over-rock"></a>
+<a id="paint-a-grass-path"></a>
 
-## Paint grass over rock
+Click an empty spot first, so that nothing is selected.
 
-Real ground is rarely one material.
-Give your terrain a second one, and paint it where you want it:
+1. Click the material for the path in the **Materials** tab.
+2. Press `D`, and then `6`.
+3. Drag over the ground.
 
-1. Click an empty spot so nothing is selected.
-2. Click the second material, such as grass, in the Materials panel.
-3. Press `D`, then `6`.
-4. Drag over the ground.
+![A grass material picked in the Materials tab (1), the Sculpt tool's Paint brush (2), and a strip of grass painted over sandy hills (3)](img/terrain-paint.webp)
 
-Hold `Ctrl` as you start a stroke to paint the first material back.
+Painted too far?
+Hold `Ctrl` and drag to bring the ground back.
 
-## Let MapCraft shape it
+## Let MapCraft make the hills
 
-Do you want a whole mountain range at once?
+<a id="let-mapcraft-shape-it"></a>
 
-1. Pick the terrain with the Face tool.
-2. Open **Noise** in the inspector and click **Hills**, **Mountains**, **Dunes**, **Craters** or **Mesas**.
-3. Change **Seed** for another version, and **White height** for higher peaks.
+For a whole landscape, you do not have to pull up every hill.
 
-It replaces the shape you had, and you can sculpt further afterwards.
+1. Press `Shift+F` and click the ground.
+2. Open **Noise** in the inspector, and click **Hills**, **Mountains**, **Dunes**, **Craters** or **Mesas**.
+3. Change **Seed** for other hills, or **White height** to make them higher or lower.
+   Then click **Apply noise**.
 
-## Put grass on the flat parts only
+![Hills made from flat ground (1), the ready made shapes (2), and White height and Seed (3)](img/terrain-noise.webp)
 
-1. Make grass the current material, as above.
-2. Pick the terrain with the Face tool.
-3. Click the bucket on the **Blend material** row in the inspector.
-4. Set **Blend fill** to **Slope**, and **From** higher than **To**, such as 40 and 25.
-5. Click **Fill blend**.
+This replaces the shape you had, so do it first and sculpt after.
+
+## Leave the steep sides bare
+
+<a id="put-grass-on-the-flat-parts-only"></a>
+
+On a real mountain, grass grows only where it is not too steep.
+MapCraft can paint that for you.
+
+Pick a grass material first, with nothing selected.
+
+1. Press `Shift+F` and click the ground.
+2. Click the bucket beside **Blend material** in the inspector.
+3. Set **Blend fill** to **Slope**, **From** to 40 and **To** to 25.
+4. Click **Fill blend**.
+
+![Hills with grass on the flat parts and bare rock on the steep ones (1), and Blend material (2), Blend fill (3) and Fill blend (4) in the inspector](img/terrain-slope.webp)
 
 ## More detail
 
@@ -89,6 +107,7 @@ You can skip the rest until you need it.
 
 ### The Sculpt tool
 
+- `1` **Raise** pulls up, `2` **Lower** pushes down, `3` **Smooth** takes bumps away, `4` **Flatten** makes it level, `5` **Noise** adds bumps, `6` **Paint** paints a second material, and `7` **Blur** softens its edge.
 - It works in every view; in a flat view it shapes the topmost terrain under the mouse.
 - **radius** goes from 8 to 4096 units and starts at 128.
 - **strength** goes from 1 to 4096 and starts at 256: that many units per second in the middle of the brush.

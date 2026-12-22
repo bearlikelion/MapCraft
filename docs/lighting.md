@@ -1,7 +1,7 @@
 # Lit preview
 
 The Lit render mode (`Ctrl+Alt+4`) previews lighting and materials in the 3D view without compiling.
-This page lists what it reads, for SDK and material authors; mappers only need [Getting around](guide/views.md#lit).
+This page lists what it reads, for SDK and material authors; mappers only need [Get around faster](guide/views.md#lit).
 
 ## Shading
 

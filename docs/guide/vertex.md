@@ -1,87 +1,83 @@
-# The Vertex tool
+# Reshape a block
 
-A **vertex** is a corner of a block.
-With the Vertex tool you drag corners, edges and sides to give a block another shape: lean a wall, make a roof, or round off an edge.
+A block does not have to stay a box.
+With the Vertex tool you drag its corners, and with the Edge tool its edges, to lean a wall, make a roof or round something off.
+A **vertex** is a corner.
 
 ## Move a corner
 
-1. Select a block and press `V`.
+1. Press `V` with a block selected.
 2. Drag one of the yellow squares.
 
-That is all there is to it.
-In a flat view, one square often stands for several corners behind each other, and they all move together.
+![A crate in the Vertex tool, with a yellow square on every corner](img/tools-vertex.webp)
 
-![A platform in the Vertex tool: corner handles in vertex mode, and edge handles in edge mode](img/tools-vertex.webp)
+In a flat view, one square often stands for several corners behind each other.
+They all move together.
 
-If the status bar says **Cannot move there**, the block would get a dent, and blocks cannot have dents.
-Move another corner, or build the shape from two blocks.
-
-## Pick corners, edges or sides
-
-Press a number to choose what you work on:
-
-| Key | You move | Shown as |
-|---|---|---|
-| `1` | Corners | Yellow squares |
-| `2` | Edges | Light blue squares |
-| `3` | Sides | Green dots |
-
-- Click one to pick it, and it turns orange.
-- Hold `Shift` or `Ctrl` and click to add more.
-- Drag a box from an empty spot to pick all inside it.
-- Drag any picked one to move them all.
-- In the 3D view, hold `Shift` or `Alt` to move up and down.
-
-The buttons for all this are on the top bar.
+Does it say **Cannot move there**?
+Then the block would get a dent, and blocks cannot have dents.
+Build that shape from two blocks.
 
 ## Make a roof
 
-A quick exercise that shows how it works:
-
-1. Draw a box and press `V`.
+1. Put a box on top of your house, and press `V`.
 2. In the Front view, drag the top left corner to the middle of the top.
 3. Drag the top right corner to the same spot.
 
-You now have a gable roof.
+![The box on a small brick house seen from the front, with its two top corners marked (2 and 3), and the finished roof in 3D](img/vertex-roof.webp)
+
+## Move an edge or a side
+
+<a id="pick-corners-edges-or-sides"></a>
+
+Moving a whole edge at once keeps things straight, for example to slant one side of a platform.
+
+1. Press `Shift+E` with a block selected.
+2. Drag a light blue square to move that edge.
+
+![A crate in the Edge tool, with a light blue square on every edge](img/tools-edge.webp)
+
+- Press `3` for whole sides, shown as green dots, and `V` for corners again.
+- Double click a square to pick the matching edges all the way around the block.
+- Hold `Shift` and click to pick more than one.
+- In the 3D view, hold `Alt` while you drag to go up and down.
 
 ## Round off an edge
 
-This is called a **bevel**.
+Sharp edges look hard.
+A **bevel** makes them round.
 
-1. Press `2` and click an edge.
-2. Press `Ctrl+B`.
-3. Move the mouse to set how wide it is, and scroll to make it rounder.
-4. Click to keep it, or press `Escape`.
+1. Press `Shift+E`, and click the square of an edge.
+2. Press `Ctrl+B`, and move the mouse until it is wide enough.
+   Scroll to make it rounder, and click to keep it.
+3. Change your mind in the **Adjust Last Bevel** window.
 
-![A beveled block edge, with the Adjust Last Bevel window showing its width, one segment and profile 0.5](img/tools-bevel.webp)
-
-The **Adjust Last Bevel** window lets you change your mind, until you edit the block again.
+![An edge picked on a stone block (1), and the same edge rounded, with the Adjust Last Bevel window (3)](img/vertex-bevel.webp)
 
 ## Remove a corner
 
-- `Delete` removes the corners you picked, and the block closes up around the rest.
-- `M` melts the corners you picked into one.
+Click a corner and press `Delete`.
+The block closes up around the rest.
 
-> [!NOTE]
-> In this tool, `Delete` never deletes the whole block.
-> Use **Edit > Delete** for that.
+In this tool, `Delete` never deletes the whole block.
+Use **Edit > Delete** for that.
 
 ## Close small gaps
 
-When pieces should touch but do not quite, their corners are a tiny bit apart.
+Do two pieces almost touch, but not quite?
 
-1. Select the blocks and press `V`.
-2. Press `Alt+M` (**Merge by Distance**).
+1. Select both and press `V`.
+2. Press `Alt+M`.
 
-Corners within 1 unit of each other become one.
-Change the distance beside the **By Distance** button.
+Corners that are less than 1 unit apart become one.
 
 ## More detail
 
 ### Selecting
 
-- In edge mode, double click an edge to pick its ring: the matching edges all the way around the block.
-  On a box that is four edges; on a cylinder, all the side edges.
+- Drag a box from an empty spot to pick everything inside it, and drag any picked one to move them all.
+- A picked corner, edge or side turns orange.
+- Double clicking an edge picks its ring: four edges on a box, all the side edges on a cylinder.
   **Select Edge Loop** in the right click menu does this for every picked edge.
 - A ring stops at a side with more or fewer than four edges, and stays on one block.
 - In the 3D view, a click takes the nearest corner, plus the same corner of other selected blocks.
@@ -98,6 +94,8 @@ Change the distance beside the **By Distance** button.
 
 ### Deleting and merging
 
+- `M` melts the corners you picked into one.
+- **Merge by Distance** (`Alt+M`) has its distance beside the **By Distance** button on the top bar.
 - In side mode, `Delete` removes the sides and lets the ones around them grow together.
   Deleting the sides of a bevel brings the sharp edge back.
 - **Merge by Distance** works on the picked corners, or on all of them when none are picked, also between blocks.

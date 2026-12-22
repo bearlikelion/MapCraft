@@ -1,160 +1,133 @@
-# Organizing
+# Keep a big map tidy
 
 A small map is easy to find your way in.
 A big one has thousands of blocks.
-This page shows you how to keep them together, find them, and get them out of your way.
+Two habits help most: **group** what belongs together, and **hide** what is in the way.
 
-Start with two habits:
+## Group things
 
-- **Group what belongs together** (`Ctrl+G`).
-- **Hide what is in the way** (`H`).
+<a id="groups"></a>
 
-## Groups
+A table is five blocks.
+Put them in a group, and you move them as one table.
 
-A group ties things together, so you can move them as one.
-
-1. Select the things, such as all the parts of a table.
+1. Select all the parts.
+   Hold `Ctrl` and click to add more.
 2. Press `Ctrl+G`.
-3. Press `F2` and give it a name.
+3. Press `F2` and type a name.
+   The group is in the **Scene** list on the left.
 
-`Ctrl+U` takes the group apart again.
+![A table made of five blocks (1), Group (2), and the group named Table in the Scene list (3)](img/org-group.webp)
 
-![The scene tree with a new group in the Course layer, and the inspector showing its name in the header](img/organizing-group.webp)
+`Ctrl+U` takes a group apart again.
 
 > [!WARNING]
-> Taking a surf ramp apart keeps its blocks but loses its settings.
-> Taking a [mirror group](mirror-groups.md) apart loses the mirrored half.
+> Do not take apart a surf ramp or a [mirror group](mirror-groups.md) without need.
+> A ramp loses its settings, and a mirror group loses its other half.
 
-### Choose what a click selects
+## Click the whole group, or one part
 
-Clicking a table can mean "the table" or "this one leg".
-Three buttons on the top bar decide:
+<a id="choose-what-a-click-selects"></a>
 
-| Button | Key | A click selects |
-|---|---|---|
-| **Groups** | `Alt+1` | The part you click; **double click** for its whole group |
-| **Objects** | `Alt+2` | The entity or block, never the group |
-| **Solids** | `Alt+3` | One single block |
+1. **Double click** a part to get the whole group.
+2. Press `Alt+3`, and a click picks one single block.
+   `Alt+1` goes back.
 
-![Two copies of the scene tree side by side: in Groups mode a double click selects the whole Ramp 3 group, in Solids mode a click selects one brush inside it](img/organizing-modes.webp "Left: Groups selects the whole ramp. Right: Solids selects one brush.")
+![The whole table picked (1), and only its top picked, with the three buttons for this on the top bar (2)](img/org-click.webp)
 
-Cannot click something because another thing is in front?
-Click the same spot again, and again, to go deeper.
+Is something else in front?
+Click the same spot again, and you get the thing behind it.
 
 ## Hide things that are in the way
 
-| Key | Does |
-|---|---|
-| `H` | Hides what you selected |
-| `I` | Hides everything else |
-| `U` | Shows everything again |
+1. Click something.
+2. Press `I` to hide **everything else**, or `H` to hide only **this**.
+3. Press `U` to bring everything back.
 
-![Ramp 3 isolated: the 3D view shows only that ramp and the scene tree shows closed eyes on the hidden objects](img/organizing-isolate.webp)
+![A table picked in a room (1), and only the table left after Isolate (2)](img/org-hide.webp)
 
-Hiding is only for you: hidden things still go to the game.
+Hiding is only for you.
+Hidden things are still in the game.
 
-**Do you keep clicking something by accident?**
-Lock it with `Ctrl+Alt+K`.
-You still see it, but clicks go past it.
+Do you keep clicking something by accident?
+Lock it with `Ctrl+Alt+K`: you still see it, but clicks go through it.
 `Ctrl+Alt+Shift+K` unlocks everything.
 
-## The Scene panel
+## Find something in the list
 
-The **Scene** tab (`Ctrl+1`) at the top left lists everything in your map, like folders and files.
+<a id="the-scene-panel"></a>
+<a id="search"></a>
 
-- Click a row to select it.
-- Double click it to go there.
-- Click the **eye** to hide or show it.
-- Press `F2` to rename it.
-- Drag a row into a group or layer to move it there.
-- Right click it for copy, paste, duplicate and delete.
+The **Scene** tab (`Ctrl+1`) lists everything in your map.
 
-![Dragging Ramp 1 onto the Hazards layer: an orange outline around Hazards shows it will land inside](img/organizing-drag.webp)
+1. Click a row to pick it, and double click to go there.
+2. Click the eye to hide it.
+3. Type here to search.
+   `brick` finds every block with bricks on it.
 
-### Search
+![The Scene list: a row (1), its eye (2) and the search box (3)](img/org-scene.webp)
 
-Type in the **Search** box above the list, or press `Ctrl+Shift+F` from anywhere.
-It looks at names, entity classes and materials, so `brick` finds every block with bricks.
+Drag a row onto a group to put it inside.
 
-- `Enter` goes to the first match, and again to the next.
-- `Escape` brings the whole list back.
+## Split a map into layers
 
-## Layers
+<a id="layers"></a>
+<a id="where-new-objects-go"></a>
 
-Layers split a map into big parts, such as "course", "decoration" and "lights".
-You can hide or lock a whole part with one click.
+Layers are for the big parts of a map, such as "course", "decoration" and "lights".
 
-1. Click the **+** above the list (`Ctrl+Shift+N`).
-2. Type a name.
-3. Build: new things now go into this layer.
+1. Click the **+** above the list.
+2. Type a name, and drag rows onto it.
+3. Click its eye to hide the whole layer.
 
-![A new layer, Layer 4, selected in the scene tree, with its name in the inspector's header and the Leave out of exports switch below](img/organizing-layer.webp)
+![The plus above the Scene list (1), a layer named Decoration (2) and its eye (3)](img/org-layer.webp)
 
-**Leave out of exports** keeps a layer out of the game.
-Use it for sketches and measuring blocks.
+One name in the list is **orange**: new things go there.
+Right click another layer and choose **New objects go here** to change that.
 
-### Where new objects go
+## Copies that change together
 
-One layer or group has an **orange** name: that is where new things land.
-To change it, right click another one and choose **New objects go here**.
+<a id="copies-that-follow-the-original"></a>
 
-![Right clicking the Gameplay layer in the scene tree opens a menu that starts with New objects go here](img/organizing-new-objects.webp)
-
-## Several maps at once
-
-Every map you open gets its own tab above the views.
-
-- `Ctrl+Tab` goes to the next one.
-- `Ctrl+W` closes one, and asks first if it is not saved.
-- The **+** starts a new map.
-
-### The Maps panel
-
-The **Maps** tab (`Ctrl+9`), at the lower left, lists the maps in your project's folders.
-Click one to open it.
-
-Is your folder not there?
-Click **Add Folder…**.
-
-### Copy and paste between maps
-
-1. Select something and press `Ctrl+C`.
-2. Click the other map's tab.
-3. Press `Ctrl+V`.
-
-This works for anything: blocks, entities, whole groups and layers.
-`Ctrl+Shift+V` puts it at exactly the same place as in the first map.
-
-## Copies that follow the original
-
-You have ten identical pillars and want to change them all.
-With **linked copies** you change one, and the rest follow.
+You have ten identical tables, and want to change them all.
+With **linked copies**, you change only one.
 
 1. Select the group.
-2. Press `Alt+D` instead of `Ctrl+D`.
-3. Move the copy where you want it.
+2. Press `Alt+D` instead of `Ctrl+D`, and move the copy away.
+3. Change the first one.
+   The copies change too.
 
-Now edit inside the original (switch to **Solids** with `Alt+3` to reach its blocks), and every copy changes too.
+![A table (1) and its linked copy (2), and both with a blue top after changing only the first one (3)](img/org-linked.webp)
 
-![The scene tree with Ramp 2 (linked copy) selected, and the inspector's Linked copy section with the Select original icon, Edit here and Make real](img/organizing-linked.webp)
+To reach one block inside the group, press `Alt+3` first.
+Should one copy be different?
+Click it, and click **Make real** in the inspector.
 
-Need one to be different?
-Select it and click **Make real** in the inspector.
+For copies in **other maps**, use a [prefab](prefabs.md).
 
-To reuse something in other maps, make it a [prefab](prefabs.md).
+## Undo something from a while ago
 
-## Undo one thing from a while ago
+<a id="undo-one-thing-from-a-while-ago"></a>
 
-`Ctrl+Z` goes back step by step.
-But maybe you want to undo a change to one wall, and keep everything you did since.
+1. Open the **History** tab (`Ctrl+8`).
+2. Click the first arrow in a row to undo only that.
 
-1. Select the wall.
-2. Press `Ctrl+Alt+Z`.
+![The History tab (1), with the undo arrow in front of Delete (2)](img/org-history.webp)
 
-Only the wall goes back.
+To undo the last change to one wall, click the wall and press `Ctrl+Alt+Z`.
 
-The **History** tab (`Ctrl+8`) lists your last edits.
-The first arrow on a row undoes just that edit, and the second brings it back.
+## Work on several maps
+
+<a id="several-maps-at-once"></a>
+<a id="the-maps-panel"></a>
+<a id="copy-and-paste-between-maps"></a>
+
+- Every map you open gets its own tab above the views.
+  `Ctrl+Tab` goes to the next one.
+- The **Maps** tab (`Ctrl+9`) lists the maps in your folders.
+  Click one to open it.
+- To copy something to another map, press `Ctrl+C`, click the other tab, and press `Ctrl+V`.
+  `Ctrl+Shift+V` puts it at exactly the same place.
 
 ## More detail
 
@@ -162,6 +135,7 @@ You can skip the rest until you need it.
 
 ### Selecting
 
+- The three buttons on the top bar are **Groups** (`Alt+1`), **Objects** (`Alt+2`: the entity or block, never the group) and **Solids** (`Alt+3`: one single block).
 - `Ctrl`+click adds or removes; `Shift`+click does too in a flat view.
 - `Ctrl+A` selects everything you can click, and `Ctrl+Shift+A` nothing.
   Hidden, locked, tagged off and out of cordon things are left out.
@@ -178,8 +152,10 @@ You can skip the rest until you need it.
 - If you delete the original, its copies show nothing, and **Check** reports them.
 - The saved map holds every copy in full, so games need not know about links.
 
-### The Scene panel
+### More about the Scene panel
 
+- Right click a row for copy, paste, duplicate and delete.
+- `Ctrl+Shift+F` jumps to the search box from anywhere, `Enter` goes to the next match, and `Escape` brings the whole list back.
 - `Shift`+click selects a range of rows, and `Ctrl+Shift`+click adds one.
 - **Paste** in the right click menu puts things inside that row, or beside it when it cannot hold them.
 - Drop on the middle of a row to go inside it, and near its edge to go before or after it.
@@ -191,6 +167,8 @@ You can skip the rest until you need it.
 
 ### Layers and new objects
 
+- `Ctrl+Shift+N` makes a layer.
+- **Leave out of exports** in the inspector keeps a layer out of the game, for sketches and measuring blocks.
 - Layers cannot be inside each other.
 - Everything you import lands in a layer of its own.
 - The pin in the inspector's header also sets where new things go; click it again for the world.
@@ -203,6 +181,8 @@ You can skip the rest until you need it.
 
 ### Maps and tabs
 
+- `Ctrl+W` closes a map, and asks first if it is not saved.
+- **Add Folder…** in the **Maps** tab adds a folder that is not in the list.
 - Each tab has its own selection, cameras and undo steps; a `*` means not saved.
 - Middle click a tab to close it, and right click for **Close Others** and **Show in Folder**.
 - The Maps panel finds the project around each map you opened lately.
@@ -224,7 +204,7 @@ One thing can have several.
 Each tag has an eye to hide it all, a pointer to select it all, buttons to add or take out the selection, and a trash can.
 Deleting a tag keeps the things.
 
-![The Tags tab with a Start tag on one object, and the Zones auto tags Timing and Hazards below it](img/organizing-tags.webp)
+![The Tags tab (2), the name field and Tag selection (3), and a tag called start on one thing, with the auto tags below it](img/organizing-tags.webp)
 
 **Auto tags** below them are made for you from your game's entity classes, such as all timer zones.
 They are not saved in the map.

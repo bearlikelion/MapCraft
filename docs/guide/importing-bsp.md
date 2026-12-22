@@ -1,7 +1,7 @@
-# Import a BSP map
+# Bring a CS:S map to SurfsUp
 
-A `.bsp` is a finished map, the file a Source game plays.
-MapCraft can open one again, so you can bring a Counter-Strike: Source surf map to SurfsUp, or look at how a map you admire was built.
+A `.bsp` is a finished map, the file that Counter-Strike: Source plays.
+MapCraft can open one again, so you can bring a surf map to SurfsUp, or see how a map you admire was built.
 
 > [!NOTE]
 > Ask the maker before you publish a changed version of their map.
@@ -13,9 +13,7 @@ MapCraft can open one again, so you can bring a Counter-Strike: Source surf map 
    You can skip this for maps that carry all their own.
 3. Choose **File > Import > Source BSP** and pick the file.
 
-![SurfsUp SDK Settings with the Counter-Strike: Source game folder row highlighted](img/bsp-settings.webp#wide)
-
-![The File menu with Import open and Source BSP outlined](img/bsp-import.webp)
+![The File menu with Import open and Source BSP picked (3)](img/bsp-import.webp)
 
 Big maps take a moment.
 Then press `Home` to see it all.
@@ -24,9 +22,11 @@ The **Output** panel (`Ctrl+5`) says what came in, and what did not.
 Is it dark inside, or are walls in the way?
 Turn off **View > Show > Nodraw**, and press `Ctrl+Alt+1` for the plain textures.
 
-## Turn a CS:S surf map into a SurfsUp map
+## Finish the port
 
-When you import into a SurfsUp map, most of the work is done for you: teleports, boosters, kill boxes, the sky and the light all become their SurfsUp versions.
+<a id="turn-a-css-surf-map-into-a-surfsup-map"></a>
+
+Teleports, boosters, kill boxes, the sky and the light are turned into their SurfsUp versions for you.
 What is left is the start, the finish and a check.
 
 1. **Save it** (`Ctrl+S`).
@@ -42,8 +42,6 @@ What is left is the start, the finish and a check.
      Do the same with `zone_finish`.
 4. **Press `Alt+P`** and fix what it lists.
 5. **[Play it](godot.md)**.
-
-![The class list at the top of the inspector, open on a SurfsUp zone, listing zone_start, zone_finish, kill_box, teleport_zone and the other brush classes](img/bsp-class.webp)
 
 ## Something looks wrong
 

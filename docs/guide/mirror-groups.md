@@ -1,50 +1,75 @@
-# Mirror groups
+# Build half, get both
 
-Many maps are the same on both sides: a surf ramp that arches over the middle, or a level for two teams.
-With a mirror group you build one half, and MapCraft builds the other half for you.
-Change your half, and the other follows right away.
+Many maps are the same on both sides: an arena for two teams, or a street with houses on either side.
+Build one half, and MapCraft builds the other.
 
-## Make one
+## Mirror your half
 
-1. Build one half, up to the middle line.
-2. Select it all.
-3. Press `Ctrl+Shift+M` (**Tools > Organize > Make Mirror Group**).
+<a id="mirror-groups"></a>
+<a id="make-one"></a>
 
-The other half appears.
-Now keep building on your own half as usual.
+1. Build one half, up to the middle, and select all of it.
+2. Press `Ctrl+Shift+M`.
 
-![A curved surf ramp made into a mirror group: its mirrored copy completes an arch in the 3D and Top views, with the mirror plane drawn between the halves](img/mirror-group.webp)
+![Half of a room, selected (1), and the whole room after Make Mirror Group (2)](img/mirror-make.webp)
 
-Clicking the mirrored half selects the piece it was copied from.
+Both halves are now one **mirror group**.
 
-## Move the middle line
+## Keep building
 
-Select the mirror group and look at the inspector:
+1. Add or change something on your own half.
+2. The same thing appears on the other side.
 
-| Setting | Does |
-|---|---|
-| **Axis** | X mirrors left and right, Y front and back, Z up and down |
-| **Plane at** | Where the middle line is |
-| **Carry textures** | On, textures are mirrored too; off, they line up as on your half |
+![A blue block added on the left half (1), and its copy on the right half (2)](img/mirror-edit.webp)
 
-![The Mirror section of the inspector: Axis X, Y or Z, Plane at, Carry textures and Make real](img/mirror-settings.webp)
+That is why you can mirror early, and work out the details later.
+
+## Move the middle
+
+<a id="move-the-middle-line"></a>
+
+Is the copy in the wrong place?
+Click the mirror group, and look in the inspector:
+
+1. **Axis** is the direction: **X** for left and right, **Y** for front and back, **Z** for up and down.
+2. **Plane at** is where the middle is.
+   Drag the number, and watch the other half move.
+3. **Make real** turns the other half into plain blocks.
+
+![The Mirror section of the inspector: Axis (1), Plane at (2) and Make real (3)](img/mirror-settings.webp)
+
+## Build one corner, get four
+
+An arena with four equal corners takes only a quarter of the work.
+
+1. Build one corner, select it, and press `Ctrl+Shift+M`.
+2. Click the result and press `Ctrl+Shift+M` again.
+3. In the inspector, set **Axis** to **Y**.
+
+![One corner of an arena, mirrored once (1) and mirrored again (2), Axis set to Y (3), and the finished arena with four corners](img/mirror-four.webp)
 
 ## Make the halves different
 
 Do you want a door on one side only?
-Select the mirror group and click **Make real** in the inspector.
-The other half becomes ordinary blocks, and stops following.
+
+1. Finish everything that is the same on both sides.
+2. Click **Make real** in the inspector.
+3. Change one side.
+
+From then on, the other half no longer follows.
 
 > [!WARNING]
 > Do not use **Ungroup** for this.
-> It throws the mirrored half away.
+> It throws the other half away.
 
 ## More detail
 
+- **Tools > Organize > Make Mirror Group** does the same as `Ctrl+Shift+M`.
+- Clicking the mirrored half selects the piece it was copied from.
+- **Carry textures** mirrors the textures too; turned off, they line up as on your half.
 - The line starts at the edge of your half nearest to the middle of the map, or at 0 when your half crosses the middle.
 - If you select one group, that group becomes the mirror group; otherwise your selection goes into a new group named Mirror.
 - **Carry textures** starts the same as [texture lock](materials.md#texture-lock).
-- You can mirror twice: build a quarter, mirror it, select the mirror group, mirror it again, and set the outer one's **Axis** to Y.
 - Moving the group moves the line with it.
 - A block that touches the line meets its copy with no gap.
   One that crosses the line adds only the part that is missing.

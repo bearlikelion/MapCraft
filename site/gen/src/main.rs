@@ -3,7 +3,7 @@
 //! `patchnotes/`.
 //!
 //! `cargo run --manifest-path site/gen/Cargo.toml -- [--out DIR] [--sync]`
-//! writes to `target/site` by default; `--sync` also rewrites the shortcut table in
+//! writes to `target/site` by default; `--sync` also rewrites the shortcut lists in
 //! `docs/guide/shortcuts.md` from the code.
 //!
 //! Each section's `README.md` is its index page; its `##` headings group the sidebar and its link
@@ -21,11 +21,10 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
 type Result<T> = std::result::Result<T, String>;
 
 const DEFAULT_REPO: &str = "https://github.com/bearlikelion/MapCraft";
-const SHORTCUTS_START: &str = "<!-- shortcuts:start -->";
-const SHORTCUTS_END: &str = "<!-- shortcuts:end -->";
 const SECTIONS: [&str; 3] = ["Tutorial", "Guide", "For developers"];
 /// Folders whose `img/` is copied beside their pages.
 const IMAGES: [(&str, &str); 3] = [("docs/tutorial", "tutorial"), ("docs/guide", "guide"), ("docs", "technical")];
+const SHORTCUTS: &str = "docs/guide/shortcuts.md";
 /// The header's search box; `search.js` fills its results from `search-index.js`.
 const SEARCH: &str = r#"<div class="search" role="search"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">/</kbd><div class="search-results" role="listbox" hidden></div></div>"#;
 const FONTS: &str = "https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400..900;1,400&family=JetBrains+Mono:wght@400..600&display=swap";
@@ -79,9 +78,9 @@ fn run() -> Result<()> {
     let repo = attr(&index, "data-repo").unwrap_or(DEFAULT_REPO).trim_end_matches('/').to_string();
 
     let mut pages = collect(&root)?;
-    let table = shortcut_table(&root)?;
-    for p in pages.iter_mut().filter(|p| p.src == "docs/guide/shortcuts.md") {
-        if let Some(text) = splice(&p.text, &table) {
+    let (lists, more) = shortcut_lists(&root)?;
+    for p in pages.iter_mut().filter(|p| p.src == SHORTCUTS) {
+        if let Some(text) = splice(&p.text, "shortcuts", &lists).and_then(|t| splice(&t, "shortcuts-more", &more)) {
             if sync && text != p.text {
                 write(&root.join(&p.src), &text)?;
             }
@@ -339,6 +338,8 @@ fn markdown(text: &str, p: &Page, ctx: &Ctx, blocks: bool) -> (String, Vec<Headi
     let mut ids = BTreeSet::new();
     let mut heading: Option<(usize, Vec<Event>)> = None;
     let mut para: Option<Vec<Event>> = None;
+    // The block that starts a guide page's reference part, and what its sections are called.
+    let mut more: Option<(usize, Vec<String>)> = None;
     for ev in Parser::new_ext(text, opts) {
         let ev = match ev {
             Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
@@ -375,6 +376,8 @@ fn markdown(text: &str, p: &Page, ctx: &Ctx, blocks: bool) -> (String, Vec<Headi
                             }
                         }
                     }
+                    // Bare anchors take no line of their own.
+                    None if buf.iter().all(|e| matches!(e, Event::InlineHtml(_) | Event::SoftBreak)) => block.text.extend(buf),
                     None => {
                         block.text.push(Event::Start(Tag::Paragraph));
                         block.text.extend(buf);
@@ -408,6 +411,13 @@ fn markdown(text: &str, p: &Page, ctx: &Ctx, blocks: bool) -> (String, Vec<Headi
                 if level == 2 {
                     toc.push(Heading { id: id.clone(), text: text.clone() });
                 }
+                if blocks && level == 2 && text == "More detail" {
+                    more = Some((done.len(), Vec::new()));
+                    continue;
+                }
+                if let Some((_, names)) = &mut more {
+                    names.push(text.clone());
+                }
                 Event::Html(format!("<h{level} id=\"{id}\">{h}{anchor}</h{level}>\n").into())
             }
             other => other,
@@ -419,7 +429,27 @@ fn markdown(text: &str, p: &Page, ctx: &Ctx, blocks: bool) -> (String, Vec<Headi
         }
     }
     done.push(block);
-    let out = done.into_iter().map(Block::html).collect();
+    let mut out = String::new();
+    // The shortcuts page's lists flow in columns.
+    let mut columns = false;
+    for (i, b) in done.into_iter().enumerate() {
+        let list = p.src == SHORTCUTS && b.level == 3 && more.as_ref().is_none_or(|(at, _)| i < *at);
+        if list != columns {
+            // `keys.js` fills the finder.
+            if list && !out.contains("class=\"finder\"") {
+                out.push_str("<div class=\"finder\"></div>\n");
+            }
+            out.push_str(if list { "<div class=\"key-groups\">\n" } else { "</div>\n" });
+            columns = list;
+        }
+        if let Some((_, names)) = more.as_ref().filter(|(at, _)| *at == i) {
+            let _ = writeln!(out, "<details class=\"more\" id=\"more-detail\">\n<summary>More detail<small>{}</small></summary>", esc(&names.join(", ")));
+        }
+        out.push_str(&b.html());
+    }
+    if more.is_some() {
+        out.push_str("</details>\n");
+    }
     (out, toc)
 }
 
@@ -526,7 +556,7 @@ fn figure(url: &str, title: &str, alt: &str, dir: &Path) -> (bool, String) {
 }
 
 /// Outlines and numbered pins for a picture's `.areas` file: a line per item of the numbered list by
-/// it, with its spots split by `;` as `x,y,width,height` in the picture's pixels, and `,x,y` for a pin
+/// it (pins stay inside the picture), with its spots split by `;` as `x,y,width,height` in the picture's pixels, and `,x,y` for a pin
 /// that is not in the middle, or `-` for an item without one; `areas.js` ties each pin to its item.
 fn areas(spec: &str, (w, h): (u32, u32)) -> String {
     let (w, h) = (f64::from(w.max(1)), f64::from(h.max(1)));
@@ -545,7 +575,7 @@ fn areas(spec: &str, (w, h): (u32, u32)) -> String {
             let skip = if i > 0 { " tabindex=\"-1\" aria-hidden=\"true\"" } else { "" };
             let _ = write!(
                 out,
-                "<div class=\"area\" data-n=\"{n}\" style=\"left:{l:.2}%;top:{t:.2}%;width:{pw:.2}%;height:{ph:.2}%\"></div><button type=\"button\" class=\"pin\" data-n=\"{n}\" aria-label=\"Show area {n}\"{skip} style=\"left:{:.2}%;top:{:.2}%\">{n}</button>",
+                "<div class=\"area\" data-n=\"{n}\" style=\"left:{l:.2}%;top:{t:.2}%;width:{pw:.2}%;height:{ph:.2}%\"></div><button type=\"button\" class=\"pin\" data-n=\"{n}\" aria-label=\"Show area {n}\"{skip} style=\"left:clamp(14px,{:.2}%,100% - 14px);top:clamp(14px,{:.2}%,100% - 14px)\">{n}</button>",
                 px / w * 100.0,
                 py / h * 100.0
             );
@@ -608,7 +638,8 @@ fn keys(code: &str) -> Option<String> {
         return None;
     }
     let html: Vec<String> = chords.iter().map(|c| c.iter().map(|k| format!("<kbd>{}</kbd>", esc(k))).collect::<Vec<_>>().join("+")).collect();
-    Some(format!("<span class=\"keys\">{}</span>", html.join(", ")))
+    // A line may break between two shortcuts, not inside one.
+    Some(format!("<span class=\"keys\">{}</span>", html.join("</span>, <span class=\"keys\">")))
 }
 
 fn is_key(k: &str) -> bool {
@@ -630,6 +661,7 @@ fn is_key(k: &str) -> bool {
         "Plus",
         "Comma",
         "Period",
+        "Slash",
         "PageUp",
         "PageDown",
         "Insert",
@@ -644,8 +676,10 @@ fn is_key(k: &str) -> bool {
         "Right Click",
         "Right Drag",
         "Middle Drag",
+        "Double-click",
         "Scroll",
         "WASD",
+        "Arrow keys",
     ];
     let function = k.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n));
     NAMED.contains(&k) || function || (k.len() == 1 && k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
@@ -668,14 +702,23 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
                     nav.push_str("</ul>\n");
                 }
                 if !q.group.is_empty() {
-                    let _ = writeln!(nav, "<p class=\"side-group\">{}</p>", esc(&q.group));
+                    // On the overview, whose chapters are the groups, the group names lead to them.
+                    let id = format!("<a href=\"#{}\">", slug(&q.group));
+                    let (open, close) = if toc.contains(&id) { (id.as_str(), "</a>") } else { ("", "") };
+                    let _ = writeln!(nav, "<p class=\"side-group\">{open}{}{close}</p>", esc(&q.group));
                 }
                 nav.push_str("<ul>\n");
                 group = Some(q.group.as_str());
             }
             let title = if q.out.ends_with("/index.html") && !q.link_only { "Overview" } else { q.title.as_str() };
             let current = if q.out == p.out { " aria-current=\"page\"" } else { "" };
-            let _ = writeln!(nav, "<li><a href=\"{base}{}\"{current}>{}</a>{}</li>", q.out, esc(title), if q.out == p.out { toc } else { "" });
+            let _ = writeln!(
+                nav,
+                "<li><a href=\"{base}{}\"{current}>{}</a>{}</li>",
+                q.out,
+                esc(title),
+                if q.out == p.out && title != "Overview" { toc } else { "" }
+            );
         }
         if group.is_some() {
             nav.push_str("</ul>\n");
@@ -758,10 +801,10 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 
 <script src="{base}search.js" data-root="{base}" defer></script>
 <script src="{base}areas.js" defer></script>
-<script src="{base}viewer.js" defer></script>
+<script src="{base}viewer.js" defer></script>{keys}
 <script>
 	// Marks the section being read in the sidebar.
-	const tocLinks = [...document.querySelectorAll(".toc a, .side-section.changelog a")];
+	const tocLinks = [...document.querySelectorAll(".toc a, .side-group a, .side-section.changelog a")];
 	const heads = tocLinks.map((a) => document.getElementById(a.hash.slice(1))).filter(Boolean);
 	if (heads.length) {{
 		const mark = () => {{
@@ -774,6 +817,14 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 		addEventListener("scroll", mark, {{ passive: true }});
 		mark();
 	}}
+	// A link into the folded reference part opens it first.
+	const unfold = () => {{
+		const at = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+		const fold = at && at.closest("details.more");
+		if (fold && !fold.open) {{ fold.open = true; at.scrollIntoView(); }}
+	}};
+	addEventListener("hashchange", unfold);
+	unfold();
 	const menu = document.getElementById("side-menu");
 	if (menu && matchMedia("(min-width: 1001px)").matches) menu.open = true;
 	const here = document.querySelector(".side a[aria-current=page]");
@@ -784,6 +835,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 "##,
         title = esc(&p.title),
         src = p.src,
+        keys = if p.src == SHORTCUTS { format!("\n<script src=\"{base}keys.js\" defer></script>") } else { String::new() },
         kind = p.section.to_lowercase(),
         tutorial = current("Tutorial"),
         guide = current("Guide"),
@@ -792,8 +844,81 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
     )
 }
 
-/// The shortcut tables, from the shortcut lists in the editor's code.
-fn shortcut_table(root: &Path) -> Result<String> {
+/// The shortcuts page's lists: what the commands whose id starts so go under, the longest start winning.
+const KEY_GROUPS: &[(&str, &[&str])] = &[
+    ("Tools", &["tool."]),
+    ("Look around", &["view."]),
+    ("Select and undo", &["edit."]),
+    (
+        MOVE,
+        &[
+            "transform.",
+            "tools.transform",
+            "tools.move_to_p",
+            "tools.array",
+            "tools.randomize",
+            "tools.ro",
+            "tools.pitch",
+            "tools.yaw",
+            "tools.flip",
+            "tools.place_pivot",
+            "tools.drop",
+            "tools.snap",
+            "edit.dup",
+        ],
+    ),
+    ("Grid and snapping", &["view.grid_s", "view.grid_l", "view.snap", "view.align", "view.pivot", "view.local"]),
+    ("Build", &["tools.", "shape."]),
+    ("Paint", &["tools.apply_m", "tools.clear_m", "tools.replace_m", "tools.place_decal", "tools.toggle_texture", "tools.shader", "material.", "shader."]),
+    (
+        "Group and reuse",
+        &["tools.group", "tools.ungroup", "tools.mirror", "tools.tie", "tools.move_to_w", "tools.edit_link", "tools.make_link", "layer.", "prefab."],
+    ),
+    ("Hide and lock", &["view.hide", "view.isolate", "view.show_all", "view.lock", "view.unlock"]),
+    ("Change the look", &["view.render", "view.slope", "view.color"]),
+    ("Files", &["file."]),
+    ("Panels", &["panel.", "inspector."]),
+    ("Play and check", &["run.", "tools.check"]),
+    ("Help and settings", &["help.", "edit.search", "edit.pref", "file.sdk"]),
+    (IN_TOOLS, &["clip."]),
+    ("Vertex and Edge tools", &["vertex."]),
+    ("Face tool", &["face."]),
+    ("Sculpt tool", &["sculpt.", "disp."]),
+    ("While you grab something", &[]),
+    ("UV editor", &["uv."]),
+];
+const MOVE: &str = "Move, turn and copy";
+/// The first list of keys that only work inside a tool.
+const IN_TOOLS: &str = "Clip tool";
+/// Fixed keys have no id, so the first of these words in their description picks the list; the rest move things.
+const FIXED_GROUPS: &[(&str, &str)] = &[
+    ("UV", "UV editor"),
+    ("grab", "While you grab something"),
+    ("exact amount", "While you grab something"),
+    ("bevel", "Vertex and Edge tools"),
+    ("vertex handle", "Vertex and Edge tools"),
+    ("loop of edges", "Vertex and Edge tools"),
+    ("loop of faces", "Face tool"),
+    ("active face's", "Face tool"),
+    ("Pick a face from", "Face tool"),
+    ("Copy,", "Select and undo"),
+    ("Cut", "Select and undo"),
+    ("Paste", "Select and undo"),
+    ("Cancel the current", "Select and undo"),
+    ("clip", IN_TOOLS),
+    ("Clip", IN_TOOLS),
+    ("material", "Paint"),
+    ("Extrude", "Build"),
+    ("Slide a face", "Build"),
+    ("3D camera", "Look around"),
+    ("fly speed", "Look around"),
+];
+
+/// Where a fixed key's description turns to a special case, which only the editor's own list tells.
+const ASIDES: &[&str] = &[", or ", ", unless ", ", leaving ", ", keeping ", ", in ", ", whichever ", ", across ", ", leave ", "; "];
+
+/// The shortcut lists from the editor's code: what has a key, by what it is for, and what goes under More detail.
+fn shortcut_lists(root: &Path) -> Result<(String, String)> {
     let ui = read(&root.join("crates/ui/src/shortcuts.rs"))?;
     let engine = read(&root.join("crates/engine/src/commands.rs"))?;
     let dialogs = read(&root.join("crates/ui/src/dialogs.rs"))?;
@@ -814,49 +939,7 @@ fn shortcut_table(root: &Path) -> Result<String> {
     }
     let fixed = tuples(block(&dialogs, "const FIXED", "];")?);
 
-    const GROUPS: &[(&str, &str)] = &[
-        ("file.", "File"),
-        ("edit.", "Edit"),
-        ("tool.", "Tools"),
-        ("shape.", "Tool options"),
-        ("clip.", "Tool options"),
-        ("inspector.", "Tool options"),
-        ("tools.", "Brushes and organizing"),
-        ("transform.", "Brushes and organizing"),
-        ("layer.", "Brushes and organizing"),
-        ("prefab.", "Prefabs"),
-        ("view.", "View"),
-        ("panel.", "Panels"),
-        ("run.", "Run"),
-        ("help.", "Help"),
-        ("uv.", "UV editor"),
-        ("vertex.", "Vertex tool"),
-    ];
-    let group = |id: &str| GROUPS.iter().find(|(p, _)| id.starts_with(p)).map_or("Other", |(_, g)| *g);
     let cell = |chord: &str| if chord.is_empty() { "*none*".to_string() } else { format!("`{chord}`") };
-    let mut out = String::new();
-    let mut seen: Vec<&str> = Vec::new();
-    for g in GROUPS.iter().map(|(_, g)| *g).chain(["Other"]) {
-        if seen.contains(&g) {
-            continue;
-        }
-        seen.push(g);
-        let rows: Vec<&[String; 3]> = actions.iter().filter(|a| group(&a[0]) == g).collect();
-        if rows.is_empty() {
-            continue;
-        }
-        let _ = writeln!(out, "### {g}\n\n| Action | Shortcut |\n|---|---|");
-        for [_, label, chord] in rows {
-            let _ = writeln!(out, "| {label} | {} |", cell(chord));
-        }
-        out.push('\n');
-    }
-    out.push_str("### Mouse and fixed keys\n\nThese cannot be rebound.\n\n| Action | Keys |\n|---|---|\n");
-    for t in &fixed {
-        if let [label, chord] = t.as_slice() {
-            let _ = writeln!(out, "| {label} | {} |", cell(chord));
-        }
-    }
     let presets = ["Hammer", "TrenchBroom", "Blender"];
     let overrides: Vec<Vec<Vec<String>>> = presets.iter().map(|name| Ok(tuples(block(&ui, &format!("Preset::{name} => &["), "],")?))).collect::<Result<_>>()?;
     let mut unique_ids: Vec<&String> = Vec::new();
@@ -865,20 +948,52 @@ fn shortcut_table(root: &Path) -> Result<String> {
             unique_ids.push(id);
         }
     }
+    let mut more = String::new();
     let _ = writeln!(
-        out,
-        "\n### Presets\n\nThese actions change when you pick a preset; everything else keeps the keys above.\n\n| Action | {} |\n|---|---|---|---|",
+        more,
+        "### Presets\n\nThese change when you pick another preset; everything else keeps its key.\n\n| Action | {} |\n|---|---|---|---|",
         presets.join(" | ")
     );
-    for id in unique_ids {
-        let Some(action) = actions.iter().find(|a| &a[0] == id) else { continue };
-        let pick = |list: &Vec<Vec<String>>| list.iter().find(|t| t.first() == Some(id)).and_then(|t| t.get(1).cloned()).unwrap_or_else(|| action[2].clone());
+    for id in &unique_ids {
+        let Some(action) = actions.iter().find(|a| &a[0] == *id) else { continue };
+        let pick = |list: &Vec<Vec<String>>| list.iter().find(|t| t.first() == Some(*id)).and_then(|t| t.get(1).cloned()).unwrap_or_else(|| action[2].clone());
         let chords: Vec<String> = overrides.iter().map(pick).collect();
         if chords.iter().any(|c| *c != action[2]) {
-            let _ = writeln!(out, "| {} | {} |", action[1], chords.iter().map(|c| cell(c)).collect::<Vec<_>>().join(" | "));
+            let _ = writeln!(more, "| {} | {} |", action[1], chords.iter().map(|c| cell(c)).collect::<Vec<_>>().join(" | "));
         }
     }
-    Ok(out)
+    more.push_str("\n### Commands without a key\n\nYou can give any of these a key of your own.\n\n");
+    for [_, label, _] in actions.iter().filter(|a| a[2].is_empty()) {
+        let _ = writeln!(more, "- {label}");
+    }
+
+    let group = |id: &str| {
+        let starts = KEY_GROUPS.iter().flat_map(|(g, starts)| starts.iter().map(move |s| (*g, *s)));
+        starts.filter(|(_, s)| id.starts_with(s)).max_by_key(|(_, s)| s.len()).map_or("Build", |(g, _)| g)
+    };
+    let fixed_group = |label: &str| FIXED_GROUPS.iter().find(|(word, _)| label.contains(word)).map_or(MOVE, |(_, g)| *g);
+    let mut lists = String::new();
+    for (g, _) in KEY_GROUPS {
+        if *g == IN_TOOLS {
+            lists.push_str("## Keys inside a tool\n\nWhile you use one of these, its keys win over the ones above.\n\n");
+        }
+        let _ = writeln!(lists, "### {g}\n\n| Action | Shortcut |\n|---|---|");
+        // A command with a key only in another preset is listed too; the page shows it once that preset is picked.
+        for [_, label, chord] in actions.iter().filter(|a| group(&a[0]) == *g && (!a[2].is_empty() || unique_ids.contains(&&a[0]))) {
+            let _ = writeln!(lists, "| {} | {} |", label.trim_start_matches("Sculpt: "), cell(chord));
+        }
+        for t in &fixed {
+            if let [label, chord] = t.as_slice()
+                && fixed_group(label) == *g
+            {
+                let end = ASIDES.iter().filter_map(|a| label.find(a)).min().unwrap_or(label.len());
+                let label = label[..end].replace(" in the Face tool", "").replace(" in the Edge tool", "");
+                let _ = writeln!(lists, "| {label} | {} |", cell(chord));
+            }
+        }
+        lists.push('\n');
+    }
+    Ok((lists, more))
 }
 
 /// The text of `src` from `start` to the first `end` after it.
@@ -901,11 +1016,12 @@ fn tuples(block: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// `text` with the generated table between the shortcut markers, or `None` without markers.
-fn splice(text: &str, table: &str) -> Option<String> {
-    let (head, rest) = text.split_once(SHORTCUTS_START)?;
-    let (_, tail) = rest.split_once(SHORTCUTS_END)?;
-    Some(format!("{head}{SHORTCUTS_START}\n\n{table}\n{SHORTCUTS_END}{tail}"))
+/// `text` with `new` between the markers called `name`, or `None` without them.
+fn splice(text: &str, name: &str, new: &str) -> Option<String> {
+    let (start, end) = (format!("<!-- {name}:start -->"), format!("<!-- {name}:end -->"));
+    let (head, rest) = text.split_once(&start)?;
+    let (_, tail) = rest.split_once(&end)?;
+    Some(format!("{head}{start}\n\n{new}\n{end}{tail}"))
 }
 
 fn links(text: &str) -> Vec<String> {
@@ -1004,9 +1120,27 @@ mod tests {
     fn area_pins_can_sit_beside_their_area_and_items_can_have_none() {
         let html = areas("# comment\n-\n0,0,50,50\n0,0,10,10,90,80; 20,20,10,10\n", (100, 100));
         assert!(!html.contains("data-n=\"1\""));
-        assert!(html.contains("class=\"pin\" data-n=\"2\" aria-label=\"Show area 2\" style=\"left:25.00%;top:25.00%\""));
-        assert!(html.contains("class=\"pin\" data-n=\"3\" aria-label=\"Show area 3\" style=\"left:90.00%;top:80.00%\""));
-        assert!(html.contains("tabindex=\"-1\" aria-hidden=\"true\" style=\"left:25.00%;top:25.00%\">3<"), "an item can have two spots");
+        assert!(html.contains(
+            "class=\"pin\" data-n=\"2\" aria-label=\"Show area 2\" style=\"left:clamp(14px,25.00%,100% - 14px);top:clamp(14px,25.00%,100% - 14px)\""
+        ));
+        assert!(html.contains(
+            "class=\"pin\" data-n=\"3\" aria-label=\"Show area 3\" style=\"left:clamp(14px,90.00%,100% - 14px);top:clamp(14px,80.00%,100% - 14px)\""
+        ));
+        assert!(
+            html.contains("tabindex=\"-1\" aria-hidden=\"true\" style=\"left:clamp(14px,25.00%,100% - 14px);top:clamp(14px,25.00%,100% - 14px)\">3<"),
+            "an item can have two spots"
+        );
+    }
+
+    #[test]
+    fn more_detail_folds_and_keeps_its_anchors() {
+        let p = ctx_page("docs/guide/x.md", "guide/x.html", "# X\n\n## Do it\n\n1. Go.\n\n## More detail\n\n### Fine points\n\nText.\n");
+        let ctx = Ctx { root: Path::new("."), pages: &[], repo: "r" };
+        let (html, toc) = markdown(&p.text, &p, &ctx, true);
+        let fold = html.find("<details class=\"more\" id=\"more-detail\">");
+        assert!(fold > html.find("id=\"do-it\"") && fold < html.find("id=\"fine-points\""), "{html}");
+        assert!(html.contains("<small>Fine points</small>") && html.trim_end().ends_with("</details>"), "{html}");
+        assert!(toc.iter().any(|h| h.id == "more-detail"));
     }
 
     #[test]
@@ -1023,10 +1157,26 @@ mod tests {
         assert!(keys("+map").is_none());
         assert!(keys("sdk.toml").is_none());
         assert!(keys("C++").is_none());
-        let t = splice("a\n<!-- shortcuts:start -->\nold\n<!-- shortcuts:end -->\nb", "new\n").unwrap_or_default();
+        let t = splice("a\n<!-- shortcuts:start -->\nold\n<!-- shortcuts:end -->\nb", "shortcuts", "new\n").unwrap_or_default();
         assert!(t.contains("new") && !t.contains("old") && t.ends_with("b"));
         let card = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/hero-cenote.webp");
         assert_eq!(webp_size(&card), Some((2000, 1319)));
+    }
+
+    #[test]
+    fn shortcuts_are_sorted_by_what_they_do() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (lists, more) = shortcut_lists(&root).unwrap_or_default();
+        let under = |heading: &str| lists.split(&format!("### {heading}\n")).nth(1).and_then(|s| s.split("\n### ").next()).unwrap_or_default().to_string();
+        assert!(under("Build").contains("| Hollow | `Ctrl+H` |"));
+        assert!(under("Hide and lock").contains("| Hide Selected | `H` |"));
+        assert!(under("While you grab something").contains("| Cancel a grab, turn or scale |"));
+        assert_eq!(lists.matches("| Hollow |").count(), 1);
+        for (g, _) in KEY_GROUPS {
+            assert!(under(g).lines().count() > 5, "{g} is nearly empty");
+        }
+        assert!(FIXED_GROUPS.iter().all(|(_, g)| KEY_GROUPS.iter().any(|(k, _)| k == g)));
+        assert!(more.contains("\n- Replace Materials\n") && more.contains("| Hide Selected | `H` | `Ctrl+Alt+I` | `H` |"));
     }
 
     #[test]
@@ -1073,7 +1223,7 @@ mod tests {
     fn areas_place_pins_at_centers() {
         let html = areas("# comment\n0,0,100,50\n\n50,50,50,50\nbad\n", (100, 100));
         assert!(html.contains("data-n=\"1\" style=\"left:0.00%;top:0.00%;width:100.00%;height:50.00%\""));
-        assert!(html.contains("aria-label=\"Show area 2\" style=\"left:75.00%;top:75.00%\">2</button>"));
+        assert!(html.contains("aria-label=\"Show area 2\" style=\"left:clamp(14px,75.00%,100% - 14px);top:clamp(14px,75.00%,100% - 14px)\">2</button>"));
         assert!(!html.contains("data-n=\"3\""));
     }
 
@@ -1083,9 +1233,9 @@ mod tests {
         let pages = collect(&root).unwrap_or_default();
         let guide: Vec<&Page> = pages.iter().filter(|p| p.section == "Guide").collect();
         let tutorial = guide.iter().find(|p| p.link_only && p.out == "tutorial/index.html");
-        assert_eq!(tutorial.map(|p| p.group.as_str()), Some("Start here"));
+        assert_eq!(tutorial.map(|p| p.group.as_str()), Some("Look it up"));
         let install = guide.iter().find(|p| p.src == "docs/guide/installing.md");
-        assert_eq!(install.map(|p| p.group.as_str()), Some("Start here"));
+        assert_eq!(install.map(|p| p.group.as_str()), Some("Look it up"));
         assert!(pages.iter().filter(|p| p.out == "tutorial/index.html" && !p.link_only).count() == 1);
     }
 

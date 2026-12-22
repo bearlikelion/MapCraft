@@ -1,133 +1,123 @@
-# Materials
+# Paint with materials
 
-A material is the picture on the side of a block: bricks, grass, metal.
-This page shows you how to put materials on things and make them look right.
+A **material** is the picture on the side of a block: bricks, grass, metal.
+In the [tutorial](../tutorial/README.md#6-pick-materials) you clicked a block and then a material, and the whole block changed.
+This page shows how to make it look right.
 
-## Put a material on something
+<a id="put-a-material-on-something"></a>
 
-1. Click a block to select it.
-2. Open the **Materials** tab (`Ctrl+3`).
-3. Click a material.
+## Paint only one side
 
-The whole block gets it.
+A room often wants one special wall.
 
-**Only one side?**
-Hold `Shift` and click that side in the 3D view, then click a material.
-Hold `Ctrl` to pick more sides first.
+1. Hold `Shift` and click the wall in the 3D view.
+   Hold `Ctrl` and click to pick more sides.
+2. Click a material.
 
-**Many blocks at once?**
-Select them all, then click the material.
+![The back wall of a brick room picked on its own (1), and painted with limestone (2)](img/mat-side.webp)
 
-![The Materials panel with numbered markers on the search box, the Previews toggle, a material picture and Apply to selection outlined](img/materials-panel.webp)
+> [!TIP]
+> New blocks in SurfsUp say **SKIP** on every side.
+> Players do not see those sides, so paint every side that should show.
 
-1. **Search** by name, such as `brick`.
-2. Switch between pictures and a list of names.
-3. Click a picture to use that material.
-4. The paint bucket puts it on the selection again.
+## Paint fast
 
-## The current material
+<a id="the-current-material"></a>
 
-The last material you clicked is the **current material**, and its picture is on the top bar.
-New blocks get it, except in SurfsUp, where they start as **SKIP** (see [Special materials](#special-materials)).
+You do not have to go back to the list for every wall.
 
-![The top bar with the Material chip highlighted, showing the current material ramps-orange1](img/materials-current.webp)
+1. Hold `Alt` and click a side that already looks right.
+   Its material is now the **current material** on the top bar.
+2. Hold `Alt` and right click other sides to paint them with it.
 
-**Paint like with a brush:** hold `Alt` and right click sides in the 3D view.
-Each one gets the current material, whatever tool you are using.
+![The brick of a wall taken as the current material (1), and two sides of a crate painted with it (2)](img/mat-paint.webp)
 
-**Take a material from the map:** hold `Alt` and click a side that has it.
-It becomes the current material.
-
-![Alt+clicking the side of a ramp (1) makes its metal grate the current material on the top bar](img/materials-pick.webp)
+This works in any tool.
 
 ## Line a texture up
 
-Is the texture too big, crooked or cut off at the wrong place?
+Is the picture too big, crooked, or cut off in the wrong place?
 
-1. Press `Shift+F` for the Face tool and click the side.
-2. Look at the inspector on the right.
-3. Try these, in this order:
+1. Press `Shift+F` and click the side.
+2. Click **Fit** to stretch the picture over the side exactly once.
+   This is good for signs and doors.
+3. Click an **Align** button to lay it straight: the globe for floors and walls, the cube for ramps.
+4. Or drag the numbers: **Offset** slides it, **Texture scale** makes it bigger, and **Rotation** turns it.
 
-| Button | Does |
-|---|---|
-| **Fit** (the expand icon) | Stretches the picture so it fills the side exactly once |
-| **Align to face** | Lays it straight on the side, good for ramps |
-| **Align to world** | Lines it up with its neighbors, good for floors and walls |
-| **Center** and the arrows | Pushes it to the middle or to an edge |
+![A wall picked with the Face tool (1), and the Alignment part of the inspector with Fit (2), Align (3) and the numbers (4)](img/mat-fit.webp)
 
-Or use numbers: **Offset** slides it, **Texture scale** makes it bigger or smaller, and **Rotation** turns it.
-You can drag these fields with the mouse.
+You can also drag the picture itself: see [Place a texture exactly](uv-editor.md).
 
-![The Face tool with one stone wall picked in cyan, and the face panel in the inspector with the wall laid over its texture in the UV section](img/materials-face-panel.webp#wide)
+## Copy the look of a side
 
-The picture at the top of the inspector shows the side laid flat on its texture, and you can drag it there too.
-That is the [UV editor](uv-editor.md).
+<a id="copy-the-look-of-a-face"></a>
 
-## Copy the look of a face
-
-One side looks perfect, and you want the others to match?
+One wall looks perfect, and you want the next one to match?
 
 1. Press `Shift+F` and click the good side.
 2. Press `Ctrl+C`.
-3. Pick the other sides and press `Ctrl+V`.
+3. Click the other side and press `Ctrl+V`.
 
-The texture runs on around corners by itself.
+![A limestone wall (1), and the wall beside it with the same look running on around the corner (3)](img/mat-copy.webp)
 
-## Texture lock
-
-When you move a block, should its texture move along?
-
-- **On** (the normal setting): the texture sticks to the block.
-- **Off**: the texture stays where it is in the world, and the block slides over it.
-  Use this when neighboring walls must line up while you resize them.
-
-Switch it with `Shift+L`, or the padlock on the top bar.
-
-![The Texture lock button on the top bar, switched on](img/materials-texture-lock.webp)
+The picture runs on around the corner by itself.
 
 ## Swap one material for another
 
-Do you want to change all the bricks in your map to concrete?
+Tired of the bricks?
+Change them all at once.
 
 1. Choose **Tools > Material > Replace Materials**.
-2. Click the old material on the left.
-3. Click the new one on the right.
+2. Under **Find**, on the left, click the old material.
+3. Under **Replace with**, on the right, click the new one.
 4. Choose **Selection** or **Whole map**, and click **Replace**.
 
-![The Replace Materials window with numbered markers on the material picked under Find, the one picked under Replace with, the Selection and Whole map choice and the Replace button](img/materials-replace.webp#wide)
+![The Replace Materials window with brick picked under Find (2), concrete under Replace with (3), and Whole map and Replace at the bottom (4)](img/mat-replace.webp)
+
+## Put up a sign or an arrow
+
+<a id="decals"></a>
+
+A **decal** is a picture laid on top of a wall or a floor: an arrow, a sign, a crack.
+
+1. Click the picture while nothing is selected.
+2. Point at a surface in the 3D view and press `Shift+P`.
+
+![An arrow picked in the Materials tab (1), and placed on a wall and on the floor (2)](img/mat-decal.webp)
+
+Move, turn and resize it like anything else.
+Pictures with see-through parts work best, and you can [add your own](own-materials.md).
 
 ## Hide a repeating pattern
 
-A small texture on a big floor shows an ugly grid.
-**Anti-tiling** in the inspector hides it:
+A small picture on a big field shows an ugly grid.
+Select the field, and set **Anti-tiling** in the inspector to **Hex tiling**.
 
-- **Variation** adds soft light and dark patches.
-  It works on everything.
-- **Hex tiling** also mixes the texture up.
-  Use it for rock, sand, grass and snow, but not for bricks, planks or anything with straight lines.
+![A large field of dirt with a clear repeating pattern, and the same field with Hex tiling, where the pattern is gone](img/mat-antitiling.webp)
 
-## Decals
+- **Hex tiling** is for dirt, rock, sand, grass and snow.
+- **Variation** is for bricks, planks and anything with straight lines.
 
-A **decal** is a picture laid on top of a wall or floor: an arrow, a sign, a crack.
+## Keep the texture in place while you move a block
 
-1. Click the picture in the Materials panel while nothing is selected.
-2. Point at a surface in the 3D view and press `Shift+P`.
+<a id="texture-lock"></a>
 
-![Two arrow decals and a hazard stripe laid over a wall and a floor in the 3D view](img/materials-decal.webp)
+The padlock on the top bar is **texture lock** (`Shift+L`).
 
-Move, turn and resize it like anything else.
-Pictures with see-through parts work best.
+1. **On**, as it normally is, the picture moves along with the block.
+2. **Off**, the picture stays where it is, and the block slides over it.
+   Use that when walls beside each other must line up while you resize them.
+
+![The padlock on the top bar, switched on](img/mat-lock.webp)
 
 ## Special materials
 
-Names that start with `tools/` are not pictures but instructions for the game.
-In the editor they are orange and see-through.
+Three materials are not pictures but instructions for the game:
 
-| Material | In the game |
-|---|---|
-| `tools/clip` | An invisible wall; one side with it is enough for the whole block |
-| `tools/skip` | This side is not drawn, but you still bump into it; new SurfsUp blocks start with it on every side |
-| `tools/trigger` | An area that does something, such as a finish zone |
+- **`tools/clip`** makes an invisible wall.
+  Put it over stairs or around a ledge.
+- **`tools/skip`** makes a side that is not drawn, though you still bump into it.
+- **`tools/trigger`** is for areas that do something, such as a [finish zone](entities.md#make-a-zone).
 
 ## More detail
 
@@ -135,6 +125,7 @@ You can skip the rest until you need it.
 
 ### The Materials panel
 
+- The paint bucket, **Apply to selection**, puts the current material on the selection again.
 - It lists every material of your game, plus the [texture folders](sdks-and-plugins.md#texture-folders) you added.
 - Searching looks at folder names too.
 - **Folders**, under the search box, lets you hide the ones you never use.
@@ -187,7 +178,7 @@ Click it for the list, and change just one of them there.
 
 With several sides picked, a field reads **mixed** when they differ.
 Dragging it changes each by the same amount, and typing gives them all the same number.
-The **Displacement** section is for [Terrain](displacements.md).
+The **Displacement** section is for [Hills and terrain](displacements.md).
 
 ### Whole blocks
 
@@ -233,7 +224,7 @@ A side's `contents` flags, in games that have them, never carry over.
   This one minds upper and lower case.
 - The window stays open, and one `Ctrl+Z` undoes each replacement.
 
-### Decals
+### More about decals
 
 - A decal needs the `decal` class, which the SurfsUp and EverQuest SDKs have, and those made for a Godot game.
 - It starts at the picture's size, at most 128 units, with its top up the wall, or away from you on a floor.

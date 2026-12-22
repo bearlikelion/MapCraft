@@ -1,7 +1,7 @@
 # BSP import
 
 What **File > Import > Source BSP** reads from a compiled Source map, and how it turns the map into one for another game.
-This page is for anyone who wants to know exactly what comes across; to bring a map in, see the guide's [Import a BSP map](guide/importing-bsp.md).
+This page is for anyone who wants to know exactly what comes across; to bring a map in, see the guide's [Bring a CS:S map to SurfsUp](guide/importing-bsp.md).
 
 The import needs an SDK that loads the Source BSP plugin.
 It reads the game's packages from the folder set as **Counter-Strike: Source game folder** in SDK Settings, and from the `hl2` folder beside it.

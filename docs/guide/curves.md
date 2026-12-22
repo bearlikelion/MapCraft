@@ -1,99 +1,97 @@
-# Paths, sweeps and spins
+# Roads, pipes and arches
 
-Blocks have straight sides, so how do you build a winding road, a pipe or an arch?
+Blocks have straight sides, so how do you build a winding road or an arch?
 You draw a line, and MapCraft builds many small blocks along it.
-
-| I want | Use |
-|---|---|
-| A road, a rail, a pipe | [Sweep](#sweep-build-along-a-path) |
-| An arch, a ring, a round tower | [Spin](#spin-build-around-a-point) |
-| Lamp posts along a road | [Array along a path](#array-copies-along-a-path) |
-| A row or ring without a path | [Array at even steps](#array-at-even-steps) |
-
-All of them stay live: bend the path, and the road bends too.
 
 ## Draw a path
 
-A path is just a line.
-It does not show up in the game.
+A path is only a guide line.
+Players do not see it.
 
 1. Press `P`.
-2. Click in the Top view to add points.
-   Hold and drag instead of clicking to make a smooth bend.
-3. Press `Enter` when you are done, or click the first point to close it into a loop.
+2. In the Top view, press the mouse button where you want a point, and drag a little to make a smooth bend.
+   Do that for every point.
+3. Press `Enter` when you are done.
 
-![A Bezier path in the Top view: a smooth point with its two handles (2), and the green first point, which closes the loop (3)](img/curves-path.webp)
+![The Path tool (1) and four points of a winding path in the Top view (2)](img/curves-path.webp)
 
-To change it later, select it and:
+To change it later, press `Q`, click it, and drag its points.
 
-- drag a **square** to move that point;
-- drag a **dot** to bend the line there;
-- hold `Alt` and drag a square to turn a corner into a bend.
+## Build a road along it
 
-## Sweep: build along a path
+<a id="sweep-build-along-a-path"></a>
 
-1. Draw a block at the start of the path, in the shape of a slice of your road.
-2. Press `Shift+F` and click the side that looks along the path.
-3. Press `Ctrl+Alt+S` (**Tools > Curves > Sweep Along Path**).
+First draw a thin block across the start of the path, as wide and as high as your road.
 
-![A flat block at the start of a path, with its side face picked in the Face tool (2)](img/curves-sweep-pick.webp)
+1. Press `Shift+F`.
+2. Click the side of the block that looks along the path.
+3. Press `Ctrl+Alt+S`.
 
-MapCraft drags that side along the path and fills in the road.
+![The Face tool (1), a thin block at the start of a path (2), and the winding road after Sweep Along Path (3)](img/curves-sweep.webp)
 
-![The sweep: a curved deck following the S-shaped path in the 3D and Top views, with Segments, Twist and End scale in the inspector](img/curves-sweep.webp#wide)
+This is called a **sweep**.
+Draw a round block instead, and you get a pipe.
+Move a point of the path, and the road moves with it.
 
-| Setting | Does |
-|---|---|
-| **Segments** | More makes smoother bends |
-| **Twist** | Rolls the road along the way |
-| **End scale** | Makes it thinner or wider toward the end |
+## Change the road
 
-For a road with curbs, build the slice from three blocks and pick the side of each.
+Click the road, and look in the inspector:
 
-## Spin: build around a point
+1. **Segments** makes the bends smoother.
+2. **Twist** rolls the road over, as in a roller coaster.
+3. **End scale** makes the far end narrower or wider.
 
-1. Draw a block and pick one side of it with the Face tool.
-2. In the Top view, point at the middle of the circle you want.
-3. Press `Ctrl+Alt+N` (**Tools > Curves > Spin**).
+![The inspector of a sweep, with Segments (1), Twist (2) and End scale (3)](img/curves-road-settings.webp)
 
-![A standing face spun a full turn about an upright axis into a round platform, with Angle, Steps, Axis and Pivot in the inspector](img/curves-spin.webp#wide)
+## Build an arch or a ring
 
-| Setting | Does |
-|---|---|
-| **Angle** | How far around; 360 is a full ring, 180 an arch |
-| **Steps** | More makes it rounder |
-| **Axis** | Z for a ring lying flat, X or Y for an arch |
-| **Pivot** | The middle of the circle |
+<a id="spin-build-around-a-point"></a>
 
-## Array: copies along a path
+1. Draw one foot of the arch, press `Shift+F`, and click its top.
+2. In the Top view, point at the middle, halfway to where the other foot should come, and press `Ctrl+Alt+N`.
+3. In the inspector, set **Angle** to 180, and **Axis** to X or Y.
 
-1. Select what you want to copy, such as a lamp post.
+![The top of a small block picked (1), the point to spin around in the Top view (2), and the arch, with its Angle and Axis in the inspector (3)](img/curves-spin.webp)
+
+This is called a **spin**.
+For a ring or a round tower, click a **side** of the block in step 1, and set **Angle** to 360 and **Axis** to Z.
+
+## Put lamp posts along a road
+
+<a id="array-copies-along-a-path"></a>
+
+1. Click the lamp post.
 2. Hold `Ctrl` and click the path.
-3. Press `Ctrl+Alt+D` (**Tools > Curves > Array Along Path**).
+3. Press `Ctrl+Alt+D`.
 
-![Eight copies of a block placed along a path, with Count, Spacing and Turn in the inspector](img/curves-array.webp#wide)
+![A lamp post (1) and a path (2) picked, and below them eight lamp posts along the path after Array Along Path (3)](img/curves-array.webp)
 
-| Setting | Does |
-|---|---|
-| **Count** | How many, spread evenly |
-| **Spacing** | Or: how far apart; 0 uses Count |
-| **Turn** | **Follow** leans with the path; **Yaw only** keeps them upright |
+**Count** in the inspector sets how many you get.
+Do they lean over on a slope?
+Set **Turn** to **Yaw only**.
 
-## Array at even steps
+## Make copies in a row or a ring
 
-For a row, a ring or a stair without a path, press `Ctrl+Shift+D` and tick **Live**.
-See [the Array dialog](brush-commands.md#the-array-dialog).
+<a id="array-at-even-steps"></a>
 
-## Make it final
+You do not need a path for that: see [Make a row or a stair](brush-commands.md#the-array-dialog).
 
-While it is live, MapCraft rebuilds the blocks, so changes you make to them by hand are lost.
-Click **Make real** in the inspector when you want to edit them yourself.
-It then no longer follows the path.
+## Edit the blocks yourself
+
+<a id="make-it-final"></a>
+
+MapCraft rebuilds the road whenever you change it, so work you do on its blocks by hand is lost.
+Are you happy with the shape?
+Click **Make real** in the inspector, and it becomes plain blocks.
+From then on it no longer follows the path.
 
 ## More detail
 
 ### Paths
 
+- Click a point without dragging for a sharp corner.
+- Click the first point, which is green, to close the path into a loop.
+- With the path selected, drag a round handle to bend the line, or hold `Alt` and drag a square point to turn a corner into a bend.
 - In a flat view, points lie at the depth of the last block you drew.
   In the 3D view they go on what you click.
 - `Escape` goes back to Select, and `Ctrl+Z` takes back the last point.
@@ -105,6 +103,7 @@ It then no longer follows the path.
 
 ### Sweeps
 
+- For a road with curbs, build the slice from three blocks and pick the side of each.
 - It follows the selected path, or the newest one.
 - The side you pick must have no dents, so build an L or a U from several blocks.
 - **Segments** counts per bend; a straight part always takes one.
@@ -115,6 +114,7 @@ It then no longer follows the path.
 
 ### Spins
 
+- **Steps** makes a spin rounder, and **Pivot** is the point it turns around.
 - The axis goes through the point under the mouse, or else the middle of the selection.
 - It stands upright for a standing side, and lies flat for a side lying flat, so a floor tile swings up into an arch.
 

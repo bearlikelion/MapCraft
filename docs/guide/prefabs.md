@@ -1,55 +1,55 @@
-# Prefabs
+# Reuse a piece
 
-A prefab is a piece of a map in its own file.
-Build a start area once, and use it in every map.
-Change the file later, and every map that uses it gets the change.
+A **prefab** is a piece of a map in its own file.
+Build a table once, and use it in every map.
+Change the file later, and every table changes.
 
-Use a prefab when you want something in **several maps**.
-For copies inside **one map**, a [linked copy](organizing.md#copies-that-follow-the-original) is easier.
+Do you need copies in **one** map only?
+Then [linked copies](organizing.md#copies-that-follow-the-original) are easier.
 
-## Make one
+## Save a piece
 
-1. Save your map first.
-2. Select what the prefab should hold.
-3. Press `Ctrl+Shift+P` (**Tools > Prefab > Save Selection as Prefab**) and give it a name.
+<a id="make-one"></a>
 
-What you selected is now one single object that comes from that file.
+Save your map first.
 
-![The Tools menu with its Prefab submenu open and the four prefab commands highlighted: Save Selection as Prefab, Insert Prefab, Make Prefab Local and Reload Prefabs](img/prefabs-menu.webp)
+1. Select the piece.
+2. Press `Ctrl+Shift+P`, and give the file a name.
+3. The piece is now one single thing in your map, with the name of its file.
 
-## Use it in a map
+![A table with two stools, selected (1), Save Selection as Prefab (2), and table.mcmap in the Scene list (3)](img/prefab-make.webp)
 
-Press `Ctrl+Alt+P` (**Tools > Prefab > Insert Prefab**) and pick the file.
-It appears where your mouse was.
-Move, turn and copy it like anything else.
+## Put it in a map
+
+<a id="use-it-in-a-map"></a>
+
+1. Choose **Tools > Prefab > Insert Prefab**, and pick the file.
+2. Move, turn and copy it like anything else.
+
+![Insert Prefab in the Tools menu (1), and two more tables in the room (2)](img/prefab-use.webp)
 
 Any map can be a prefab, so you can put one map inside another.
 
-## Change it everywhere
+## Change it
 
-1. Select one and click **Open prefab** (the folder icon) in the inspector.
-2. Change it and save.
-3. Go back to your map and press `Ctrl+Alt+R` (**Reload Prefabs**).
+<a id="change-it-everywhere"></a>
+<a id="change-just-one-of-them"></a>
 
-Every copy is now up to date.
+Click one, and look in the inspector:
 
-![A prefab instance, start_area.mcmap, selected in the scene tree, with its path, origin, angles, Open prefab, Make local and Overrides in the inspector](img/prefabs-instance.webp)
+1. The folder opens the file.
+   Change it, save, go back to your map and press `Ctrl+Alt+R`: every copy is up to date.
+2. The broken chain makes **only this one** a normal group, which you can change by hand.
+3. **Overrides** lists the settings of the entities inside.
+   What you change here is for this one only.
 
-## Change just one of them
-
-**A small thing**, such as the name of a teleport:
-select it and look at **Overrides** in the inspector.
-It lists the settings of every entity in the prefab, and what you change there is for this one only.
-The curved arrow undoes it.
-
-![The Overrides section under zone_start; play_sfx is overridden, so it shows its curved arrow](img/prefabs-overrides.webp)
-
-**Something bigger:** press `Ctrl+Shift+U` (**Make Prefab Local**).
-It becomes a normal group you can edit, and no longer follows the file.
-
-![After Make Prefab Local, the instance is a plain group named start_area.mcmap holding its info_player_start and zone_start](img/prefabs-local.webp)
+![The inspector of a prefab: open its file (1), make it local (2) and Overrides (3)](img/prefab-change.webp)
 
 ## More detail
+
+- The keys are `Ctrl+Shift+P` (Save Selection as Prefab), `Ctrl+Alt+P` (Insert Prefab), `Ctrl+Shift+U` (Make Prefab Local) and `Ctrl+Alt+R` (Reload Prefabs).
+- A new prefab lands where your mouse is.
+- The curved arrow beside an override puts the file's own value back.
 
 - Saving your map first lets the prefab be found relative to it, so you can move or share the whole folder.
 - A prefab is centered on the grid point nearest to its middle.

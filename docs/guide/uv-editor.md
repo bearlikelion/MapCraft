@@ -1,63 +1,60 @@
-# The UV editor
+# Place a texture exactly
 
-The UV editor shows the sides you picked laid out flat on top of their texture.
-Drag them around on the picture, and you see right away what ends up on the wall.
-Use it when a sign, a door or a pattern has to sit in exactly the right place.
+A sign that has to sit in the middle, a door that has to fit its frame: this is where you do that.
+The **UV editor** shows the side you picked laid flat on its picture, and you drag it to the right spot.
 
-(**UV** is just a name for "where on the picture".
-U is across and V is down.)
+(**UV** only means "where on the picture": U is across and V is down.)
 
 ## Open it
 
-1. Press `Shift+F` for the Face tool.
-2. Click a side.
+1. Press `Shift+F` and click a side.
+2. Look at the top of the inspector: there is the side, on its picture.
+3. Want it bigger?
+   Click the name of a flat view, such as **Front**, and choose **UV Editor**.
 
-It is at the top of the inspector on the right.
+![A side of a crate picked (1), the UV editor in the inspector (2), and UV Editor in the Front view's menu (3)](img/uv-open.webp)
 
-**Want it bigger?**
-Click the name of any view, such as **Front**, and choose **UV Editor**.
-Choose **Front** there again to go back.
-
-![A view's header menu open on UV Editor](img/materials-uv-menu.webp)
+To get the flat view back, click the name again and choose **Front**.
 
 ## Place a texture
 
-- **Drag the shape** to slide the texture.
-- **Drag a corner square** to make it bigger or smaller.
-  Hold `Shift` to keep its shape.
-- **Drag the round handle** above to turn it.
-- **Hold `Ctrl`** to move in whole steps.
+1. Drag the shape to slide the picture.
+2. Drag a corner to make the picture bigger or smaller.
+   Hold `Shift` to keep its shape.
+3. Drag the round handle to turn it.
 
-Changed your mind halfway?
+![The UV editor filling a view: the side of a crate (1), its corners (2) and the round handle above it (3)](img/uv-place.webp)
+
+The 3D view changes while you drag.
+Changed your mind?
 Press `Escape` before you let go.
 
-![The UV editor in the Top view's place, showing a ramp's faces laid out over the metal grate texture](img/materials-uv-editor.webp)
+Hold `Ctrl` to move in whole steps, and press `F` to see everything you picked.
 
-Scroll to zoom, hold the right button to slide the picture, and press `F` to see all the sides you picked.
+## Wrap a texture around a curve
 
-The orange square is one copy of the texture.
-Outside it, the picture repeats.
+<a id="wrap-a-texture-around-a-shape"></a>
 
-## Wrap a texture around a shape
+On a curved wall or ramp, the picture can look stretched, or break at every piece.
+**Unwrap** makes it run on evenly.
 
-On a curved ramp, the texture often breaks at every piece.
-**Unwrap** makes it run on without seams.
+1. Select the curved wall.
+2. Right click it, and choose **UV > Unwrap**.
 
-1. Select the ramp.
-2. Right click it and choose **UV > Unwrap**.
+![A curved wall whose square tiles are uneven, and the same wall after Unwrap, where every tile is the same size](img/uv-unwrap.webp)
 
-![The UV editor's right click menu: Unwrap, Project from View, Cube Projection, Reset and Fit UV View](img/materials-unwrap.webp)
-
-| Command | Does |
-|---|---|
-| **Unwrap** (`U`) | Runs the texture on across every shared edge |
-| **Project from View** | Lays one picture over everything, the way you look at it in the 3D view |
-| **Cube Projection** | Lines each side up with the world |
-| **Reset** | Starts over, as on a new block |
-
-A closed shape such as a box always keeps one seam, where the ends meet.
+A shape that goes all the way around keeps one seam, where the ends meet.
 
 ## More detail
+
+### The other commands
+
+They are in the right click menu too, under **UV**.
+
+- **Project from View** lays one picture over everything, the way you look at it in the 3D view.
+- **Cube Projection** lines each side up with the world.
+- **Reset** starts over, as on a new block.
+- The orange square is one copy of the texture; outside it, the picture repeats.
 
 ### Mouse and keys
 

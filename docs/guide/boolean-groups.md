@@ -1,41 +1,55 @@
-# Boolean groups
+# Cut doors and windows
 
-A boolean group cuts a hole with another block, and lets you move the hole afterwards.
-Push a cylinder through a wall, and the wall gets a round window.
-Move the cylinder, and the window moves with it.
-
-## Make a hole
-
-1. Build a wall.
-2. Draw a block where the hole should be.
-   Make it stick out on both sides of the wall.
-3. With that block selected, press `Ctrl+Shift+B` (**Tools > Boolean > Subtract**).
-
-That is your hole.
-The cutting block now shows as an orange outline, and it is not in the game.
-
-- **Move or resize the hole:** move or resize the orange block.
-  Click inside the hole to select it.
-- **Another hole in the same wall:** draw another block and press `Ctrl+Shift+B` again.
-- **Color the inside of the hole:** put a material on the orange block.
-- **Remove the hole:** delete the orange block.
+Put a block where the hole should be, press one key, and there is a door.
+You can still move the hole afterwards, because MapCraft remembers the block that made it.
 
 ## Make a doorway
 
-1. Draw a block about 64 wide and 112 tall, standing on the floor and sticking out of the wall on both sides.
-2. Press `Ctrl+Shift+B`.
+<a id="make-a-hole"></a>
 
-Does the floor get cut too?
-Raise the bottom of the orange block until it sits on top of the floor.
+1. Build a wall.
+2. Draw a block where the door goes, and make it stick out on both sides of the wall.
+   64 wide and 112 tall is a good door.
+3. Press `Ctrl+Shift+B` with that block selected.
 
-## Finish it
+![A blue block standing through a brick wall (2), and the doorway it leaves after Subtract (3)](img/boolean-door.webp)
+
+The block is now an orange outline.
+It is not in the game, only the hole is.
+
+Did the floor get a hole too?
+Raise the bottom of the orange block until it stands on the floor.
+
+## Change the hole
+
+Click inside the hole to pick the orange block, and then:
+
+- **Move the door:** drag it.
+- **Make it wider:** drag its white squares.
+- **Color the inside of the opening:** give it a [material](materials.md).
+- **Close the hole again:** press `Delete`.
+
+A round window works the same way: use a **Cylinder** instead of a box.
+
+## Make a row of windows
+
+1. Cut one window, and keep its orange block selected.
+2. Press `Ctrl+Shift+D`, and set how many more you want and how far apart.
+3. Tick **Live**, then click **Make copies**.
+
+![The Array window with 3 copies, 128 apart and Live ticked (2 and 3), and a wall with four windows](img/boolean-windows.webp)
+
+Move the first window now, and the others follow.
+
+## When you are done
+
+<a id="finish-it"></a>
 
 You can leave it like this: the game only gets the finished wall.
-When you are sure you will not move the hole any more, click **Apply** in the inspector.
-The wall becomes ordinary blocks, and a big map stays a little faster.
 
-> [!TIP]
-> **Carve** (`Ctrl+Shift+C`) makes the same cut right away, with nothing to move later.
+Sure that you will not move the hole any more?
+Click **Apply** in the inspector.
+The wall becomes ordinary blocks, and a big map stays a little faster.
 
 ## More detail
 

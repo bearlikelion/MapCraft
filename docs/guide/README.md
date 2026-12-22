@@ -1,110 +1,209 @@
-# User guide
+# Build your own map
 
-MapCraft is a program for building game levels.
-This guide takes you from your first block to playing your own map.
+<a id="mapcraft-guide"></a>
+<a id="user-guide"></a>
+<a id="the-window"></a>
+<a id="start-here"></a>
 
-**Never made a map before?**
-Do these three things, in this order:
+You know the basics from the [tutorial](../tutorial/README.md).
+Now build something bigger: a street of small houses, with hills behind it.
 
-1. [Install MapCraft](installing.md) and add your game.
-2. Follow the [Tutorial](../tutorial/README.md).
-   You build a small long jump map and play it, one step at a time.
-3. Read [Getting around](views.md), so moving through your map feels easy.
+Do it from top to bottom, or go straight to the part you need.
+Every part works in any map.
 
-After that, open a page when you need it.
-You do not have to read the guide from start to end.
+![The finished street in the evening, with light in the houses and hills behind them](img/home-result.webp)
 
-**Made maps before?**
-[Install MapCraft](installing.md), skim [Getting around](views.md), and pick the Hammer, TrenchBroom or Blender keys in [Keyboard shortcuts](shortcuts.md#change-a-shortcut).
+## Build a house
 
-## The window
+<a id="build"></a>
 
-![The MapCraft window: the top bar, the panels, the tool column, the four views, the inspector and the status bar](img/editor-overview.webp#wide)
+Start on a wide, flat block for the ground.
 
-1. **Top bar**: menus and settings.
-   The orange play button at the right end starts your game on the map.
-2. **Panels**: lists to pick from.
-   The top one shows everything in your map, and the bottom one shows your maps, materials, entities and models.
-3. **Tools**: what your mouse does, such as select, move or draw a block.
-4. **Views**: your map from four sides at once.
-5. **Inspector**: the settings of whatever you have selected.
-6. **Status bar**: a hint for the current tool, and messages about what just happened.
+### Make a room
 
-Hover any button to see its name and its key.
+1. Press `B`, and drag a block of **320 by 256** in the Top view.
+2. In the Front view, drag its top white square up to **144**.
+3. Press `Ctrl+H` to make it hollow.
 
-## Start here
+![The block being drawn in the Top view (1), its top white square in the Front view (2), and the hollow room with its ceiling hidden (3)](img/home-room.webp)
 
-- [Install MapCraft](installing.md): download it and add your game.
-- [Tutorial: your first map](../tutorial/README.md): build a long jump from nothing, one step at a time.
-- [Words to know](words.md): brush, entity, SDK and the rest, in plain words.
-- [Getting around](views.md): look at your map, move the camera, and use the grid.
-- [Hotkeys](hotkeys.md): the keys worth learning first.
-- [Saving and backups](saving.md): save, open, and get lost work back.
+Want to look inside?
+Click the ceiling and press `H`.
+`U` brings it back.
 
-## Build
+**Go further:** [turn, stretch and cut blocks](tools.md), or [make stairs and rows of pillars](brush-commands.md).
 
-- [Tools](tools.md): what each tool does and how to use it.
-- [Brush commands](brush-commands.md): hollow, cut, join, flip, copy in rows.
-- [The Vertex tool](vertex.md): reshape a block by its corners and edges, and round it off.
-- [Surf ramps and bhop](surf.md): ready made ramps and jump platforms you can tune.
-- [Boolean groups](boolean-groups.md): cut a hole that you can still move later.
-- [Paths, sweeps and spins](curves.md): curved roads, pipes, arches and round towers.
-- [Terrain](displacements.md): hills, cliffs and uneven ground.
+### Cut a door and a window
 
-## Paint
+1. Draw a block through the front wall, where the door goes.
+2. Make it **112** tall in the Side view.
+3. Press `Ctrl+Shift+B`.
+   The block becomes a hole.
+4. Do the same for a window.
 
-- [Materials](materials.md): put textures on your blocks and line them up.
-- [The UV editor](uv-editor.md): place a texture exactly where you want it.
-- [Your own materials](own-materials.md): use your own pictures, with shine and bumps.
+![A block for the door (1) and one for the window (4) in the front wall, the door in the Side view (2), and the two holes they leave (3)](img/home-door.webp)
+
+The hole keeps an orange outline.
+Drag it to move the door.
+
+**Go further:** [round windows and rows of holes](boolean-groups.md).
+
+### Put a roof on
+
+1. Draw a block on top of the house, a little wider on every side.
+2. Press `V`.
+   Its corners turn yellow.
+3. In the Front view, drag the top left corner to the middle.
+4. Drag the top right corner to the same spot.
+
+![The roof block from the front (1), with the Vertex tool on (2) and its two top corners marked (3 and 4), and the finished roof in 3D](img/home-roof.webp)
+
+**Go further:** [slanted walls and round edges](vertex.md).
+
+## Paint it
+
+<a id="paint"></a>
+
+### Paint the walls
+
+1. Hold `Shift` and click the front wall.
+2. Click a material in the **Materials** tab (`Ctrl+3`).
+3. Hold `Alt` and click that wall to pick up its material.
+4. Hold `Alt` and right click the other walls to paint them the same.
+
+![The front wall picked (1) and painted with bricks from the Materials tab (2), and the finished house, painted from its front wall (3) all the way around (4)](img/home-paint.webp)
+
+**Go further:** [line materials up and swap them](materials.md), [place a texture exactly](uv-editor.md), or [use your own pictures](own-materials.md).
+
+## Light it
+
+### Add a sun and a lamp
+
+1. Press `N`, click `light_environment` in the **Entities** tab (`Ctrl+4`), and click the grass.
+   That is the sun.
+2. Click `light`, click the floor of the house, and drag it up to the ceiling.
+3. Point at the 3D view and press `Ctrl+Alt+4` to see the light.
+
+![The sun beside the house and light_environment in the Entities tab (1), light in the same list and the lamp under the ceiling (2), and the room after switching to Lit (3)](img/home-light.webp)
+
+`Ctrl+Alt+1` goes back to the normal look.
+
+**Go further:** [make it evening or night, and add spotlights](lighting.md).
 
 ## Bring it to life
 
-- [Entities and zones](entities.md): spawn points, lights, triggers and timer zones.
-- [Props and models](models.md): place 3D models such as crates and trees.
-- [Making things happen](logic.md): let a button open a door.
+### Put furniture in
 
-## Keep it tidy
+1. Press `Ctrl+6` and click a model.
+2. Click the floor to place it.
 
-- [Organizing](organizing.md): groups, layers, hiding things, and several maps at once.
-- [Mirror groups](mirror-groups.md): build half of a symmetric map and get the other half for free.
-- [Prefabs](prefabs.md): build something once and use it in many places.
+![A barrel in the Models tab (1), and the same barrel on the floor of the house (2)](img/home-props.webp)
 
-## Play and share
+No models in the list?
+Drag a `.glb` file from your computer onto the floor.
 
-- [Play your map](godot.md): try your map in SurfsUp or your own Godot game.
-- [Counter-Strike: Source](cstrike.md): make CS:S maps.
-- [SDKs and plugins](sdks-and-plugins.md): add another game, or change a game's settings.
+**Go further:** [choose which props players bump into](models.md).
 
-## Bring in other work
+### Make the door lead somewhere
 
-- [Import a BSP map](importing-bsp.md): open a finished Counter-Strike: Source map.
-- [Import a SurfsUp SDK map](importing-sdk.md): open a map made with the SurfsUp SDK in Godot.
-- [Blender and glTF](gltf.md): trade shapes with Blender and other 3D programs.
+Draw a tower beside the house first.
+
+1. Place a `teleport_destination` on the tower, and name it `tower` in the inspector.
+2. Click `teleport_zone`, and draw it in the doorway.
+3. In the inspector, pick `tower` as its **Destination**.
+
+![The name tower in the inspector, and the destination on top of the tower (1), the teleport zone in the doorway (2), and its Destination field (3)](img/home-teleport.webp)
+
+Whoever walks through the door now lands on the tower.
+
+**Go further:** [other zones](entities.md), or [buttons that open doors](logic.md).
+
+## Make it a street
+
+<a id="keep-it-tidy"></a>
+
+### Copy the house
+
+1. Press `Ctrl+A`, then hold `Ctrl` and click the ground, the tower and the sun to leave them out.
+   Press `Ctrl+G` to make the house one group.
+2. Press `Alt+D` and drag the copy aside.
+   Do it again for a third house.
+3. Press `Alt+3`, click one roof, and pick another material.
+   **All three roofs change.**
+
+![Three houses beside a road: the first one grouped (1) and its two linked copies (2), and below it the same street after one roof became blue (3)](img/home-street.webp)
+
+`Alt+1` goes back to picking whole groups.
+
+**Go further:** [use the house in other maps](prefabs.md), or [keep a big map tidy](organizing.md).
+
+### Mirror the street
+
+The other side of the road is the same, so do not build it twice.
+
+1. Click a house, then hold `Ctrl` and click the other two.
+2. Press `Ctrl+Shift+M`.
+3. In the inspector, set **Axis** to **Y**, and drag **Plane at** until the middle is on your road.
+
+![The three houses on one side of the road (1 and 2), Axis and Plane at in the inspector (3), and the street with houses on both sides](img/home-mirror.webp)
+
+Change a house on your side, and the other side follows.
+
+**Go further:** [mirror an arena, or a map with four corners](mirror-groups.md).
+
+## Shape the land
+
+### Put hills behind it
+
+1. Draw a big, flat block behind the houses.
+   Press `Shift+F` and click its top.
+2. Under **Displacement** in the inspector, click **Make**.
+3. Press `D` and drag over the ground to pull up hills.
+
+![The top of a big flat block picked (1), Make in the inspector (2), and hills pulled up behind the houses (3)](img/home-hills.webp)
+
+**Go further:** [flat spots, paths and grass](displacements.md), [roads, pipes and arches](curves.md), or [surf ramps](surf.md).
+
+## Play it
+
+<a id="play-and-share"></a>
+<a id="play-it-and-share-it"></a>
+
+### Walk through your street
+
+1. Place an `info_player_start` on the road.
+2. Press `Alt+P` to check the map.
+   It asks for a start and a finish, but a street is not a race, so skip those.
+3. Press `F9`.
+
+![The finished street with a player start on the road (1), and the keys Alt+P (2) and F9 (3)](img/home-play.webp)
+
+**Go further:** [fix what looks wrong, and share your map](godot.md).
+
+## Work faster
+
+- [Get around faster](views.md): find things, and see them the way you want.
+- [Hotkeys](hotkeys.md): the ten to learn first, and a sheet to print.
+  You can keep your Hammer, TrenchBroom or Blender keys.
+- [Get back lost work](saving.md): after a crash, or a change you regret.
+
+## Other games and programs
+
+<a id="bring-in-other-work"></a>
+
+- [Add another game](sdks-and-plugins.md): make maps for more than SurfsUp.
+- [Counter-Strike: Source](cstrike.md): make maps for CS:S.
+- [Bring a CS:S map to SurfsUp](importing-bsp.md): open a finished `.bsp` map.
+- [Import a SurfsUp SDK map](importing-sdk.md): go on with a map you made in Godot.
+- [Blender and glTF](gltf.md): trade shapes with Blender.
 - [TrenchBroom and func_godot](trenchbroom.md): use MapCraft with a func_godot game.
 
 ## Look it up
 
+<a id="how-do-i"></a>
+
+- [Tutorial](../tutorial/README.md): the basics, one step at a time.
+- [Words to know](words.md): brush, entity, SDK and the rest, in plain words.
 - [Keyboard shortcuts](shortcuts.md): every key, and how to change them.
-- [For developers](../README.md): file formats, plugins and building MapCraft; you do not need them to make maps.
-
-## How do I...?
-
-| I want to... | Go to |
-|---|---|
-| make a first map | [Tutorial](../tutorial/README.md) |
-| make a room | [Brush commands](brush-commands.md#hollow) |
-| cut a door or a window | [Boolean groups](boolean-groups.md) |
-| make a ramp | [Tools](tools.md#block) |
-| make a surf ramp | [Surf ramps and bhop](surf.md) |
-| copy something many times | [Brush commands](brush-commands.md#the-array-dialog) |
-| change a texture | [Materials](materials.md#put-a-material-on-something) |
-| fix a stretched or crooked texture | [Materials](materials.md#line-a-texture-up) |
-| use my own picture | [Your own materials](own-materials.md) |
-| see the sides of my blocks in the game | [Materials](materials.md#special-materials) |
-| add a light or a sun | [Entities and zones](entities.md#add-light) |
-| add a start and a finish | [Entities and zones](entities.md#make-a-zone) |
-| hide the ceiling while I work | [Organizing](organizing.md#hide-things-that-are-in-the-way) |
-| move something between two maps | [Organizing](organizing.md#copy-and-paste-between-maps) |
-| find something I lost | [Organizing](organizing.md#search) |
-| get back work I lost | [Saving and backups](saving.md) |
-| play my map | [Play your map](godot.md) |
+- [Install MapCraft](installing.md): downloads, and what to do when it does not start.
+- [For developers](../README.md): file formats and plugins; you do not need them to make maps.

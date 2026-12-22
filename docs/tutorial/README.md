@@ -37,6 +37,23 @@ Players pass right through them.
 
 New words are explained as they come up, and all of them are in [Words to know](../guide/words.md).
 
+## The window
+
+This is MapCraft, with a map open.
+You do not have to remember all of this: every step shows you where to click.
+
+![The MapCraft window: the top bar, the panels, the tool column, the four views, the inspector and the status bar](../guide/img/editor-overview.webp#wide)
+
+1. **Top bar**: menus and settings.
+   The orange button at the right plays your map.
+2. **Panels**: everything in your map at the top, and your maps, materials, entities and models at the bottom.
+3. **Tools**: what your mouse does, such as pick, move or draw a block.
+4. **Views**: your map from four sides at once.
+5. **Inspector**: the settings of whatever you picked.
+6. **Status bar**: a hint for the current tool, and what just happened.
+
+Point at any button to see its name and its key.
+
 ## 1. Start a new map
 
 First [install MapCraft](../guide/installing.md) if you have not yet.
@@ -280,11 +297,12 @@ To fly further, turn while you are in the air: hold `D` and move the mouse smoot
 You drew blocks, picked materials, placed an entity and made zones.
 Every SurfsUp map is built from those four things.
 
-Try one of these next:
+**What now?**
+The [guide](../guide/README.md) goes on from here: you build a small house with a door, a roof and a lamp, and turn it into a street.
 
-- **Give it a sun and a sky:** [Add light](../guide/entities.md#add-light).
-- **Build a surf ramp:** [Surf ramps and bhop](../guide/surf.md).
-- **Put crates and props around it:** [Props and models](../guide/models.md).
-- **Let other people play it:** [Share it](../guide/godot.md#share-it).
+Or add something to your jump map:
 
-Or read [Getting around](../guide/views.md) and [Tools](../guide/tools.md) to learn what else your mouse can do.
+- **A sun and a sky:** [Light your map](../guide/lighting.md).
+- **Crates and props:** [Props and models](../guide/models.md).
+- **A surf ramp:** [Surf ramps and bhop](../guide/surf.md).
+- **Other players:** [Give it to a friend](../guide/godot.md#give-it-to-a-friend).
