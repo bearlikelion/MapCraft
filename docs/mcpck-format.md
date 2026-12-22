@@ -47,7 +47,8 @@ Readers refuse versions other than the ones they know.
   Its `animation_loop` key sets the copy's loop mode: `linear` (the default), `pingpong` or `none`.
   The name is tried as written, then as Godot sanitizes animation names.
 - Version 2 additionally supports `materials/<material>.json` PBR descriptors and `textures/<path>.png` or `.jpg` dependencies.
-- Version 3 additionally supports `map.mcmap`, the exact bytes of a `.mcmap`, at the top level and at most once.
+- Version 3 additionally supports `map.mcmap`, a `.mcmap`, at the top level and at most once.
+  MapCraft leaves out its line breaks and indentation.
 - Version 4 additionally supports `lighting.mclight`, the map's baked lighting in the [`.mclight` format](mclight-format.md), at the top level and at most once; it must start with `MCLM`.
 - Version 5 additionally supports `sky.mcsky`, a ported map's sky in the [`.mcsky` format](mcsky-format.md), at the top level and at most once; it must start with `MCSK`.
 - Version 6 additionally lets a model's images name a `textures/` picture in the pack instead of embedding it (see [Shared model pictures](#shared-model-pictures-version-6)).

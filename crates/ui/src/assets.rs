@@ -312,6 +312,18 @@ impl MapCraftApp {
     }
 }
 
+/// The same JSON without the line breaks and indentation, which are close to half of a big map and count toward games' size limits.
+fn without_spacing(mut json: Vec<u8>) -> Vec<u8> {
+    let (mut quoted, mut escaped) = (false, false);
+    json.retain(|b| {
+        let keep = quoted || !b.is_ascii_whitespace();
+        quoted ^= *b == b'"' && !escaped;
+        escaped = quoted && *b == b'\\' && !escaped;
+        keep
+    });
+    json
+}
+
 fn pack_or_copy(map: &Path, to: &Path, mut entries: Vec<(String, Vec<u8>)>) -> Result<PathBuf, String> {
     let packed = to.with_extension(pack::EXTENSION);
     let plain = to.with_extension(mapcraft_format::EXTENSION);
@@ -324,7 +336,7 @@ fn pack_or_copy(map: &Path, to: &Path, mut entries: Vec<(String, Vec<u8>)>) -> R
         }
         (plain, packed)
     } else {
-        entries.push((pack::MAP_ENTRY.into(), read_limited(map, pack::MAX_ENTRY_SIZE)?));
+        entries.push((pack::MAP_ENTRY.into(), without_spacing(read_limited(map, pack::MAX_ENTRY_SIZE)?)));
         pack::save(&packed, &entries).map_err(|e| format!("{}: {e}", packed.display()))?;
         (packed, plain)
     };
@@ -480,6 +492,14 @@ mod tests {
 
         pack_or_copy(&map, &to, Vec::new()).unwrap();
         assert!(!to.exists(), "the stale pack goes");
+    }
+
+    #[test]
+    fn a_packed_map_loses_only_its_spacing() {
+        let text = "{\n  \"a b\": [1.50, \"x \\\" y\\\\\" , true],\r\n\t\"c\": \" \"\n}\n";
+        let packed = without_spacing(text.as_bytes().to_vec());
+        assert_eq!(String::from_utf8(packed.clone()).unwrap(), "{\"a b\":[1.50,\"x \\\" y\\\\\",true],\"c\":\" \"}");
+        assert_eq!(serde_json::from_slice::<Value>(&packed).unwrap(), serde_json::from_str::<Value>(text).unwrap());
     }
 
     #[test]
