@@ -25,6 +25,30 @@ Brushes with the same source share one shader, in the editor and in the game.
 Edits in the Script tab, **Import .gdshader** and **Remove shader** reach the edited brush and every other selected brush carrying the same source, and the Script tab says how many.
 **Tools > Shader > Select Brushes With Same Shader**, or **Select same shader** in the inspector, selects them all first.
 
+### Shader library
+
+**Tools > Shader > Library**, or **Shader library** in the Brushes section of the inspector, gives the selected brushes one of the shaders MapCraft ships, in place of any shader they have.
+Each is an ordinary embedded shader from then on: tune it under **Shader Parameters**, or edit its source in the Script tab.
+
+| Shader | What it draws |
+|---|---|
+| Water | Ripples, refraction, and in the game a tint that deepens with the water and foam where it meets the shore |
+| Lava | Glowing cracks between drifting plates of crust |
+| Flowing Texture | The brush's own material, scrolling and swaying, for slime, conveyors and Quake style liquids |
+| Frosted Glass | A blurred, grainy view of what is behind it |
+| Crystal | Shimmering facets with bright edges |
+| Portal | Swirling plasma |
+| Force Field | A see-through wall of hexagons with pulses running up it |
+| Hologram | Drifting contour lines |
+| Heat Haze | Wobbling air over whatever is behind it |
+| Grid | Glowing lines that sit on the map's grid, 64 units apart |
+| Arrows | Arrows running along the face's texture, for boosters and conveyors; rotate the texture to aim them |
+
+Flowing Texture and Arrows follow the face's texture alignment; the others are laid out in the world, so a pattern runs on across neighboring brushes.
+They take their position in `fragment()` as `CAMERA_POSITION_WORLD + mat3(INV_VIEW_MATRIX) * VERTEX`, which is right both in the game and in the 3D views.
+The sources are in `crates/engine/src/shaders/`.
+The Lit view shows a brush's material instead of its shader while baked light is showing.
+
 ### Shader parameters
 
 Selecting the World, a brush with a shader, or several brushes that share one shows a **Shader Parameters** section in the inspector, beside whichever workspace tab is open.

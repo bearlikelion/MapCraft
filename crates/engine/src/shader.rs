@@ -121,6 +121,27 @@ impl Session {
         Ok(())
     }
 
+    /// Gives every selected brush the shipped shader `source`, in place of any it has; an `albedo_texture` slot takes the brush's own material.
+    pub(crate) fn use_library_shader(&mut self, source: &str) -> Result<(), EngineError> {
+        let mut e = self.map.edit();
+        for id in self.selected_brushes() {
+            let material = self.map.get(id).and_then(|n| n.kind.brush()?.faces.first()).map(|f| f.material.clone());
+            let mut params = ShaderParams::new();
+            if let Some(m) = material.filter(|m| !m.is_empty() && source.contains("uniform sampler2D albedo_texture")) {
+                params.insert("albedo_texture".into(), m.into());
+            }
+            e.set_shader(id, None)?;
+            put_shader(&mut e, id, Some((source.into(), params)))?;
+        }
+        let c = e.finish();
+        self.apply("Add shader", c);
+        Ok(())
+    }
+
+    pub(crate) fn can_use_library_shader(&self) -> bool {
+        !self.selection.contains(&ROOT) && !self.selected_brushes().is_empty()
+    }
+
     pub fn remove_shader(&mut self) -> Result<(), EngineError> {
         let mut e = self.map.edit();
         for id in self.shader_targets() {
@@ -182,6 +203,33 @@ mod tests {
         assert!(s.set_shader_param(&[ROOT], "density", Some(serde_json::json!({}))).is_err());
         assert!(s.undo());
         assert!(s.map.get(ROOT).unwrap().shader_params.is_empty(), "a drag undoes as one step");
+    }
+
+    #[test]
+    fn a_library_shader_replaces_the_selected_brushes_shaders_and_shows_their_material() {
+        let mut s = Session::default();
+        let (a, b) = (brush(&mut s, 0.0), brush(&mut s, 100.0));
+        s.selection.clear();
+        assert!(crate::execute(&mut s, "shader.water").is_err(), "a surface shader needs a brush");
+        s.selection = [ROOT].into();
+        assert!(crate::execute(&mut s, "shader.water").is_err(), "the world takes a sky");
+        s.selection = [a].into();
+        s.add_shader().unwrap();
+        s.set_shader_param(&[a], "glow", Some(serde_json::json!(3.0))).unwrap();
+        s.selection = [a, b].into();
+        s.tex.material = "liquids/slime".into();
+        s.apply_material().unwrap();
+        crate::execute(&mut s, "shader.flowing_texture").unwrap();
+        for id in [a, b] {
+            let n = s.map.get(id).unwrap();
+            assert!(n.shader.as_deref().is_some_and(|source| source.contains("scroll")));
+            assert_eq!(n.shader_params, [("albedo_texture".to_string(), serde_json::json!("liquids/slime"))].into(), "the last shader's parameters go with it");
+        }
+        crate::execute(&mut s, "shader.water").unwrap();
+        assert!(s.map.get(a).unwrap().shader_params.is_empty());
+        assert!(s.undo() && s.undo(), "one undo step for each");
+        assert_eq!(s.map.get(a).unwrap().shader.as_deref(), Some(SPATIAL_TEMPLATE));
+        assert_eq!(s.map.get(b).unwrap().shader, None);
     }
 
     fn brush(s: &mut Session, x: f64) -> NodeId {

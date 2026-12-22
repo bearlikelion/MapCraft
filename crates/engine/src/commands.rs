@@ -46,6 +46,10 @@ fn one_link_copy(s: &Session) -> bool {
     s.selection.len() == 1 && has_link_copy(s)
 }
 
+const fn library_shader(id: &'static str, label: &'static str, menu: &'static str, run: fn(&mut Session) -> Result<(), EngineError>) -> CommandSpec {
+    CommandSpec { id, label, menu, shortcut: None, enabled: Session::can_use_library_shader, run }
+}
+
 const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "edit.undo",
@@ -233,6 +237,25 @@ const COMMANDS: &[CommandSpec] = &[
         enabled: Session::can_select_same_shader,
         run: Session::select_same_shader,
     },
+    library_shader("shader.water", "Water Shader", "Tools/Shader/Library/Water", |s| s.use_library_shader(include_str!("shaders/water.gdshader"))),
+    library_shader("shader.lava", "Lava Shader", "Tools/Shader/Library/Lava", |s| s.use_library_shader(include_str!("shaders/lava.gdshader"))),
+    library_shader("shader.flowing_texture", "Flowing Texture Shader", "Tools/Shader/Library/Flowing Texture", |s| {
+        s.use_library_shader(include_str!("shaders/flowing_texture.gdshader"))
+    }),
+    library_shader("shader.frosted_glass", "Frosted Glass Shader", "Tools/Shader/Library/Frosted Glass", |s| {
+        s.use_library_shader(include_str!("shaders/frosted_glass.gdshader"))
+    }),
+    library_shader("shader.crystal", "Crystal Shader", "Tools/Shader/Library/Crystal", |s| s.use_library_shader(include_str!("shaders/crystal.gdshader"))),
+    library_shader("shader.portal", "Portal Shader", "Tools/Shader/Library/Portal", |s| s.use_library_shader(include_str!("shaders/portal.gdshader"))),
+    library_shader("shader.force_field", "Force Field Shader", "Tools/Shader/Library/Force Field", |s| {
+        s.use_library_shader(include_str!("shaders/force_field.gdshader"))
+    }),
+    library_shader("shader.hologram", "Hologram Shader", "Tools/Shader/Library/Hologram", |s| s.use_library_shader(include_str!("shaders/hologram.gdshader"))),
+    library_shader("shader.heat_haze", "Heat Haze Shader", "Tools/Shader/Library/Heat Haze", |s| {
+        s.use_library_shader(include_str!("shaders/heat_haze.gdshader"))
+    }),
+    library_shader("shader.grid", "Grid Shader", "Tools/Shader/Library/Grid", |s| s.use_library_shader(include_str!("shaders/grid.gdshader"))),
+    library_shader("shader.arrows", "Arrows Shader", "Tools/Shader/Library/Arrows", |s| s.use_library_shader(include_str!("shaders/arrows.gdshader"))),
     CommandSpec { id: "tools.carve", label: "Carve", menu: "Tools/Brush/Carve", shortcut: Some("Ctrl+Shift+C"), enabled: has_selection, run: Session::carve },
     CommandSpec {
         id: "tools.boolean_subtract",

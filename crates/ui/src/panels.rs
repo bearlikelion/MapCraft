@@ -1076,6 +1076,9 @@ impl MapCraftApp {
             Some(3) => self.run_action("shader.select_same"),
             _ => {}
         }
+        if !sky && !inspect::filtering(ui) {
+            ui.menu_button((icons::slot(Some("layers")), "Shader library"), |ui| self.menu_rows(ui, crate::menus::SHADER_LIBRARY));
+        }
     }
 
     fn shader_material_button(&mut self, ui: &mut egui::Ui) {

@@ -323,6 +323,17 @@ The tables come from the editor itself, so they match the version this page was 
 | Add Shader | *none* |
 | Remove Shader | *none* |
 | Select Brushes With Same Shader | *none* |
+| Water Shader | *none* |
+| Lava Shader | *none* |
+| Flowing Texture Shader | *none* |
+| Frosted Glass Shader | *none* |
+| Crystal Shader | *none* |
+| Portal Shader | *none* |
+| Force Field Shader | *none* |
+| Hologram Shader | *none* |
+| Heat Haze Shader | *none* |
+| Grid Shader | *none* |
+| Arrows Shader | *none* |
 | Merge Faces | *none* |
 | Blend Current Material | *none* |
 | Remove Blend Material | *none* |

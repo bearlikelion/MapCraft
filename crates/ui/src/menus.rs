@@ -136,7 +136,25 @@ const TOOLS: &[Row] = &[
         "mountains",
         &[Item("disp.blend_use_current"), Item("disp.blend_remove"), Item("disp.blend_fill"), Item("disp.blend_invert"), Item("disp.blend_clear")],
     ),
-    Sub("Shader", "wave", &[Item("shader.add"), Item("shader.remove"), Item("shader.select_same")]),
+    Sub("Shader", "wave", &[Item("shader.add"), Sub("Library", "layers", SHADER_LIBRARY), Item("shader.remove"), Separator, Item("shader.select_same")]),
+];
+
+/// The shaders MapCraft ships, also under Shader library in the inspector.
+pub(crate) const SHADER_LIBRARY: &[Row] = &[
+    Item("shader.water"),
+    Item("shader.lava"),
+    Item("shader.flowing_texture"),
+    Separator,
+    Item("shader.frosted_glass"),
+    Item("shader.crystal"),
+    Separator,
+    Item("shader.portal"),
+    Item("shader.force_field"),
+    Item("shader.hologram"),
+    Item("shader.heat_haze"),
+    Separator,
+    Item("shader.grid"),
+    Item("shader.arrows"),
 ];
 
 const VIEW: &[Row] = &[
@@ -361,6 +379,19 @@ mod tests {
             assert!(icons::action_icon(id).is_some(), "{id} in {path} has no icon");
             assert!(!label(id).is_empty(), "{id} in {path} has no label");
             assert_eq!(placed.iter().filter(|(other, _)| other == id).count(), 1, "{id} is in the menus more than once");
+        }
+    }
+
+    #[test]
+    fn every_library_shader_draws_in_the_3d_views() {
+        let mut session = mapcraft_engine::Session::default();
+        let brush = session.create_brush(mapcraft_geom::Aabb::new(mapcraft_geom::DVec3::ZERO, mapcraft_geom::DVec3::splat(64.0))).unwrap();
+        session.selection = [brush].into();
+        for row in SHADER_LIBRARY {
+            let Item(id) = row else { continue };
+            mapcraft_engine::execute(&mut session, id).unwrap();
+            let node = session.map.get(brush).unwrap();
+            assert_eq!(mapcraft_render::shader_preview_error(node.shader.as_deref().unwrap(), &node.shader_params), None, "{id}");
         }
     }
 
