@@ -180,14 +180,6 @@
 
 </main>
 
-<dialog class="viewer" aria-label="Made with MapCraft">
-	<img alt="">
-	<button type="button" data-step="-1" aria-label="Previous picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
-	<button type="button" data-step="1" aria-label="Next picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-	<button type="button" class="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-	<p aria-live="polite"></p>
-</dialog>
-
 <footer class="foot">
 	<div class="foot-inner">
 		<p>MapCraft is made by <a href="https://github.com/bearlikelion">Mark</a> and is free under the <a data-repo-path="/blob/main/LICENSE">MIT License</a>.</p>
@@ -197,6 +189,7 @@
 
 <script src="search.js" data-root="" defer></script>
 <script src="areas.js" defer></script>
+<script src="viewer.js" defer></script>
 <script>
 (() => {
 	const repo = document.documentElement.dataset.repo;
@@ -209,41 +202,6 @@
 		document.querySelector(".dl-btn.primary")?.classList.remove("primary");
 		document.querySelector(`.dl-btn[data-asset$="${mine}"]`)?.classList.add("primary");
 	}
-
-	// The gallery opens its pictures in a viewer; without scripts, each links to its file.
-	const shots = [...document.querySelectorAll(".maps a")];
-	const viewer = document.querySelector(".viewer");
-	let at = 0;
-	const show = (i) => {
-		at = (i + shots.length) % shots.length;
-		const big = viewer.querySelector("img");
-		big.src = shots[at].href;
-		big.alt = shots[at].querySelector("img").alt;
-		viewer.querySelector("p").textContent = `${at + 1} of ${shots.length}`;
-	};
-	shots.forEach((a, i) => a.addEventListener("click", (e) => {
-		if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-		e.preventDefault();
-		show(i);
-		viewer.showModal();
-	}));
-	viewer.addEventListener("click", (e) => {
-		const button = e.target.closest("button");
-		if (button?.dataset.step) show(at + Number(button.dataset.step));
-		else if (button || e.target === viewer) viewer.close();
-	});
-	viewer.addEventListener("keydown", (e) => {
-		const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-		if (step) show(at + step);
-	});
-	// A sideways swipe turns the page, unless the picture is zoomed in.
-	let from = null;
-	viewer.addEventListener("touchstart", (e) => (from = e.touches.length === 1 && visualViewport.scale < 1.05 ? e.touches[0] : null), { passive: true });
-	viewer.addEventListener("touchend", (e) => {
-		const x = from ? e.changedTouches[0].clientX - from.clientX : 0;
-		if (Math.abs(x) > 40 && Math.abs(x) > Math.abs(e.changedTouches[0].clientY - from.clientY)) show(at - Math.sign(x));
-		from = null;
-	});
 
 	// Asked at view time so a new release shows without rebuilding the site; the links above work without it.
 	fetch(repo.replace("https://github.com/", "https://api.github.com/repos/") + "/releases/latest")

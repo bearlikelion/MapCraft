@@ -51,7 +51,7 @@ The first time you open MapCraft, the **Add an SDK** window shows the games you 
    Not sure which one? Pick **SurfsUp**, which the tutorial uses.
 2. Read what it installs, and click **Install**.
 3. **SDK Settings** opens when it is done.
-   This is where you tell MapCraft where the game is on your computer; [the Tutorial](../tutorial/README.md#tell-it-where-your-game-is) shows how.
+   This is where you tell MapCraft where the game is on your computer; [the Tutorial](../tutorial/README.md#13-find-your-game) shows how.
    You can close it for now and build first.
 
 This needs the internet.

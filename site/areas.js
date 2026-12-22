@@ -1,10 +1,19 @@
 // Pictures with numbered areas: hovering, focusing or tapping a pin, or hovering an item of the numbered
-// list under the picture, outlines that area and shows the item's text on the picture.
+// list by the picture, outlines that area and marks the item. Under a picture, the item's text also shows on it.
 for (const fig of document.querySelectorAll(".has-areas")) {
 	const frame = fig.querySelector(".areas-frame");
 	const items = [...(fig.closest("section")?.querySelectorAll(".block-text > ol > li") || [])];
 	const areas = [...frame.querySelectorAll(".area")];
 	const pins = [...frame.querySelectorAll(".pin")];
+	const beside = fig.closest(".has-media");
+	// Darkens everything but the spots being shown.
+	const dim = document.createElement("div");
+	dim.className = "dim";
+	frame.append(dim);
+	const hole = ({ style: { left, top, width, height } }) => {
+		const [right, bottom] = [`calc(${left} + ${width})`, `calc(${top} + ${height})`];
+		return `${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top}, 0 0`;
+	};
 	const tip = document.createElement("div");
 	tip.className = "area-tip";
 	tip.hidden = true;
@@ -13,11 +22,13 @@ for (const fig of document.querySelectorAll(".has-areas")) {
 	const show = (n) => {
 		frame.classList.add("is-on");
 		for (const a of areas) a.classList.toggle("on", a.dataset.n === n);
+		const holes = areas.filter((a) => a.dataset.n === n).map(hole);
+		dim.style.clipPath = `polygon(${["evenodd", "0 0", "100% 0", "100% 100%", "0 100%", "0 0", ...holes].join(", ")})`;
 		items.forEach((li, i) => li.classList.toggle("on", String(i + 1) === n));
 		for (const p of pins) p.setAttribute("aria-expanded", String(p.dataset.n === n));
 		const pin = pins.find((p) => p.dataset.n === n);
 		const li = items[Number(n) - 1];
-		if (!pin || !li) return (tip.hidden = true);
+		if (beside || !pin || !li) return (tip.hidden = true);
 		tip.innerHTML = li.innerHTML;
 		tip.hidden = false;
 		const room = 8;
@@ -48,6 +59,7 @@ for (const fig of document.querySelectorAll(".has-areas")) {
 	frame.addEventListener("focusout", (e) => { if (!frame.contains(e.relatedTarget)) hide(); });
 	frame.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
 	items.forEach((li, i) => {
+		if (!pins.some((p) => p.dataset.n === String(i + 1))) return;
 		li.addEventListener("mouseenter", () => show(String(i + 1)));
 		li.addEventListener("mouseleave", hide);
 	});

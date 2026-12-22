@@ -517,27 +517,39 @@ fn figure(url: &str, title: &str, alt: &str, dir: &Path) -> (bool, String) {
     let path = esc(path);
     let img = format!("<img src=\"{path}\" alt=\"{}\"{size} loading=\"lazy\" decoding=\"async\">", esc(alt));
     if let (Some(spec), Some(dims)) = (spec, dims) {
-        return (wide, format!("<figure class=\"shot has-areas\"><div class=\"areas-frame\">{img}{}</div>{caption}</figure>\n", areas(&spec, dims)));
+        return (
+            wide,
+            format!("<figure class=\"shot has-areas\"><div class=\"areas-frame\"><a href=\"{path}\">{img}</a>{}</div>{caption}</figure>\n", areas(&spec, dims)),
+        );
     }
     (wide, format!("<figure class=\"shot\"><a href=\"{path}\">{img}</a>{caption}</figure>\n"))
 }
 
-/// Outlines and numbered pins for a picture's `.areas` file: one `x,y,width,height` line in the
-/// picture's pixels per item of the numbered list under it; `areas.js` ties each pin to its item.
+/// Outlines and numbered pins for a picture's `.areas` file: a line per item of the numbered list by
+/// it, with its spots split by `;` as `x,y,width,height` in the picture's pixels, and `,x,y` for a pin
+/// that is not in the middle, or `-` for an item without one; `areas.js` ties each pin to its item.
 fn areas(spec: &str, (w, h): (u32, u32)) -> String {
     let (w, h) = (f64::from(w.max(1)), f64::from(h.max(1)));
     let mut out = String::new();
     let lines = spec.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
     for (n, line) in (1..).zip(lines) {
-        let v: Vec<f64> = line.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-        let [x, y, aw, ah] = v.as_slice() else { continue };
-        let (l, t, pw, ph) = (x / w * 100.0, y / h * 100.0, aw / w * 100.0, ah / h * 100.0);
-        let _ = write!(
-            out,
-            "<div class=\"area\" data-n=\"{n}\" style=\"left:{l:.2}%;top:{t:.2}%;width:{pw:.2}%;height:{ph:.2}%\"></div><button type=\"button\" class=\"pin\" data-n=\"{n}\" aria-label=\"Show area {n}\" style=\"left:{:.2}%;top:{:.2}%\">{n}</button>",
-            l + pw / 2.0,
-            t + ph / 2.0
-        );
+        for (i, spot) in line.split(';').enumerate() {
+            let v: Vec<f64> = spot.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            let (x, y, aw, ah, px, py) = match v.as_slice() {
+                [x, y, aw, ah] => (x, y, aw, ah, x + aw / 2.0, y + ah / 2.0),
+                [x, y, aw, ah, px, py] => (x, y, aw, ah, *px, *py),
+                _ => continue,
+            };
+            let (l, t, pw, ph) = (x / w * 100.0, y / h * 100.0, aw / w * 100.0, ah / h * 100.0);
+            // An item's other pins do the same, so the keyboard and screen readers skip them.
+            let skip = if i > 0 { " tabindex=\"-1\" aria-hidden=\"true\"" } else { "" };
+            let _ = write!(
+                out,
+                "<div class=\"area\" data-n=\"{n}\" style=\"left:{l:.2}%;top:{t:.2}%;width:{pw:.2}%;height:{ph:.2}%\"></div><button type=\"button\" class=\"pin\" data-n=\"{n}\" aria-label=\"Show area {n}\"{skip} style=\"left:{:.2}%;top:{:.2}%\">{n}</button>",
+                px / w * 100.0,
+                py / h * 100.0
+            );
+        }
     }
     out
 }
@@ -747,6 +759,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 
 <script src="{base}search.js" data-root="{base}" defer></script>
 <script src="{base}areas.js" defer></script>
+<script src="{base}viewer.js" defer></script>
 <script>
 	// Marks the section being read in the sidebar.
 	const tocLinks = [...document.querySelectorAll(".toc a, .side-section.changelog a")];
@@ -755,6 +768,8 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 		const mark = () => {{
 			let at = 0;
 			heads.forEach((h, i) => {{ if (h.getBoundingClientRect().top < innerHeight * 0.3) at = i; }});
+			// The last section can be too short to reach the top.
+			if (scrollY && scrollY + innerHeight > document.documentElement.scrollHeight - 2) at = heads.length - 1;
 			tocLinks.forEach((a, i) => (i === at ? a.setAttribute("aria-current", "location") : a.removeAttribute("aria-current")));
 		}};
 		addEventListener("scroll", mark, {{ passive: true }});
@@ -984,6 +999,15 @@ mod tests {
 
     fn ctx_page(src: &str, out: &str, text: &str) -> Page {
         page(src.into(), out.into(), "Guide", String::new(), text.into())
+    }
+
+    #[test]
+    fn area_pins_can_sit_beside_their_area_and_items_can_have_none() {
+        let html = areas("# comment\n-\n0,0,50,50\n0,0,10,10,90,80; 20,20,10,10\n", (100, 100));
+        assert!(!html.contains("data-n=\"1\""));
+        assert!(html.contains("class=\"pin\" data-n=\"2\" aria-label=\"Show area 2\" style=\"left:25.00%;top:25.00%\""));
+        assert!(html.contains("class=\"pin\" data-n=\"3\" aria-label=\"Show area 3\" style=\"left:90.00%;top:80.00%\""));
+        assert!(html.contains("tabindex=\"-1\" aria-hidden=\"true\" style=\"left:25.00%;top:25.00%\">3<"), "an item can have two spots");
     }
 
     #[test]

@@ -61,7 +61,7 @@ kbd { display: inline-block; padding: 0.1em 0.45em; border: 1px solid var(--line
 
 .top { position: sticky; top: 0; z-index: 10; background: var(--band); color: var(--on-band); }
 .top-inner { display: flex; align-items: center; gap: 24px; height: var(--top); padding: 0 var(--gutter); }
-.brand { display: flex; align-items: center; gap: 10px; color: inherit; font-size: 1.2rem; font-weight: 800; letter-spacing: -0.02em; text-decoration: none; }
+.brand { display: flex; flex: none; align-items: center; gap: 10px; color: inherit; font-size: 1.2rem; font-weight: 800; letter-spacing: -0.02em; text-decoration: none; }
 .top nav { display: flex; gap: clamp(14px, 1.8vw, 26px); margin-left: auto; }
 .top nav a { padding: 6px 0; border-bottom: 3px solid transparent; color: #d6dade; font-size: 0.95rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .top nav a:hover { color: #ffffff; border-color: #6b737b; }
@@ -167,10 +167,13 @@ kbd { display: inline-block; padding: 0.1em 0.45em; border: 1px solid var(--line
 .viewer::backdrop { background: none; }
 html:has(.viewer[open]) { overflow: hidden; }
 .viewer img { width: min(100vw - 176px, (100svh - 120px) * 1.5); aspect-ratio: 3 / 2; object-fit: contain; }
-.viewer button { position: absolute; top: calc(50% - 28px); right: 16px; display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 4px; background: #1c1f22; color: inherit; cursor: pointer; }
-.viewer button[data-step="-1"] { right: auto; left: 16px; }
-.viewer button.close { top: 16px; }
-.viewer button:hover { background: #454c53; }
+/* The docs' screenshots have many shapes, and are shown no bigger than they were taken. */
+.docs-page .viewer img { width: auto; aspect-ratio: auto; max-width: calc(100vw - 176px); max-height: calc(100svh - 120px); }
+.big { position: relative; }
+.viewer > button { position: absolute; top: calc(50% - 28px); right: 16px; display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 4px; background: #1c1f22; color: inherit; cursor: pointer; }
+.viewer > button[data-step="-1"] { right: auto; left: 16px; }
+.viewer > button.close { top: 16px; }
+.viewer > button:hover { background: #454c53; }
 .viewer svg { width: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .viewer p { position: absolute; bottom: 18px; margin: 0; color: #b4bbc2; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
 
@@ -213,7 +216,7 @@ html:has(.viewer[open]) { overflow: hidden; }
 .doc ol > li::before { content: counter(step); position: absolute; left: 0; top: 0.1em; display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--ink); color: var(--bg); font-size: 0.88rem; font-weight: 700; line-height: 1; }
 
 .shot { margin: 0; }
-.shot a { display: block; width: fit-content; max-width: 100%; }
+.shot a { display: block; width: fit-content; max-width: 100%; cursor: zoom-in; }
 .shot img { border: 1px solid var(--line); }
 .shot figcaption { margin-top: 8px; color: var(--muted); font-size: 0.92rem; }
 
@@ -254,26 +257,37 @@ pre code { padding: 0; background: none; font-size: 0.87rem; overflow-wrap: norm
 	.doc { max-width: calc(88rem + 2 * var(--gutter)); padding-left: clamp(32px, 4vw, 72px); }
 	.doc .block-text, .pager { max-width: 46rem; }
 	.has-media { display: grid; grid-template-columns: minmax(0, 34rem) minmax(0, 1fr); gap: 0 clamp(32px, 3.5vw, 64px); }
-	/* The tutorial is followed by eye, so its pictures take more of the row. */
-	.tutorial .has-media { grid-template-columns: minmax(0, 28rem) minmax(0, 46rem); }
 	.has-media .block-media { position: sticky; top: calc(var(--top) + 24px); align-self: start; margin-top: 0; }
 	.has-media .block-wide { grid-column: 1 / -1; }
 	.block-wide, .block-lead { max-width: 66rem; }
 }
 
+/* People follow the tutorial with MapCraft open beside it, so its pictures stay next to the steps down to half a screen. */
+.tutorial .pin { width: clamp(24px, 2vw, 28px); height: clamp(24px, 2vw, 28px); font-size: 0.85rem; }
+.tutorial .block { margin-top: clamp(4rem, 6vw, 5.5rem); }
+@media (min-width: 760px) {
+	.tutorial .doc { max-width: calc(88rem + 2 * var(--gutter)); }
+	.tutorial .block-text { max-width: 46rem; }
+	.tutorial .has-media { display: grid; grid-template-columns: minmax(0, 28rem) minmax(0, 46rem); gap: 0 clamp(24px, 3.5vw, 64px); }
+	.tutorial .has-media .block-media { position: sticky; top: calc(var(--top) + 24px); align-self: start; margin-top: 7px; }
+}
+
 /* Pictures with numbered areas: pins on the picture; the chosen area is outlined, the rest dimmed,
    and its description shows beside the pin. Editor colors, so the same in both themes. */
 .areas-frame { position: relative; overflow: hidden; background: #111214; }
+.areas-frame a { width: auto; }
 .areas-frame img { width: 100%; }
-.area { position: absolute; outline: 2px solid transparent; outline-offset: -2px; pointer-events: none; transition: box-shadow 160ms ease-out, outline-color 160ms ease-out; }
-.area.on { z-index: 1; outline-color: #f28c28; box-shadow: 0 0 0 100vmax rgb(10 11 13 / 0.6); }
+.area { position: absolute; outline: 2px solid transparent; outline-offset: -2px; pointer-events: none; transition: outline-color 160ms ease-out; }
+.area.on { z-index: 1; outline-color: #f28c28; }
+.dim { position: absolute; inset: 0; background: rgb(10 11 13 / 0.6); opacity: 0; pointer-events: none; transition: opacity 160ms ease-out; }
+.is-on .dim { opacity: 1; }
 .pin { position: absolute; z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 2px solid #0c0d0f; border-radius: 50%; background: #ffffff; color: #0c0d0f; font: 700 0.95rem/1 var(--body); cursor: pointer; transform: translate(-50%, -50%); transition: background-color 120ms; }
 .pin:hover, .pin[aria-expanded="true"] { background: #f28c28; }
 .area-tip { position: absolute; z-index: 3; width: max-content; max-width: min(24rem, calc(100% - 16px)); padding: 10px 14px; border: 1px solid #454c53; border-radius: 4px; background: #0c0d0f; color: #e7e9ec; font-size: 0.95rem; line-height: 1.45; pointer-events: none; }
 .area-tip strong { color: #ffffff; }
 .area-tip kbd { border-color: #454c53; background: #1c1f22; color: #e7e9ec; }
-.has-lead ol > li { border-radius: 4px; transition: background-color 120ms; }
-.has-lead ol > li.on { background: var(--panel-2); }
+.has-lead ol > li, .has-media ol > li { border-radius: 4px; transition: background-color 120ms, box-shadow 120ms; }
+.doc ol > li.on { background: var(--panel-2); box-shadow: 0 0 0 5px var(--panel-2); }
 
 /* Changelog */
 
@@ -321,7 +335,8 @@ pre code { padding: 0; background: none; font-size: 0.87rem; overflow-wrap: norm
 	.maps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 	.cover-photo img { aspect-ratio: 6 / 5; }
 	.viewer img { width: 100vw; }
-	.viewer button[data-step] { top: auto; bottom: 16px; }
+	.docs-page .viewer img { max-width: 100vw; }
+	.viewer > button[data-step] { top: auto; bottom: 16px; }
 	.viewer p { bottom: 32px; }
 	.dl-btn { padding: 8px 12px; }
 	.pin { width: 24px; height: 24px; font-size: 0.82rem; }

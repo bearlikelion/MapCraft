@@ -4,7 +4,7 @@ You build a small **long jump** map for the game SurfsUp, and then you play it.
 Players run, jump over a gap, and the game tells them how far they flew.
 
 You need no experience with maps, 3D programs or code.
-There are 14 short steps.
+There are 15 short steps.
 Do each one before you read the next.
 
 These are the five things you make:
@@ -30,7 +30,10 @@ Players run and fly right through them.
 - **Point before you press.**
   Many keys act on the part of the window your mouse is over.
 - **Follow the numbers.**
-  The orange numbers on a picture match the numbered steps beside it.
+  The numbers on a picture match the numbered steps.
+  Point at either one to see where to look.
+- **Press the big keys.**
+  A key in a dark box on a picture, such as **B** for the Block tool, is one to press.
 - **Click a picture** to see it bigger.
 
 New words are explained as they come up, and all of them are in [Words to know](../guide/words.md).
@@ -42,24 +45,15 @@ First [install MapCraft](../guide/installing.md) if you have not yet.
 The first time you open it, the **Add an SDK** window asks which game you want to make maps for.
 An **SDK** is a package that tells MapCraft about one game.
 
-1. Click **Install…** on the **SurfsUp** card, then **Install**.
+1. Find **SurfsUp** at the end of the list, click its **Install…** button, then **Install**.
 2. Wait for the download.
    MapCraft starts an empty map for you and opens **SDK Settings**.
+   Close that window for now: you only need it in step 13.
 
 **Already have SurfsUp installed?**
 Choose **File > New Map** (`Ctrl+N`), pick **SurfsUp** in the list and click **Create**.
 
-![The New Map window with the SDK list open and SurfsUp outlined](img/first-new-map.webp)
-
-### Tell it where your game is
-
-You only need this to play your map, so you can skip it now and come back before step 13.
-
-1. In **SDK Settings** (**File > SDK Settings**, `Ctrl+Shift+Comma`), click **Browse…** next to **SurfsUp game executable** and pick the game.
-2. Click **Apply**.
-
-If the path turns red, MapCraft cannot find that file.
-Leave the Counter-Strike: Source folder empty.
+![The Add an SDK window scrolled to the end, at the Install button of SurfsUp (1)](img/tutorial-sdk.webp)
 
 ## 2. Look around
 
@@ -96,7 +90,7 @@ Big squares make that easy.
 
 From here on, you only have to count squares.
 
-![The top bar with the grid size, 64, outlined](img/tutorial-grid.webp)
+![The top bar with the grid size at 64, and the key \] shown pressed twice (1)](img/tutorial-grid.webp)
 
 A **unit** is one inch, so one square is 64 inches: a bit more than one and a half meters.
 A player is half a square wide and a little taller than one square.
@@ -108,12 +102,12 @@ Everything solid in a map is made of blocks, called **brushes**.
 1. Press `B` for the Block tool.
 2. In the Top view, start near the left edge.
    Hold the left button and drag a block that is **8 squares wide and 4 squares high**.
-   The labels say **X: 512** and **Y: 256** when it is right.
+   The labels say **X:&nbsp;512** and **Y:&nbsp;256** when it is right.
 
 You now have a flat slab.
 You can see how thick it is in the Side view.
 
-![The Top view with a block being dragged, 512 by 256 units (2)](img/tutorial-runway.webp)
+![The key B for the Block tool (1), and the Top view with a block being dragged, 512 by 256 units (2)](img/tutorial-runway.webp)
 
 > [!TIP]
 > Not quite right?
@@ -130,7 +124,7 @@ The Block tool is still on, so you can draw the next block right away.
 
 The new block has the same height as the last one by itself, so the runway and the landing are level.
 
-![The Top view with the runway, a gap of three squares outlined (1), and the landing being dragged (2)](img/tutorial-landing.webp)
+![The Top view with the runway, a gap of three squares (1), the landing being dragged (2), and the key Home (3)](img/tutorial-landing.webp)
 
 ## 6. Give them a texture
 
@@ -147,7 +141,7 @@ A **material** is the picture on a block, such as wood or brick.
 
 Two materials that look different make the edge easy to spot when you run at it.
 
-![The 3D view with the runway (2) and the landing (4), next to the Materials tab (1) with a material to click (3)](img/tutorial-paint.webp)
+![The keys Q and Ctrl+3 (1) over the 3D view with the runway (2) and the landing (4), next to the Materials tab (1) with a material to click (3)](img/tutorial-paint.webp)
 
 ## 7. Place the player
 
@@ -161,7 +155,7 @@ That is a **spawn point**, and it is your first **entity**: something in a map t
 A small figure stands there now.
 Players start facing the gap, because it is on the right in the Top view.
 
-![The Entity tool in the tool column (1), and the figure standing at the far end of the runway (2)](img/tutorial-spawn.webp)
+![The key N and the Entity tool in the tool column (1), and the figure standing at the far end of the runway (2)](img/tutorial-spawn.webp)
 
 ## 8. Add the start zone
 
@@ -175,7 +169,7 @@ The first one covers the runway: when a player jumps out of it, the run starts.
 A see-through box now stands on your runway, exactly as big as the runway.
 It is red while it is selected, and green when it is not.
 
-![The Entities tab with zone_start picked (2), and the Tools menu open on Organize with Zone from Selection outlined (3)](img/tutorial-start.webp)
+![The key Q and the runway (1), the key Ctrl+4 and the Entities tab with zone_start picked (2), and the Tools menu open on Organize, at Zone from Selection (3)](img/tutorial-start.webp)
 
 ## 9. Add the distance zone
 
@@ -201,9 +195,9 @@ A **kill box** puts players who touch it back at the start.
 3. In the Side view, drag the box straight down, until it is one square below your blocks.
    It is still selected, so you can grab it anywhere inside its outline.
 
-![The kill box drawn around everything in the Top view (1), then dragged below the two blocks in the Side view (3)](img/tutorial-kill.webp)
+![The kill box drawn around everything in the Top view (1), the key Q (2), and the box dragged below the two blocks in the Side view (3)](img/tutorial-kill.webp)
 
-## 11. Make it a long jump map
+## 11. Set the game mode
 
 SurfsUp has several kinds of maps, so tell it which one this is.
 
@@ -212,7 +206,7 @@ SurfsUp has several kinds of maps, so tell it which one this is.
 2. Set **Game mode** to **Long Jump**.
 3. Type your name next to **Created by**, and press `Enter`.
 
-![The inspector twice: the Game mode list open with Long Jump outlined (2), and a name filled in next to Created by (3)](img/tutorial-mode.webp)
+![The inspector twice: the Game mode list open at Long Jump (2), and a name filled in next to Created by (3)](img/tutorial-mode.webp)
 
 ## 12. Save and check
 
@@ -229,11 +223,24 @@ If something is missing, the list names it:
 - `zone_distance` is the distance zone from step 9.
 - `zone_finish` means the map is not set to Long Jump yet: see step 11.
 
-![The Check button on the top bar (2), and the Issues tab saying No problems found](img/tutorial-check.webp)
+![The key Ctrl+S (1), the key Alt+P and the Check button on the top bar (2), and the Issues tab saying No problems found](img/tutorial-check.webp)
 
-## 13. Play it
+## 13. Find your game
 
-This needs the game: see [Tell it where your game is](#tell-it-where-your-game-is).
+MapCraft starts SurfsUp for you, so it has to know where the game is on your computer.
+
+1. Choose **File > SDK Settings**, or press `Ctrl+Shift+Comma`.
+2. Look at **SurfsUp game executable**.
+   If it is already filled in, you are done.
+   If not, click **Browse…** next to it and pick the game.
+3. Click **Apply**, and close the window.
+
+If the path turns red, MapCraft cannot find that file.
+Leave the other boxes empty.
+
+![The key Ctrl+Shift+Comma (1), and the SDK Settings window with the SurfsUp game executable row (2) and the Apply button (3)](img/tutorial-settings.webp)
+
+## 14. Play it
 
 1. Click the orange play button at the right of the top bar, and pick **Play in SurfsUp**.
 2. The first time, MapCraft asks **Run this SDK's programs?**
@@ -243,11 +250,11 @@ This needs the game: see [Tell it where your game is](#tell-it-where-your-game-i
 When you land, the game shows how far you jumped, in meters.
 Press `R` to go back to the start and try to beat it.
 
-![The orange play button at the right end of the top bar (1), with Play in SurfsUp outlined in its menu](img/tutorial-play.webp)
+![The orange play button at the right end of the top bar (1), with Play in SurfsUp in its menu](img/tutorial-play.webp)
 
 If the game does not start, read the **Output** panel below the views, and see [Play your map](../guide/godot.md#if-it-does-not-work).
 
-## 14. Make it harder
+## 15. Make it harder
 
 A gap of 3 squares is a warm-up.
 Move the landing one square away and try again.
@@ -259,7 +266,7 @@ Move the landing one square away and try again.
 At 4 squares you have to jump at the very last moment.
 To fly further, turn while you are in the air: hold `D` and move the mouse smoothly to the right, or `A` and to the left.
 
-![The Top view with the landing moved, so the gap is now four squares wide (2)](img/tutorial-harder.webp)
+![The Top view with the landing moved, so the gap is now four squares wide (2), and the key F9 (3)](img/tutorial-harder.webp)
 
 > [!TIP]
 > Build a little, play, build a little more.
