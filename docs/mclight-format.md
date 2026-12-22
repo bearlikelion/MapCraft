@@ -30,10 +30,9 @@ Readers refuse any version but 2, because version 1 stored the L1 layers along t
 
 ### The fingerprint
 
-A map whose fingerprint differs has changed since the bake.
-So has one baked again at other settings.
+If the map's fingerprint differs from the file's, the map or its bake settings changed since the bake.
 
-It is FNV-1a over:
+The fingerprint is FNV-1a over:
 
 - every brush's node id, face points, material, the light that material gives off, and `lightmapscale`;
 - the keys of worldspawn and every `light*` entity;
@@ -107,5 +106,5 @@ A file may end with light baked per model vertex, which a ported map brings for 
 | RGBE9995 per vertex | Color, linear like the texels |
 
 - An entity's `vertex_light` key names its entry by index, counted from 0.
-- A vertex takes the color that the U coordinate of its second UV set counts to.
+- The U of a vertex's second UV set is its color's index in that entry, as a whole number.
 - A file without any ends at the texels, and a reader that does not know this table stops there.

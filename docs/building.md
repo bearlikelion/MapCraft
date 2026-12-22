@@ -15,7 +15,8 @@ Its first-party plugins are a second workspace, built for WebAssembly.
 - On Debian and Ubuntu, the windowing headers:
 
 ```sh
-sudo apt-get install pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+sudo apt-get install pkg-config libxkbcommon-dev libwayland-dev \
+  libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
 ```
 
 ## Build and run

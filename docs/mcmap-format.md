@@ -1,4 +1,4 @@
-# The `.mcmap` format
+# The .mcmap format
 
 A `.mcmap` file is a MapCraft map, saved as UTF-8 JSON.
 This page is for anyone who reads one: an importer for a game engine, or a tool of your own.
@@ -27,7 +27,9 @@ One unit is one inch, and 39.37 units are a meter.
 
 Godot importers convert a point with `(x, y, z) -> (x, z, -y) / 39.37`.
 
-## Envelope
+<a id="envelope"></a>
+
+## The top level
 
 ```json
 {

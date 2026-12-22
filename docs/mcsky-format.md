@@ -50,7 +50,7 @@ A face shows the sky and hides whatever lies farther behind it than its depth.
 
 - **Without a row**, it always does: nothing open lies right behind its brush.
 - **With a row**, it hides nothing from a view whose cluster sees past it.
-- **With a displacement**, a view whose cluster sees that displacement is hidden only what lies past the reach.
+- **With a displacement** behind it, and a view whose cluster sees that displacement, it hides only what lies past the reach.
   Source draws a displacement whole once any leaf it touches is seen.
 
 ## Visibility picture
@@ -96,7 +96,7 @@ A version 1 file ends with the last leaf.
 
 | Bytes | Type | Field |
 |---|---|---|
-| 4 | u32 | Cluster count, at most 16384; 0 without vis |
+| 4 | u32 | Cluster count, at most 16384; 0 without visibility data |
 | count x ceil(count / 8) | bytes | One row per cluster: bit `c % 8` of byte `c / 8` is set when it sees cluster `c` |
 
 These rows are Source's PVS (its list of what each cluster can see), and the file ends with the last one.

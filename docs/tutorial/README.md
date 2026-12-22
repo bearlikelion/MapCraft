@@ -47,9 +47,9 @@ You do not have to remember all of this: every step shows you where to click.
 1. **Top bar**: menus and settings.
    The orange button at the right plays your map.
 2. **Panels**: everything in your map at the top, and your maps, materials, entities and models at the bottom.
-3. **Tools**: what your mouse does, such as pick, move or draw a block.
+3. **Tools**: what your mouse does, such as select, move or draw a block.
 4. **Views**: your map from four sides at once.
-5. **Inspector**: the settings of whatever you picked.
+5. **Inspector**: the settings of whatever you selected.
 6. **Status bar**: a hint for the current tool, and what just happened.
 
 Point at any button to see its name and its key.

@@ -51,7 +51,7 @@ p { margin: 0 0 1em; text-wrap: pretty; }
 a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
 a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
-code { padding: 0.1em 0.32em; border-radius: 3px; background: var(--panel); font: 0.88em/1.4 var(--mono); overflow-wrap: break-word; }
+code { padding: 0.1em 0.32em; border-radius: 3px; background: var(--panel); font: 0.88em/1.4 var(--mono); font-variant-ligatures: none; overflow-wrap: break-word; }
 kbd { padding: 0.1em 0.45em; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink); font: 600 0.8em/1.5 var(--body); white-space: nowrap; }
 .keys { white-space: nowrap; }
 .skip { position: absolute; left: 12px; top: -60px; z-index: 20; padding: 10px 16px; background: var(--orange); color: var(--on-orange); font-weight: 700; }
@@ -346,7 +346,7 @@ pre code { padding: 0; background: none; font-size: 0.87rem; overflow-wrap: norm
 .developers h1 code { font-size: 0.86em; font-weight: 600; }
 .developers th:first-child:nth-last-child(2) { width: 32%; }
 @media (min-width: 641px) { .developers td:first-child code { white-space: nowrap; } .developers td:first-child wbr { display: none; } }
-@media (max-width: 640px) { .developers :is(th, td) { padding-right: 12px; } }
+@media (max-width: 640px) { .developers :is(th, td) { padding-right: 8px; } }
 
 /* A page's reference part stays closed until someone wants it. */
 .more { margin-top: clamp(4rem, 6vw, 5.5rem); border-block: 1px solid var(--line); }
@@ -453,6 +453,9 @@ summary + .change-group { padding-top: 0.5rem; }
 	.top nav { justify-content: space-between; gap: 10px; }
 	.top nav a { font-size: 0.88rem; }
 	.top nav .opt { display: none; }
+}
+@media (max-width: 429px) {
+	.top nav a:last-child { display: none; }
 }
 @media (max-width: 389px) {
 	.top nav { gap: 6px; }

@@ -56,7 +56,7 @@ Each node has a stable `NodeId`.
 A brush is a convex solid stored as its faces.
 Each face has three points that define its plane, plus its material and texture axes.
 
-Files trust the plane points.
+When a file is read, only the plane points count.
 Each face's polygon is worked out from them, by clipping a world-sized cube by every face plane (`geom::Polyhedron`).
 A face whose plane cuts nothing away is dropped.
 

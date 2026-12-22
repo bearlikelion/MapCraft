@@ -294,6 +294,7 @@ fn changelog(releases: &[Release], ctx: &Ctx) -> String {
             body.push_str("<div>\n");
             let events = Parser::new_ext(text, opts).map(|ev| match ev {
                 Event::Code(code) => keys(&code).map_or(Event::Code(code), |k| Event::InlineHtml(k.into())),
+                Event::Text(t) => Event::Text(menu_path(&t).into()),
                 ev => ev,
             });
             html::push_html(&mut body, events);
@@ -351,7 +352,7 @@ fn markdown(text: &str, p: &Page, ctx: &Ctx, blocks: bool) -> (String, Vec<Headi
     let mut ids = BTreeSet::new();
     let mut heading: Option<(usize, Vec<Event>)> = None;
     let mut para: Option<Vec<Event>> = None;
-    let mut table = false;
+    let (mut table, mut bold) = (false, false);
     // The block that starts a page's reference part, and its headings with their levels.
     let mut more: Option<(usize, Vec<(usize, String)>)> = None;
     for ev in Parser::new_ext(text, opts) {
@@ -363,8 +364,14 @@ fn markdown(text: &str, p: &Page, ctx: &Ctx, blocks: bool) -> (String, Vec<Headi
             Event::Code(code) => match keys(&code).filter(|_| p.section != "For developers" || !code.bytes().all(|b| b.is_ascii_digit())) {
                 Some(h) => Event::InlineHtml(h.into()),
                 None if table => Event::InlineHtml(table_code(&code).into()),
+                None if code.contains("--") => Event::InlineHtml(flags(&code).into()),
                 None => Event::Code(code),
             },
+            Event::Start(Tag::Strong) | Event::End(TagEnd::Strong) => {
+                bold = !bold;
+                ev
+            }
+            Event::Text(t) if bold => Event::Text(menu_path(&t).into()),
             Event::Start(Tag::Table(align)) => {
                 table = true;
                 block.text.push(Event::Html("<div class=\"table-wrap\">".into()));
@@ -1088,11 +1095,25 @@ fn esc(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
+/// A menu path, where a line breaks after the `>` and never before it.
+fn menu_path(text: &str) -> String {
+    text.replace(" > ", "\u{a0}> ")
+}
+
 /// Code in a table cell, where a narrow screen may break a long name after a joint, never inside a word.
 fn table_code(code: &str) -> String {
+    if code.len() < 14 {
+        return format!("<code>{}</code>", esc(code));
+    }
     let joints: String =
         code.char_indices().flat_map(|(i, c)| [Some(c), (matches!(c, '_' | '/' | '.' | '-' | '(') && i > 0).then_some('\u{200b}')]).flatten().collect();
     format!("<code>{}</code>", esc(&joints).replace('\u{200b}', "<wbr>"))
+}
+
+/// Code with options in it, where a line never breaks between `--` and the option's name.
+fn flags(code: &str) -> String {
+    let words: Vec<String> = code.split(' ').map(|w| if w.contains("--") { format!("<span class=\"keys\">{}</span>", esc(w)) } else { esc(w) }).collect();
+    format!("<code>{}</code>", words.join(" "))
 }
 
 fn stem(name: &str) -> &str {
@@ -1180,8 +1201,10 @@ mod tests {
 
     #[test]
     fn helpers() {
-        assert_eq!(table_code("sun_<a>"), "<code>sun_<wbr>&lt;a&gt;</code>");
+        assert_eq!(table_code("sun_<a>_energy"), "<code>sun_<wbr>&lt;a&gt;_<wbr>energy</code>");
+        assert_eq!(menu_path("Tools > Brush"), "Tools\u{a0}> Brush");
         assert_eq!(table_code(".mcmap"), "<code>.mcmap</code>");
+        assert_eq!(flags("git <x> --init"), "<code>git &lt;x&gt; <span class=\"keys\">--init</span></code>");
         assert_eq!(normalize("docs/../wit/plugin.wit").as_deref(), Some("wit/plugin.wit"));
         assert_eq!(normalize("/README.md").as_deref(), Some("README.md"));
         assert_eq!(normalize("docs/../../x"), None);

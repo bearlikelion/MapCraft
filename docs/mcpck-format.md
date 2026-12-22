@@ -1,4 +1,4 @@
-# The `.mcpck` format
+# The .mcpck format
 
 A `.mcpck` file carries the pictures and models a map uses that the game does not ship.
 It sits beside the map as `<map name>.mcpck`, and the Godot addon reads it whenever it loads `<map name>.mcmap` from a file.
@@ -132,9 +132,9 @@ It adds these optional fields, and a `height` texture:
 
 ### Making one in the editor
 
-- **File > Add Material…**, the Materials browser's + button, or dropping pictures on the window makes a descriptor from PBR maps.
+- **File > Add Material…**, the Materials tab's **+** button, or dropping pictures on the window makes a descriptor from PBR maps.
   Each picture goes to a slot by the last word of its name: `albedo`, `normal`, `rough`, `metal`, `glow`, `height`, `depth` and the like.
-- **Inspect Material**, on a material's right click menu in the Materials browser, edits one in place.
+- **Inspect Material**, on a material's right click menu in the Materials tab, edits one in place.
   It checks the values, then writes the file when the pointer is released, so a refused value never reaches the file.
 - The shader editor's **Material** tab writes them too.
 
@@ -152,7 +152,7 @@ A roughness or metallic map kept in a combined picture's green, blue or averaged
 
 ### What the editor shows
 
-Custom descriptors appear in the material browser and the views, and saving one reloads the project's assets.
+Custom descriptors appear in the Materials tab and the views, and saving one reloads the project's assets.
 
 - Lit mode uses the normal map at its strength, the roughness and metallic maps, and emission at its energy.
 - Height maps show only in Godot.

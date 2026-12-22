@@ -108,7 +108,7 @@ The defaults are Godot's own.
 
 - A number outside its range moves to the nearest limit.
 - Something that is not a number uses the default.
-- Broken sun angles and colors fall back too.
+- Broken sun angles and colors use the default too.
 
 Each gives a warning in the Output panel.
 

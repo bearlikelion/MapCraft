@@ -369,8 +369,8 @@ The map then gets a `MapCraftSkyView` node named `SkyView`, which does what Surf
 Its `SkyWindow` and `SkyWindow2D` meshes are the compiled map's sky faces, drawn through `shaders/mapcraft_sky_window.gdshader`.
 
 - A face shows the sky and writes the depth of the back of its sky brush, so whatever lies farther away is hidden, as Source never draws it.
-- A camera whose vis cluster sees past a face is hidden nothing by it.
-  The view finds each camera's cluster in the map's vis tree every frame.
+- A face hides nothing from a camera whose cluster, a part of the map that Source treats as one place, sees past it.
+  The view finds each camera's cluster every frame.
 - `tools/toolsskybox2d` faces, the `SkyWindow2D` mesh, show only the six sky pictures.
 
 **The 3D skybox.**
@@ -385,7 +385,9 @@ The group holding a `sky_camera` entity is the 3D skybox, scaled by the camera's
   The viewport's camera and up to two more are served.
 - In the editor the view does nothing, so the 3D skybox sits in the map's world at its scale.
 
-## Details
+<a id="details"></a>
+
+## Names, models and baked light
 
 ### Names, places and metadata
 
@@ -433,7 +435,7 @@ Each lightmapped face is drawn unlit, as its texture times its lightmap times th
 
 A model entity whose `vertex_light` key names an entry of the baked lighting's vertex light is drawn unlit by it:
 
-- Each surface with a second UV set takes the color its U coordinate counts to, times the world's `lightmap_gain`.
+- On a surface with a second UV set, each vertex takes the color whose index is its U, times the world's `lightmap_gain`.
   Surfaces without one keep the scene's light.
 - The light of every such model sits in one texture, which a shader made from each material reads at the instance's `light_offset`.
   So the props of one model share its mesh, and Godot draws them in one call.

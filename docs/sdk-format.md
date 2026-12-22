@@ -36,7 +36,7 @@ The template then has:
 my-game/
   sdk.toml          the manifest below
   fgd/              entity definitions the manifest lists
-  plugins/<id>.wasm one file per id in `plugins`
+  plugins/<id>.wasm one file per id in the plugins key
   samples/*.mcmap   example maps; the SDK Manager's Test button opens the first one
   convert/<sdk>.toml rules for turning another SDK's maps into this one's (see Converting maps)
   logo.png          or logo.jpg, shown on the SDK's card; 460 by 215 pixels fits best

@@ -150,7 +150,7 @@ Values arrive filled in and clamped to their ranges, so a plugin never sees a mi
 Make the output around the origin.
 The editor places it at the selection's center, or where the cursor last was in a 2D view.
 
-Every command, import and export also gets a `context`: the grid size, the material picked in the browser, and `game`, the SDK's name.
+Every command, import and export also gets a `context`: the grid size, the current material, and `game`, the SDK's name.
 The Quake plugin writes `game` as the game a `.map` is for.
 
 ### Brushes
@@ -164,7 +164,7 @@ Describe a brush in one of two ways:
 
 - **Materials on a hull:** every face gets the hull's material.
   A `surface` hint gives its own material to faces that point within about 8 degrees of its direction.
-- **An empty material** means the material picked in the browser.
+- **An empty material** means the current material.
 
 ### Face attributes
 
@@ -292,7 +292,7 @@ Set `materials` in the manifest to list materials yourself, in place of the plai
 
 Each material has a name, which faces store and engine importers look up, and a preview: a picture's path in the asset folders, or an sRGB color.
 
-- **Folders:** the Materials panel groups materials by the part of the name before the first `/`.
+- **Folders:** the Materials tab groups materials by the part of the name before the first `/`.
   When names carry no folder, such as Quake's WAD textures, set `folder` instead; the Quake plugin gives each WAD its own.
 - **Your own pictures:** return them in `pixels`.
   You may shrink them to save memory; then set `size` to the texture's real width and height, because texture scales and offsets count real texels.

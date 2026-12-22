@@ -170,7 +170,7 @@ Some other messages, and what to do:
 | **A brush takes a spatial shader** | This is a sky shader: put it on the sky |
 | **The world takes a sky shader** | This is a shader for blocks: put it on a block |
 | **not canvas_item** or **not particles** | Look for another shader |
-| **hint_color is from Godot 3; use source_color** | Change that word, in the line it names |
+| **hint_color is from Godot 3; use source_color** | Change `hint_color` to `source_color` in the line it names |
 | **Unknown variable: SCREEN_TEXTURE** | It was made for Godot 3: look for a newer one |
 
 Until it works, the 3D views show the block's own material, or the normal sky.

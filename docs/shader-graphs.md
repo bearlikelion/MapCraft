@@ -88,10 +88,10 @@ It lists the shader's uniforms in source order, under foldable `group_uniforms` 
 | A vector | A drag field per component |
 | `source_color` | A color picker, with alpha for `vec4` |
 | `sampler2D` | A material slot |
-| `hint_screen_texture` | Read only, since the renderer fills it |
+| `hint_screen_texture` | Read only, since MapCraft fills it |
 
 - **Several brushes:** an edit sets the parameter on all of them, and one they disagree on shows as mixed.
-- **Material slots:** the button shows the slot's material in the Materials panel, and the bucket puts the current material in it.
+- **Material slots:** the button shows the slot's material in the Materials tab, and the bucket puts the current material in it.
   You can also drag a material in.
   An empty slot shows the Godot default its hint gives.
 - **Changed values** have a revert button.
@@ -106,7 +106,7 @@ Materials they name load and pack into `.mcpck` like face materials.
 The shader editors take the place of the views.
 Tabs at the top switch between **Viewport**, **Material**, **Shader Graph** and **Script**, and switching keeps unsaved work.
 
-Open them from **File > Export > Shader Editor…**, from **Shader Material** in the Materials panel, or by clicking a shader in the Shaders list.
+Open them from **File > Export > Shader Editor…**, from **Shader Material** in the Materials tab, or by clicking a shader in the Shaders list.
 
 - Save and Save As save the map from the Script tab, and the open document from the Shader Graph and Material tabs.
   Their shortcuts work while you type.
@@ -175,7 +175,7 @@ The views are a preview: the game draws the whole shader, and the views draw mos
 
 ### What the views draw
 
-| Kind | Drawn |
+| In the shader | What the views draw |
 |---|---|
 | `spatial` | `fragment()`, with `ALBEDO` in simple shading plus `EMISSION`; `render_mode unshaded` leaves the shading out |
 | `light()` | Once, for the light the views shade with, on top of the same soft light in the shadows; it takes the place of the simple shading |

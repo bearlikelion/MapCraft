@@ -140,7 +140,7 @@ Importing a `.bsp` while the map uses the SurfsUp SDK converts it as it comes in
 - `func_wall`, `func_brush`, doors and the other solid brush entities keep their class and keys, and the game makes each a static body that follows its `collision` and `visible` keys;
 - buy zones, bomb targets and other Counter-Strike game modes are removed.
 
-The status line counts what changed; undo once to keep the map as it came.
+The status bar counts what changed; undo once to keep the map as it came.
 
 A map already open in the Counter-Strike: Source SDK converts the same way: **File > Switch SDK…**, then **Convert** beside SurfsUp.
 
@@ -225,7 +225,7 @@ An `env_fog_controller` with fog enabled adds depth fog with its color, start, e
   A prop whose flags turn that light off keeps the scene's light.
 - An `UnlitGeneric` material, such as the colored face of a surf ramp, shows its texture as it is, with no light at all.
 - A `$selfillum` material keeps the scene's light and glows by its texture on top.
-- Materials that are additive or fogless, cutouts that draw one side and translucent ones that draw both keep the scene's light.
+- These keep the scene's light too: additive materials, ones without fog, cutouts that draw one side, and translucent ones that draw both.
 - Prop materials have no specular shine.
 
 ## Sky
