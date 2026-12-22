@@ -18,6 +18,7 @@ use crate::dialogs::Dialogs;
 use crate::prefs::Prefs;
 use crate::project::Project;
 use crate::tabs::{Pending, ProjectKey, Tabs, project_key};
+use crate::vertex::HandleKind;
 use crate::viewport::{Drag, Tool};
 
 #[derive(Clone, Debug, Default)]
@@ -1344,7 +1345,12 @@ impl MapCraftApp {
                 let label = crate::shortcuts::actions().find(|a| a.0 == id).map_or("", |a| a.1);
                 let pressed = self.chord(id).split(',').map(str::trim).find(|c| crate::shortcuts::parse(c) == Some(sc)).unwrap_or_default().to_string();
                 self.note_key(pressed, label);
-                self.run_action(id);
+                if tab && id == "tool.vertex" {
+                    // Tab comes back to the mode it left, as in Blender.
+                    self.set_tool(Tool::Vertex);
+                } else {
+                    self.run_action(id);
+                }
             }
         }
         for (key, id) in [(egui::Key::Minus, "view.grid_smaller"), (egui::Key::Equals, "view.grid_larger"), (egui::Key::Plus, "view.grid_larger")] {
@@ -1424,7 +1430,7 @@ impl MapCraftApp {
             "tool.block" => Some(Tool::Block),
             "tool.entity" => Some(Tool::Entity),
             "tool.clip" => Some(Tool::Clip),
-            "tool.vertex" => Some(Tool::Vertex),
+            "tool.vertex" | "tool.edge" => Some(Tool::Vertex),
             "tool.face" => Some(Tool::Face),
             "tool.sculpt" => Some(Tool::Sculpt),
             "tool.path" => Some(Tool::Path),
@@ -1432,6 +1438,9 @@ impl MapCraftApp {
         };
         if let Some(t) = tool {
             self.set_tool(t);
+            if t == Tool::Vertex {
+                self.set_component_mode(if id == "tool.edge" { HandleKind::Edge } else { HandleKind::Vertex });
+            }
             return;
         }
         use mapcraft_engine::SculptMode as M;
@@ -2794,7 +2803,7 @@ impl eframe::App for MapCraftApp {
         }
         egui::Panel::left("left").resizable(true).default_size(260.0).show(ui, |ui| self.left_panel(ui));
         if !self.shader_editor.is_active() && !self.logic.active {
-            egui::Panel::left("tools").resizable(false).exact_size(44.0).show(ui, |ui| self.tool_palette(ui));
+            egui::Panel::left("tools").resizable(false).exact_size(42.0).show(ui, |ui| egui::ScrollArea::vertical().show(ui, |ui| self.tool_palette(ui)));
         }
         egui::Panel::right("inspector").resizable(true).default_size(300.0).min_size(240.0).show(ui, |ui| self.inspector(ui));
         egui::CentralPanel::no_frame().show(ui, |ui| {

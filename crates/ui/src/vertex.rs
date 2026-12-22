@@ -256,7 +256,11 @@ impl MapCraftApp {
     }
 
     /// Switches mode, keeping the components whose corners were all selected (Blender's rule).
-    fn set_component_mode(&mut self, mode: HandleKind) {
+    pub(crate) fn set_component_mode(&mut self, mode: HandleKind) {
+        // Filtering again would add the edges between two picked ones.
+        if mode == self.vertex.mode {
+            return;
+        }
         let corners = self.selected_corners();
         let held = |c: &Component| corners.iter().any(|(b, set)| *b == c.brush && c.corners.iter().all(|p| set.iter().any(|q| q.distance_squared(*p) < 1e-4)));
         self.vertex.selected = self.components().into_iter().filter(|c| c.kind == mode && held(c)).collect();
@@ -265,7 +269,7 @@ impl MapCraftApp {
 
     pub(crate) fn vertex_action(&mut self, id: &str) {
         if self.tool != Tool::Vertex {
-            self.run_action("tool.vertex");
+            self.set_tool(Tool::Vertex);
         }
         match id {
             "vertex.mode_vertex" => self.set_component_mode(HandleKind::Vertex),

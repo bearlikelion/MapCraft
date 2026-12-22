@@ -37,7 +37,7 @@ Press `F3` (**Edit > Search Commands**), type part of the name, such as `drop` o
 > [!NOTE]
 > Some keys mean something else in one place, and win there:
 > - the UV editor's keys, with the mouse over a UV editor;
-> - the Vertex tool's keys, in the Vertex tool;
+> - the Vertex tool's keys, in the Vertex and Edge tools;
 > - `Delete`, which takes back the last point in the Clip tool.
 
 ## Show your keys on screen
@@ -114,6 +114,7 @@ The tables come from the editor itself, so they match the version this page was 
 | Entity Tool | `N` |
 | Clip Tool | `C` |
 | Vertex Tool | `V` |
+| Edge Tool | `Shift+E` |
 | Face Tool | `Shift+F` |
 | Sculpt Tool | `D` |
 | Path Tool | `P` |
@@ -392,7 +393,7 @@ These cannot be rebound.
 | Nudge a copy of the selection, leaving the original | `Ctrl+Arrow keys` |
 | Move a copy of the selection, leaving the original | `Ctrl+Drag` |
 | Pick a face from the Select or Move tool | `Shift+Click in the 3D view` |
-| Select the loop of edges through an edge in the Vertex tool's edge mode | `Double-click the edge` |
+| Select the loop of edges through an edge in the Edge tool | `Double-click the edge` |
 | Select the loop of faces through a face in the Face tool, across its edge nearest the pointer | `Double-click the face` |
 | Orbit the 3D camera around the point under the pointer | `Alt+Right Drag` |
 
@@ -407,6 +408,7 @@ These actions change when you pick a preset; everything else keeps the keys abov
 | Entity Tool | `Shift+E` | *none* | `N` |
 | Clip Tool | `Shift+X` | `C` | `C` |
 | Vertex Tool | `Shift+V` | `V` | `Tab, V` |
+| Edge Tool | `Alt+E` | `Shift+E` | `Shift+E` |
 | Face Tool | `Shift+A` | `Shift+F` | `Shift+F` |
 | Carve | `Ctrl+Shift+C` | `Ctrl+K` | `Ctrl+Shift+C` |
 | Hollow | `Ctrl+H` | `Ctrl+Shift+K` | `Ctrl+H` |

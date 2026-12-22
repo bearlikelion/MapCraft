@@ -141,7 +141,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "tool.face" | "vertex.mode_face" => "face",
         "tool.sculpt" => "mountains",
         "tool.path" => "itinerary",
-        "vertex.mode_edge" => "edge",
+        "tool.edge" | "vertex.mode_edge" => "edge",
         "vertex.merge" | "vertex.merge_by_distance" | "face.merge" => "arrow_merge",
         "tools.merge" => "boolean_union",
         "vertex.bevel" => "bevel",

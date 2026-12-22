@@ -1292,6 +1292,52 @@ fn vertex_tool_bevels_edges_and_merges_corners() {
     assert!(merged.iter().any(|v| v.distance(DVec3::new(32.0, 32.0, 64.0)) < 1e-6));
 }
 
+#[test]
+fn the_edge_and_vertex_tools_each_give_their_own_handles() {
+    use egui_kittest::kittest::NodeT;
+    use mapcraft_geom::{Aabb, DVec3};
+    let (mut h, _settings) = editor();
+    let id = h.state_mut().session_for_test().create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+    h.run_steps(2);
+    let lit = |h: &Harness<MapCraftApp>| {
+        let on = |label| h.query_all_by_label(label).any(|n| n.rect().width() == 32.0 && n.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True));
+        ["Vertex", "Edge", "Face"].into_iter().filter(|l| on(l)).collect::<Vec<_>>()
+    };
+    let none = Modifiers::NONE;
+    key_with(&mut h, egui::Key::E, Modifiers::SHIFT);
+    assert_eq!((h.state().tool_for_test().as_str(), lit(&h)), ("Vertex", vec!["Edge"]), "Shift+E picks edges");
+    assert!(h.state().hint_for_test().starts_with("Click or box select edges"), "{}", h.state().hint_for_test());
+    for (key, want) in
+        [(egui::Key::Num1, "Vertex"), (egui::Key::Num2, "Edge"), (egui::Key::Num3, "Vertex"), (egui::Key::Num2, "Edge"), (egui::Key::V, "Vertex")]
+    {
+        key_with(&mut h, key, none);
+        assert_eq!(lit(&h), [want], "after {key:?}");
+    }
+
+    let side = 3;
+    let top = |h: &Harness<MapCraftApp>, x| h.state().screen_for_test(side, DVec3::new(x, 32.0, 64.0));
+    let (left, right) = (top(&h, 0.0), top(&h, 64.0));
+    let bevel = |h: &mut Harness<MapCraftApp>, x| {
+        let at = h.state().screen_for_test(side, DVec3::new(x, 32.0, 48.0));
+        h.hover_at(at);
+        h.run_steps(1);
+        h.state_mut().run_command_for_test("vertex.bevel");
+        click(h, at);
+        let faces = h.state_mut().session_for_test().map.get(id).unwrap().kind.brush().unwrap().faces.len();
+        h.state_mut().run_command_for_test("edit.undo");
+        h.run_steps(2);
+        faces
+    };
+    click(&mut h, left);
+    h.state_mut().run_command_for_test("tool.edge");
+    assert_eq!(bevel(&mut h, 0.0), 7, "the edge between two picked corners stays picked");
+
+    click(&mut h, left);
+    drag_with(&mut h, right, right, Modifiers::SHIFT);
+    h.state_mut().run_command_for_test("tool.edge");
+    assert_eq!(bevel(&mut h, 32.0), 8, "pressing Edge again leaves the two picked edges alone");
+}
+
 /// Flying fast holds Shift, which turns the wheel into a sideways scroll; it still sets the fly speed.
 #[test]
 fn shift_scroll_while_flying_changes_the_fly_speed() {
@@ -2852,6 +2898,14 @@ fn the_blender_preset_grabs_turns_and_toggles_the_vertex_tool() {
         h.run_steps(3);
         assert_eq!(h.state().tool_for_test(), want, "Tab goes in and out of the Vertex tool without egui taking the focus");
     }
+    h.state_mut().run_command_for_test("tool.edge");
+    for _ in 0..2 {
+        h.key_press(egui::Key::Tab);
+        h.run_steps(3);
+    }
+    assert!(h.state().hint_for_test().starts_with("Click or box select edges"), "Tab comes back to edges: {}", h.state().hint_for_test());
+    h.key_press(egui::Key::Tab);
+    h.run_steps(3);
     h.key_press(egui::Key::X);
     h.run_steps(2);
     assert_eq!(h.state().node_count_for_test(), 1, "X deletes");

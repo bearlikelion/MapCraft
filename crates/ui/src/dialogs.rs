@@ -468,7 +468,7 @@ impl MapCraftApp {
                 ("Nudge a copy of the selection, leaving the original", "Ctrl+Arrow keys"),
                 ("Move a copy of the selection, leaving the original", "Ctrl+Drag"),
                 ("Pick a face from the Select or Move tool", "Shift+Click in the 3D view"),
-                ("Select the loop of edges through an edge in the Vertex tool's edge mode", "Double-click the edge"),
+                ("Select the loop of edges through an edge in the Edge tool", "Double-click the edge"),
                 ("Select the loop of faces through a face in the Face tool, across its edge nearest the pointer", "Double-click the face"),
                 ("Orbit the 3D camera around the point under the pointer", "Alt+Right Drag"),
             ];

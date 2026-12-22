@@ -62,6 +62,7 @@ impl Preset {
                 ("tool.entity", "Shift+E"),
                 ("tool.clip", "Shift+X"),
                 ("tool.vertex", "Shift+V"),
+                ("tool.edge", "Alt+E"),
                 ("tool.face", "Shift+A"),
             ],
             Preset::TrenchBroom => &[
@@ -224,6 +225,7 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("tool.entity", "Entity Tool", "N"),
     ("tool.clip", "Clip Tool", "C"),
     ("tool.vertex", "Vertex Tool", "V"),
+    ("tool.edge", "Edge Tool", "Shift+E"),
     ("tool.face", "Face Tool", "Shift+F"),
     ("tool.sculpt", "Sculpt Tool", "D"),
     ("tool.path", "Path Tool", "P"),

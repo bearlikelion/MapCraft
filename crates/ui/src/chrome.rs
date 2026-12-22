@@ -11,6 +11,7 @@ use mapcraft_render::{Camera, RenderMode, View};
 
 use crate::app::MapCraftApp;
 use crate::icons;
+use crate::vertex::HandleKind;
 use crate::viewport::{Drag, Tool};
 
 pub const BG: Color32 = Color32::from_rgb(18, 19, 22);
@@ -211,6 +212,14 @@ impl MapCraftApp {
             Tool::Clip => {
                 "Click two points, or drag a line, in any view; in the 3D view the cut runs straight into the face; double-click a face to cut along it".into()
             }
+            Tool::Vertex if self.vertex.mode == HandleKind::Edge => format!(
+                "Click or box select edges, Shift adds, double-click one for its loop; drag to move them, Shift or Alt drags up and down in the 3D view; {} bevels, {} merges, {} deletes; {} and {} switch to corners and faces",
+                self.chord("vertex.bevel"),
+                self.chord("vertex.merge"),
+                self.chord("vertex.delete"),
+                self.chord("vertex.mode_vertex"),
+                self.chord("vertex.mode_face")
+            ),
             Tool::Vertex => format!(
                 "Click or box select corners, edges or faces ({} {} {}), Shift adds, double-click an edge for its loop; drag to move them, Shift or Alt drags up and down in the 3D view; {} merges, {} bevels, {} deletes",
                 self.chord("vertex.mode_vertex"),
@@ -237,7 +246,7 @@ impl MapCraftApp {
 
     pub(crate) fn tool_palette(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
-        let tools: [(Tool, &str, &str); 12] = [
+        let tools: [(Tool, &str, &str); 13] = [
             (Tool::Select, "Select", "tool.select"),
             (Tool::Move, "Move", "tool.move"),
             (Tool::Extrude, "Extrude", "tool.extrude"),
@@ -247,18 +256,20 @@ impl MapCraftApp {
             (Tool::Entity, "Entity", "tool.entity"),
             (Tool::Clip, "Clip", "tool.clip"),
             (Tool::Vertex, "Vertex", "tool.vertex"),
+            (Tool::Vertex, "Edge", "tool.edge"),
             (Tool::Face, "Face", "tool.face"),
             (Tool::Sculpt, "Sculpt", "tool.sculpt"),
             (Tool::Path, "Path", "tool.path"),
         ];
         ui.vertical_centered(|ui| {
             for (tool, label, id) in tools {
+                let selected = self.tool == tool && (tool != Tool::Vertex || (id == "tool.edge") == (self.vertex.mode == HandleKind::Edge));
                 let chord = self.chord(id);
                 let tip = if chord.is_empty() { label.to_string() } else { format!("{label}  ({chord})") };
                 let block = tool == Tool::Block;
                 let tip = if block { format!("{tip}; right click for shapes") } else { tip };
                 let name = icons::action_icon(id).unwrap_or("help");
-                let r = IconButton::new(label, Vec2::splat(32.0), &tool_style()).selected(self.tool == tool).show(ui, |ui, rect, c| {
+                let r = IconButton::new(label, Vec2::splat(32.0), &tool_style()).selected(selected).show(ui, |ui, rect, c| {
                     icons::paint(ui, name, rect, icons::SIZE, c);
                     if block {
                         let corner = rect.right_bottom() - Vec2::splat(3.0);
