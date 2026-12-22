@@ -242,54 +242,67 @@ fn short_date(iso: &str, year: bool) -> String {
     }
 }
 
-/// The changelog page: one card per release with its `##` headings as groups, and the releases in the sidebar.
+/// The changelog page: each release with its `##` headings as groups, older ones folded, and the releases in the sidebar.
 fn changelog(releases: &[Release], ctx: &Ctx) -> String {
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_GFM;
     let mut body = String::from(
-        "<section class=\"intro l1\">\n<h1 id=\"changelog\">Changelog</h1>\n<div class=\"block-text\">\n<p>What changed in each MapCraft release, newest first.</p>\n</div>\n</section>\n",
+        "<section class=\"intro l1\">\n<h1 id=\"changelog\">Changelog</h1>\n<div class=\"block-text\">\n<p>What changed in each version of MapCraft, newest first.</p>\n</div>\n</section>\n",
     );
-    let mut nav = String::from("<div class=\"side-section changelog\">\n<p class=\"side-title\">Releases</p>\n<ul>\n");
+    let mut nav = String::from("<div class=\"side-section changelog\">\n<p class=\"side-title\">Versions</p>\n<ul>\n");
+    let latest = releases.iter().position(|r| r.date.is_some());
     for (i, r) in releases.iter().enumerate() {
         let id = esc(&r.version);
-        let when = r.date.as_deref().map_or_else(|| "Unreleased".to_string(), |d| short_date(d, false));
-        let _ = writeln!(nav, "<li><a href=\"#{id}\"><span>{id}</span><small>{when}</small></a></li>");
-        let date = r
-            .date
-            .as_deref()
-            .map_or_else(|| "<span>Unreleased</span>".to_string(), |d| format!("<time datetime=\"{}\">{}</time>", esc(d), short_date(d, true)));
-        let latest = if i == 0 && r.date.is_some() { "<span class=\"release-latest\">Latest</span>" } else { "" };
-        let _ = writeln!(
-            body,
-            "<article class=\"release\" id=\"{id}\">\n<header class=\"release-head\">\n<p class=\"release-meta\">{date}{latest}</p>\n<h2><a href=\"#{id}\">MapCraft {}</a></h2>",
-            esc(r.version.trim_start_matches('v'))
-        );
-        if r.date.is_some() {
-            let _ = writeln!(body, "<a class=\"release-link\" href=\"{}/releases/tag/{id}\">Downloads</a>", ctx.repo);
-        }
-        body.push_str("</header>\n<div class=\"release-body\">\n");
-        let mut groups: Vec<(String, String)> = Vec::new();
-        for line in r.text.lines() {
+        let number = esc(r.version.trim_start_matches('v'));
+        // A version that never got its own tag came out with the next one that did.
+        let with = releases.iter().take(i).rev().find(|n| n.date.is_some()).map(|n| n.version.trim_start_matches('v'));
+        let (short, long) = match (r.date.as_deref(), with) {
+            (Some(d), _) => (short_date(d, false), format!("<time datetime=\"{}\">{}</time>", esc(d), short_date(d, true))),
+            (None, Some(v)) => (format!("in {}", esc(v)), format!("Released with {}", esc(v))),
+            (None, None) => ("Not out yet".to_string(), "Not out yet".to_string()),
+        };
+        let _ = writeln!(nav, "<li><a href=\"#{id}\"><span>{number}</span><small>{short}</small></a></li>");
+        let mut groups: Vec<(&str, String)> = Vec::new();
+        for line in r.text.lines().filter(|l| !l.starts_with("# ")) {
             if let Some(h) = line.strip_prefix("## ") {
-                groups.push((h.trim().to_string(), String::new()));
-            } else if !line.starts_with("# ") {
-                if groups.is_empty() {
-                    groups.push((String::new(), String::new()));
-                }
-                if let Some((_, text)) = groups.last_mut() {
-                    text.push_str(line);
-                    text.push('\n');
-                }
+                groups.push((h.trim(), String::new()));
+                continue;
+            }
+            if groups.is_empty() {
+                groups.push(("", String::new()));
+            }
+            if let Some((_, text)) = groups.last_mut() {
+                text.push_str(line);
+                text.push('\n');
             }
         }
-        for (name, text) in groups.iter().filter(|(_, t)| !t.trim().is_empty()) {
+        groups.retain(|(_, text)| !text.trim().is_empty());
+        // Folding one or two lines would only hide them.
+        let changes = r.text.lines().filter(|l| l.starts_with("- ")).count();
+        let open = if latest.is_none_or(|l| i <= l) || changes < 3 { " open" } else { "" };
+        let newest = if latest == Some(i) { " <b>Latest</b>" } else { "" };
+        let areas: Vec<&str> = groups.iter().map(|(name, _)| *name).filter(|n| !n.is_empty() && *n != "Other").collect();
+        let _ = writeln!(
+            body,
+            "<details class=\"release\" id=\"{id}\"{open}>\n<summary><h2>{number}</h2><span class=\"release-meta\">{long}{newest}</span><small>{}</small></summary>",
+            esc(&areas.join(", "))
+        );
+        for (name, text) in &groups {
             body.push_str("<section class=\"change-group\">\n");
             if !name.is_empty() {
                 let _ = writeln!(body, "<h3>{}</h3>", esc(name));
             }
-            html::push_html(&mut body, Parser::new_ext(text, opts));
-            body.push_str("</section>\n");
+            body.push_str("<div>\n");
+            let events = Parser::new_ext(text, opts).map(|ev| match ev {
+                Event::Code(code) => keys(&code).map_or(Event::Code(code), |k| Event::InlineHtml(k.into())),
+                ev => ev,
+            });
+            html::push_html(&mut body, events);
+            body.push_str("</div>\n</section>\n");
         }
-        body.push_str("</div>\n</article>\n");
+        if r.date.is_some() {
+            let _ = writeln!(body, "<p class=\"release-link\"><a href=\"{}/releases/tag/{id}\">Download MapCraft {number}</a></p>", ctx.repo);
+        }
+        body.push_str("</details>\n");
     }
     nav.push_str("</ul>\n</div>\n");
     let p = page("patchnotes".into(), "changelog/index.html".into(), "Changelog", String::new(), "# Changelog".into());
@@ -738,7 +751,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
     }
     let siblings: Vec<&Page> = ctx.pages.iter().filter(|q| q.section == p.section && !q.link_only).collect();
     let summary = match (own_nav.is_empty(), siblings.len() > 1) {
-        (false, _) => "Releases".to_string(),
+        (false, _) => "Versions".to_string(),
         (true, true) => format!("{} pages", p.section.replace("For developers", "Developer")),
         (true, false) => {
             nav = format!("<p class=\"side-title\">On this page</p>\n{toc}");
@@ -828,10 +841,10 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 		addEventListener("scroll", mark, {{ passive: true }});
 		mark();
 	}}
-	// A link into the folded reference part opens it first.
+	// A link to something folded opens it first.
 	const unfold = () => {{
 		const at = document.getElementById(decodeURIComponent(location.hash.slice(1)));
-		const fold = at && at.closest("details.more");
+		const fold = at && at.closest("details");
 		if (fold && !fold.open) {{ fold.open = true; at.scrollIntoView(); }}
 	}};
 	addEventListener("hashchange", unfold);
@@ -1204,19 +1217,25 @@ mod tests {
     }
 
     #[test]
-    fn changelog_cards_releases_newest_first() {
+    fn changelog_lists_releases_newest_first() {
         let rel = |v: &str, date: Option<&str>, text: &str| Release { version: v.into(), date: date.map(Into::into), text: text.into() };
-        let mut list = vec![rel("v0.4.9", Some("2026-11-06"), "# MapCraft Update\n\n## Maps\n\n- **New Feature:** Fog.\n"), rel("v0.4.10", None, "- Loose.\n")];
+        let mut list = vec![
+            rel("v0.4.8", None, "- Late.\n"),
+            rel("v0.4.9", Some("2026-11-06"), "# MapCraft Update\n\n## Maps\n\n- **New Feature:** Fog, on `F`.\n"),
+            rel("v0.4.10", None, "- Loose.\n"),
+        ];
         list.sort_by_key(|r| std::cmp::Reverse(version_key(&r.version)));
         assert_eq!(list[0].version, "v0.4.10");
         let pages = vec![];
         let html = changelog(&list, &Ctx { root: Path::new("."), pages: &pages, repo: "https://github.com/o/r" });
         assert!(html.find("id=\"v0.4.10\"").unwrap_or(usize::MAX) < html.find("id=\"v0.4.9\"").unwrap_or(0));
-        assert!(html.contains("<h3>Maps</h3>\n<ul>\n<li><strong>New Feature:</strong> Fog.</li>"));
+        assert!(html.contains("<h3>Maps</h3>\n<div>\n<ul>\n<li><strong>New Feature:</strong> Fog, on <span class=\"keys\"><kbd>F</kbd></span>.</li>"));
         assert!(html.contains("<time datetime=\"2026-11-06\">Nov 6, 2026</time>"));
         assert!(html.contains("https://github.com/o/r/releases/tag/v0.4.9"));
         assert!(!html.contains("MapCraft Update"));
-        assert!(!html.contains("release-latest"));
+        assert!(html.contains("id=\"v0.4.10\" open>\n<summary><h2>0.4.10</h2><span class=\"release-meta\">Not out yet<"));
+        assert!(html.contains("id=\"v0.4.9\" open>") && html.contains("<b>Latest</b></span><small>Maps</small>"));
+        assert!(html.contains("id=\"v0.4.8\" open>\n<summary><h2>0.4.8</h2><span class=\"release-meta\">Released with 0.4.9<"));
         assert_eq!(short_date("2026-13-01", true), "2026-13-01");
     }
 
