@@ -1,5 +1,5 @@
 //! Builds the MapCraft website: copies `site/`, then renders the tutorial in `docs/tutorial/`, the
-//! guide in `docs/guide/`, the technical docs in `docs/`, `godot/README.md` and the changelog from
+//! guide in `docs/guide/`, the developer docs in `docs/`, `godot/README.md` and the changelog from
 //! `patchnotes/`.
 //!
 //! `cargo run --manifest-path site/gen/Cargo.toml -- [--out DIR] [--sync]`
@@ -23,7 +23,7 @@ type Result<T> = std::result::Result<T, String>;
 const DEFAULT_REPO: &str = "https://github.com/bearlikelion/MapCraft";
 const SHORTCUTS_START: &str = "<!-- shortcuts:start -->";
 const SHORTCUTS_END: &str = "<!-- shortcuts:end -->";
-const SECTIONS: [&str; 3] = ["Tutorial", "Guide", "Technical"];
+const SECTIONS: [&str; 3] = ["Tutorial", "Guide", "For developers"];
 /// Folders whose `img/` is copied beside their pages.
 const IMAGES: [(&str, &str); 3] = [("docs/tutorial", "tutorial"), ("docs/guide", "guide"), ("docs", "technical")];
 /// The header's search box; `search.js` fills its results from `search-index.js`.
@@ -106,14 +106,14 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-/// Every page in sidebar order: the tutorial, the guide, then the technical docs.
+/// Every page in sidebar order: the tutorial, the guide, then the developer docs.
 fn collect(root: &Path) -> Result<Vec<Page>> {
     let guide = md_files(&root.join("docs/guide"))?.into_iter().map(|n| format!("docs/guide/{n}")).collect();
     let mut technical: Vec<String> = md_files(&root.join("docs"))?.into_iter().map(|n| format!("docs/{n}")).collect();
     technical.push("godot/README.md".into());
     let mut pages = section(root, "Tutorial", "docs/tutorial/README.md", "tutorial", Vec::new())?;
     pages.extend(section(root, "Guide", "docs/guide/README.md", "guide", guide)?);
-    pages.extend(section(root, "Technical", "docs/README.md", "technical", technical)?);
+    pages.extend(section(root, "For developers", "docs/README.md", "technical", technical)?);
     // A section index that links another section's front page under one of its groups lists it there too.
     let fronts: Vec<(String, String, String)> =
         pages.iter().filter(|p| p.out.ends_with("/index.html") && !p.link_only).map(|p| (p.src.clone(), p.out.clone(), p.title.clone())).collect();
@@ -660,8 +660,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
     // Each section has its own sidebar; the header switches between them.
     for section in SECTIONS.into_iter().filter(|s| *s == p.section && own_nav.is_empty()) {
         let class = section.to_lowercase();
-        let note = if section == "Technical" { "<span class=\"side-note\">optional</span>" } else { "" };
-        let _ = writeln!(nav, "<div class=\"side-section {class}\">\n<p class=\"side-title\">{section}{note}</p>");
+        let _ = writeln!(nav, "<div class=\"side-section {class}\">\n<p class=\"side-title\">{section}</p>");
         let mut group: Option<&str> = None;
         for q in ctx.pages.iter().filter(|q| q.section == section) {
             if group != Some(q.group.as_str()) {
@@ -686,7 +685,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
     let siblings: Vec<&Page> = ctx.pages.iter().filter(|q| q.section == p.section && !q.link_only).collect();
     let summary = match (own_nav.is_empty(), siblings.len() > 1) {
         (false, _) => "Releases".to_string(),
-        (true, true) => format!("{} pages", p.section),
+        (true, true) => format!("{} pages", p.section.replace("For developers", "Developer")),
         (true, false) => {
             nav = format!("<p class=\"side-title\">On this page</p>\n{toc}");
             "On this page".to_string()
@@ -737,7 +736,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 			<a class="opt" href="{base}index.html#download">Download</a>
 			<a href="{base}tutorial/index.html"{tutorial}>Tutorial</a>
 			<a href="{base}guide/index.html"{guide}>Guide</a>
-			<a href="{base}technical/index.html"{technical}>Technical</a>
+			<a href="{base}technical/index.html"{technical}>For developers</a>
 			<a href="{base}changelog/index.html"{changelog}>Changelog</a>
 			<a href="{repo}">GitHub</a>
 		</nav>
@@ -788,7 +787,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
         kind = p.section.to_lowercase(),
         tutorial = current("Tutorial"),
         guide = current("Guide"),
-        technical = current("Technical"),
+        technical = current("For developers"),
         changelog = current("Changelog"),
     )
 }
@@ -1121,7 +1120,7 @@ mod tests {
 
     #[test]
     fn links_resolve() {
-        let pages = vec![page("docs/plugin-api.md".into(), "technical/plugin-api.html".into(), "Technical", String::new(), "# Plugin API".into())];
+        let pages = vec![page("docs/plugin-api.md".into(), "technical/plugin-api.html".into(), "For developers", String::new(), "# Plugin API".into())];
         let ctx = Ctx { root: Path::new("."), pages: &pages, repo: "https://github.com/o/r" };
         assert_eq!(link("../plugin-api.md#imports", "docs/guide/x.md", "guide/x.html", &ctx), "../technical/plugin-api.html#imports");
         assert_eq!(link("../wit/plugin.wit", "docs/plugin-api.md", "technical/plugin-api.html", &ctx), "https://github.com/o/r/blob/main/wit/plugin.wit");

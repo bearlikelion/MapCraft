@@ -5,7 +5,7 @@
 A free, open-source level editor for brush-based maps, in the style of Hammer and TrenchBroom, with a Godot-style scene tree, inspector and prefabs.
 It runs on Windows, macOS and Linux, and it is written in pure Rust.
 
-**[mapcraft.site](https://mapcraft.site)** has the downloads, a [tutorial](https://mapcraft.site/tutorial/) for people who have never made a map, the [user guide](https://mapcraft.site/guide/) and the [technical docs](https://mapcraft.site/technical/).
+**[mapcraft.site](https://mapcraft.site)** has the downloads, a [tutorial](https://mapcraft.site/tutorial/) for people who have never made a map, the [user guide](https://mapcraft.site/guide/) and the [docs for developers](https://mapcraft.site/technical/).
 
 ![The MapCraft editor: the scene tree, the tool column, the 3D, Top, Front and Side views of a surf course, and the inspector](docs/guide/img/editor-overview.webp)
 

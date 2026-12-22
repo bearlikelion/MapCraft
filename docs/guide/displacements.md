@@ -155,7 +155,7 @@ These are the settings of Godot's FastNoiseLite, and every change shows right aw
 
 ### In the game
 
-- Godot draws the blend as the views do, when both materials are plain; the technical [Godot addon](../../godot/README.md#blended-terrain) page has the exact rules.
+- Godot draws the blend as the views do, when both materials are plain; the [Godot addon](../../godot/README.md#blended-terrain) page has the exact rules.
 - Counter-Strike: Source needs a special material for it; see [Counter-Strike: Source](cstrike.md#terrain).
 - Sides with the same two materials join smoothly.
   Next to another material there is a hard edge.

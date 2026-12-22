@@ -1,4 +1,4 @@
-# Technical docs
+# For developers
 
 These pages are for when you want to go deeper than making maps: build MapCraft from source, add a game to it, write plugins, or read `.mcmap` files in your own tools.
 If you only want to make maps, start with the [user guide](guide/README.md).

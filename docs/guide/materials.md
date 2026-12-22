@@ -250,6 +250,6 @@ A side's `contents` flags, in games that have them, never carry over.
 
 ### Anti-tiling
 
-- The views and the Godot game draw the same patches in the same places; the few exceptions are in the technical [Godot addon](../../godot/README.md#anti-tiling) page.
+- The views and the Godot game draw the same patches in the same places; the few exceptions are in the [Godot addon](../../godot/README.md#anti-tiling) page.
 - Pixel art textures always use **Variation**, and the inspector says so.
 - Source and Quake cannot show it, so those faces export plain.

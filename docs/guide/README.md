@@ -85,7 +85,7 @@ Hover any button to see its name and its key.
 ## Look it up
 
 - [Keyboard shortcuts](shortcuts.md): every key, and how to change them.
-- [Technical docs](../README.md): file formats, plugins and building MapCraft; you do not need them to make maps.
+- [For developers](../README.md): file formats, plugins and building MapCraft; you do not need them to make maps.
 
 ## How do I...?
 
