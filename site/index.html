@@ -44,7 +44,7 @@
 		<div class="pitch">
 			<h1 aria-label="MapCraft"><svg viewBox="32 48 192 160" aria-hidden="true"><path fill="#C46A16" d="M32 64h48l16-16H48zM160 64h48l16-16h-48z"/><path fill="#9A5210" d="M208 64v144l16-16V48zM80 120v88l16-16v-88z"/><path fill="#9AA1AC" d="M80 64l40 64 16-16-40-64z"/><path fill="#5E6570" d="M160 120l-40 64 16-16 40-64z"/><path fill="#F28C28" d="M32 64h48v144H32zM160 64h48v144h-48z"/><path fill="#D6DAE0" d="M80 64l40 64v56l-40-64zM160 64l-40 64v56l40-64z"/></svg><span>M</span>apCraft</h1>
 			<p>Build game levels out of solid blocks, then play them.</p>
-			<p>Free and open source.</p>
+			<p>A free, open-source level editor.</p>
 		</div>
 		<div class="get" id="download">
 			<h2>Download <span id="dl-tag">latest</span></h2>
@@ -63,7 +63,7 @@
 				</a></li>
 				<li><a class="dl-btn" data-asset="MapCraft-godot-addon.zip" data-repo-path="/releases/latest/download/MapCraft-godot-addon.zip">
 					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zm2 1.3v6.5l6 3v-6.5zm14 0-6 3v6.5l6-3zM12 5.2 6.3 8 12 10.9 17.7 8z"/></svg>
-					<b>Godot addon</b><small>For Godot 4.4+</small>
+					<b>Godot addon</b><small>For Godot 4.4+ games</small>
 				</a></li>
 			</ul>
 			<p class="get-notes"><a id="dl-notes" data-repo-path="/releases/latest">Release notes</a><span id="dl-age" hidden></span></p>
@@ -89,75 +89,75 @@
 	</figure>
 	<div class="block-text key">
 		<ol>
-			<li><strong>Scene tree</strong> Everything in your map.</li>
-			<li><strong>3D view</strong> Fly through it, lit.</li>
-			<li><strong>Top, Front, Side</strong> Draw on a grid.</li>
-			<li><strong>Inspector</strong> Change what you selected.</li>
+			<li><strong>Scene tree</strong> Your whole map as a list.</li>
+			<li><strong>3D view</strong> Fly through your map.</li>
+			<li><strong>Top, Front, Side</strong> Draw blocks on a grid.</li>
+			<li><strong>Inspector</strong> Change what you select.</li>
 			<li><strong>Materials</strong> Your game's textures.</li>
 		</ol>
 	</div>
 	<dl class="does" aria-label="What MapCraft does">
-		<div><dt><a href="guide/tools.html">Brush tools</a></dt><dd>Clip, carve, hollow and merge.</dd></div>
-		<div><dt><a href="guide/vertex.html">Vertex tool</a></dt><dd>Move corners and edges.</dd></div>
-		<div><dt><a href="guide/curves.html">Curves</a></dt><dd>Sweep roads, pipes and arches.</dd></div>
-		<div><dt><a href="guide/displacements.html">Terrain</a></dt><dd>Sculpt it, or load a heightmap.</dd></div>
-		<div><dt><a href="guide/surf.html">Surf ramps and bhop</a></dt><dd>Change them at any time.</dd></div>
-		<div><dt><a href="guide/prefabs.html">Prefabs and mirrors</a></dt><dd>Every copy follows.</dd></div>
-		<div><dt><a href="guide/views.html#change-how-the-3d-view-looks">Lighting</a></dt><dd>See sun and lights as you build.</dd></div>
+		<div><dt><a href="guide/tools.html">Brush tools</a></dt><dd>Clip, carve, hollow and merge blocks.</dd></div>
+		<div><dt><a href="guide/vertex.html">Vertex tool</a></dt><dd>Move a block's corners and edges.</dd></div>
+		<div><dt><a href="guide/curves.html">Curves</a></dt><dd>Build roads, pipes and arches.</dd></div>
+		<div><dt><a href="guide/displacements.html">Terrain</a></dt><dd>Sculpt hills, or load a heightmap.</dd></div>
+		<div><dt><a href="guide/surf.html">Surf ramps and bhop</a></dt><dd>Change their settings at any time.</dd></div>
+		<div><dt><a href="guide/prefabs.html">Prefabs and mirrors</a></dt><dd>Change one, and every copy follows.</dd></div>
+		<div><dt><a href="guide/views.html#change-how-the-3d-view-looks">Lighting</a></dt><dd>See the sun and lights as you build.</dd></div>
 		<div><dt><a href="guide/shortcuts.html#change-a-shortcut">Key layouts</a></dt><dd>Hammer, TrenchBroom or Blender.</dd></div>
 	</dl>
 </section>
 
 <section class="part" id="games" aria-labelledby="games-title">
 	<h2 id="games-title">One editor, many games</h2>
-	<p class="lead">An <a href="guide/sdks-and-plugins.html">SDK</a> teaches MapCraft one game: its entities, its textures and how to play your map. Install one with a click.</p>
+	<p class="lead">An <a href="guide/sdks-and-plugins.html">SDK</a> teaches MapCraft about one game: its objects, textures and map files. You install SDKs from inside MapCraft.</p>
 	<dl class="games">
-		<div><dt>SurfsUp</dt><dd>Surf ramps, timer zones and Play in SurfsUp</dd></div>
-		<div><dt>Counter-Strike: Source</dt><dd><code>.vmf</code> files, vbsp and vrad compiles</dd></div>
-		<div><dt>Quake</dt><dd><code>.map</code> files, WAD textures, ericw-tools</dd></div>
-		<div><dt>Quake III Arena</dt><dd><code>.map</code> files, pk3 textures, q3map2</dd></div>
-		<div><dt>EverQuest</dt><dd>Zone import with textures and lights</dd></div>
-		<div><dt>Serious Sam HD</dt><dd>World import with enemies and items</dd></div>
-		<div><dt>Generic Map</dt><dd><code>.map</code> files for any other game</dd></div>
+		<div><dt>SurfsUp</dt><dd>Surf ramps, timer zones and one key to play</dd></div>
+		<div><dt>Counter-Strike: Source</dt><dd><code>.vmf</code> files, compiled with vbsp and vrad</dd></div>
+		<div><dt>Quake</dt><dd><code>.map</code> files and WADs, compiled with ericw-tools</dd></div>
+		<div><dt>Quake III Arena</dt><dd><code>.map</code> files and pk3s, compiled with q3map2</dd></div>
+		<div><dt>EverQuest</dt><dd>Import zones with their textures and lights</dd></div>
+		<div><dt>Serious Sam HD</dt><dd>Import levels with their enemies and items</dd></div>
+		<div><dt>Any other game</dt><dd><code>.map</code> files, with the Generic Map SDK</dd></div>
 		<div><dt>Your own game</dt><dd><a href="technical/sdk-format.html">Write an SDK</a> for it</dd></div>
 	</dl>
 	<div class="windows">
 		<figure>
 			<img src="assets/sdk-quake.webp" width="1500" height="937" loading="lazy" decoding="async" alt="A Quake map open in MapCraft: plank bridges over water, a sandy beach with knights on it, and Quake's own textures and map settings in the side panels.">
-			<figcaption>Quicksand Cove, for Quake</figcaption>
+			<figcaption>Quicksand Cove, a Quake map</figcaption>
 		</figure>
 		<figure>
 			<img src="assets/sdk-quake3.webp" width="1500" height="937" loading="lazy" decoding="async" alt="A Quake III Arena room open in MapCraft: a rocket launcher selected on a block, between walls lit blue and orange.">
-			<figcaption>A test room for Quake III Arena</figcaption>
+			<figcaption>A Quake III Arena test room</figcaption>
 		</figure>
 	</div>
 </section>
 
 <section class="part" aria-labelledby="begin-title">
-	<h2 id="begin-title">Start where you are</h2>
+	<h2 id="begin-title">Where to start</h2>
 	<div class="begin">
 		<div id="tutorial">
-			<h3>New to mapping</h3>
+			<h3>New to making maps</h3>
 			<ul>
-				<li><a href="tutorial/index.html">Build your first map, step by step</a></li>
 				<li><a href="guide/installing.html">Install MapCraft</a></li>
-				<li><a href="guide/words.html">Words to know</a></li>
+				<li><a href="tutorial/index.html">Build your first map, step by step</a></li>
+				<li><a href="guide/words.html">Look up mapping words</a></li>
 			</ul>
 		</div>
 		<div>
 			<h3>From Hammer or TrenchBroom</h3>
 			<ul>
-				<li><a href="guide/cstrike.html">Open your <code>.vmf</code> files</a></li>
-				<li><a href="guide/trenchbroom.html">Open your <code>.map</code> files</a></li>
+				<li><a href="guide/cstrike.html#open-a-map-from-hammer">Open your <code>.vmf</code> files</a></li>
+				<li><a href="guide/trenchbroom.html#open-maps-from-trenchbroom">Open your <code>.map</code> files</a></li>
 				<li><a href="guide/shortcuts.html#change-a-shortcut">Keep your key layout</a></li>
 			</ul>
 		</div>
 		<div>
 			<h3>Making a Godot game</h3>
 			<ul>
-				<li><a href="technical/godot.html">Import maps with the free addon</a></li>
-				<li><a href="technical/sdk-format.html">Describe your game in an SDK</a></li>
-				<li><a href="technical/plugin-api.html">Write a plugin</a></li>
+				<li><a href="technical/godot.html">Load your maps in Godot with the free addon</a></li>
+				<li><a href="technical/sdk-format.html">Write an SDK for your game</a></li>
+				<li><a href="technical/plugin-api.html">Add features with a plugin</a></li>
 			</ul>
 		</div>
 	</div>
