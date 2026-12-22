@@ -70,10 +70,10 @@ The first three build the editor first.
 |---|---|---|
 | `packaging/appimage.sh` | `MapCraft-x86_64.AppImage` | `appimagetool` on `PATH`, or its path in `APPIMAGETOOL` |
 | `packaging/windows-zip.sh [target]` | `MapCraft-windows-x86_64.zip` | MinGW; it cross builds for `x86_64-pc-windows-gnu` unless given a target |
-| `packaging/macos-app.sh` | `MapCraft-macos.zip` | A Mac with the `aarch64-apple-darwin` and `x86_64-apple-darwin` Rust targets |
+| `packaging/macos-app.sh` | `MapCraft-macos.zip` | The `aarch64-apple-darwin` and `x86_64-apple-darwin` Rust targets; off a Mac also [osxcross](https://github.com/tpoechtrager/osxcross), with `OSXCROSS` set to its `target` folder, and `rcodesign` |
 | `packaging/godot-addon.sh` | `MapCraft-godot-addon.zip`, from `godot/addons/mapcraft` | `godot/build.sh` run first, to build its libraries |
 
-- **macOS:** the script joins the two builds into one universal `MapCraft.app` for Apple Silicon and Intel with `lipo`, and makes the icon with `iconutil`.
+- **macOS:** the script joins the two builds into one universal `MapCraft.app` for Apple Silicon and Intel with `lipo`.
   It signs the app ad hoc, since Apple Silicon only runs signed code.
 - **No SDKs inside:** on its first launch MapCraft offers to install one from the [SDK registry](sdk-registry.md#the-first-launch).
   So you do not need the plugins or the `sdks/` submodule to package it.
@@ -84,7 +84,7 @@ Pushing a `v*` tag builds and publishes a GitHub release with:
 
 - the AppImage, built on Ubuntu 22.04 to keep the glibc requirement low;
 - the Windows zip, built with MSVC;
-- the macOS app;
-- the Godot addon with its Linux, Windows and macOS libraries, the macOS one built on a Mac.
+- the macOS app, cross-compiled on the build server with osxcross;
+- the Godot addon with its Linux, Windows and macOS libraries.
 
 Run the workflow by hand to build everything without publishing, to try a release first.

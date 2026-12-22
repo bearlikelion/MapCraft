@@ -28,7 +28,8 @@ case "$platform" in
 			eval "$("$osxcross/bin/osxcross-conf")"
 			export OSXCROSS_HOST="x86_64-apple-$OSXCROSS_TARGET"
 			export PATH="$osxcross/bin:$PATH"
-			args+=(-DCMAKE_TOOLCHAIN_FILE="$osxcross/toolchain.cmake")
+			# CMake before 4 fails on two architectures without an SDK path.
+			args+=(-DCMAKE_TOOLCHAIN_FILE="$osxcross/toolchain.cmake" -DCMAKE_OSX_SYSROOT="$OSXCROSS_SDK")
 		fi
 		;;
 	*) echo "unknown platform $platform" >&2; exit 2 ;;

@@ -1,32 +1,36 @@
 #!/usr/bin/env bash
 # Builds dist/MapCraft-macos.zip: a universal (Apple Silicon and Intel) MapCraft.app; SDKs install from the SDK Manager.
-# Runs on macOS with the aarch64-apple-darwin and x86_64-apple-darwin Rust targets installed.
+# Needs the aarch64-apple-darwin and x86_64-apple-darwin Rust targets; off a Mac also osxcross (OSXCROSS is its target folder) and rcodesign.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 version="${MAPCRAFT_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)}"
 
-for target in aarch64-apple-darwin x86_64-apple-darwin; do
-	cargo build --release -p mapcraft --target "$target"
-done
+target_dir="${CARGO_TARGET_DIR:-target}"
+if [[ "$(uname)" != Darwin ]]; then
+	osxcross="${OSXCROSS:-$root/../osxcross/target}"
+	if [[ ! -x "$osxcross/bin/osxcross-conf" ]]; then
+		echo "macOS builds off a Mac need osxcross; set OSXCROSS to its target folder" >&2
+		exit 2
+	fi
+	eval "$("$osxcross/bin/osxcross-conf")"
+	export PATH="$osxcross/bin:$PATH"
+	for arch in aarch64 x86_64; do
+		tool="$arch-apple-$OSXCROSS_TARGET"
+		export "CC_${arch}_apple_darwin=$tool-clang" "AR_${arch}_apple_darwin=$tool-ar"
+		export "CARGO_TARGET_${arch^^}_APPLE_DARWIN_LINKER=$tool-clang"
+	done
+fi
+
+cargo build --release -p mapcraft --target aarch64-apple-darwin --target x86_64-apple-darwin
 
 app=dist/MapCraft.app
 rm -rf "$app" dist/MapCraft-macos.zip
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-lipo -create -output "$app/Contents/MacOS/mapcraft" target/aarch64-apple-darwin/release/mapcraft target/x86_64-apple-darwin/release/mapcraft
+lipo -create -output "$app/Contents/MacOS/mapcraft" "$target_dir/aarch64-apple-darwin/release/mapcraft" "$target_dir/x86_64-apple-darwin/release/mapcraft"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
-
-icons=dist/mapcraft.iconset
-rm -rf "$icons"
-mkdir -p "$icons"
-for size in 16 32 128 256 512; do
-	sips -z "$size" "$size" apps/mapcraft/assets/mapcraft-512.png --out "$icons/icon_${size}x${size}.png" >/dev/null
-	double=$((size * 2))
-	[ "$double" -le 512 ] && sips -z "$double" "$double" apps/mapcraft/assets/mapcraft-512.png --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$icons" -o "$app/Contents/Resources/MapCraft.icns"
-rm -rf "$icons"
+cp apps/mapcraft/assets/mapcraft.icns "$app/Contents/Resources/MapCraft.icns"
 
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -56,6 +60,10 @@ cat > "$app/Contents/Info.plist" <<EOF
 EOF
 
 # Apple Silicon only runs signed code; an ad-hoc signature is enough for a downloaded app opened with Open Anyway.
-codesign --force --deep --sign - "$app"
-ditto -c -k --keepParent "$app" dist/MapCraft-macos.zip
+if [[ "$(uname)" == Darwin ]]; then
+	codesign --force --deep --sign - "$app"
+else
+	rcodesign sign "$app"
+fi
+(cd dist && zip -qry MapCraft-macos.zip MapCraft.app)
 rm -rf "$app"
