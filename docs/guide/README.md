@@ -73,7 +73,7 @@ Click inside it, and drag to move the door.
 
 ![The front wall selected (1) and painted with bricks from the Materials tab (2), and the finished house, painted from its front wall (3) all the way around (4)](img/home-paint.webp)
 
-**Go further:** [line materials up and swap them](materials.md), [place a texture exactly](uv-editor.md), or [use your own pictures](own-materials.md).
+**Go further:** [line materials up and swap them](materials.md), [place a texture exactly](uv-editor.md), [use your own pictures](own-materials.md), or [add water, lava and a sky of your own](shaders.md).
 
 ## Light it
 

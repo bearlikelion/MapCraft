@@ -47,6 +47,8 @@ To get close to the pictures at the top, type these numbers in:
 | **Horizon color** | leave it | 255 158 96 | 24 30 58 |
 | **Ambient light** | 1 | 0.5 | 0.12 |
 
+For a sky that moves, or one you draw yourself, [add a sky shader](shaders.md#give-your-map-its-own-sky).
+
 ## Put a lamp in a room
 
 1. Click `light` in the **Entities** tab, and click the floor.

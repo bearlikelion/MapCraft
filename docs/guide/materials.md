@@ -122,6 +122,8 @@ Three materials are not pictures but instructions for the game:
 - **`tools/skip`** makes a side that is not drawn, though you still bump into it.
 - **`tools/trigger`** is for areas that do something, such as a [finish zone](entities.md#make-a-zone).
 
+For water, lava and other surfaces that move, see [Shaders and skies](shaders.md).
+
 ## More detail
 
 ### The Materials tab
