@@ -8,7 +8,7 @@ Do these three things, in this order:
 
 1. [Install MapCraft](installing.md) and add your game.
 2. Follow the [Tutorial](../tutorial/README.md).
-   You build a small room and walk around in it, in about 20 minutes.
+   You build a small long jump map and play it, one step at a time.
 3. Read [Getting around](views.md), so moving through your map feels easy.
 
 After that, open a page when you need it.
@@ -35,7 +35,7 @@ Hover any button to see its name and its key.
 ## Start here
 
 - [Install MapCraft](installing.md): download it and add your game.
-- [Tutorial: your first room](../tutorial/README.md): build a room from nothing, one step at a time.
+- [Tutorial: your first map](../tutorial/README.md): build a long jump from nothing, one step at a time.
 - [Words to know](words.md): brush, entity, SDK and the rest, in plain words.
 - [Getting around](views.md): look at your map, move the camera, and use the grid.
 - [Hotkeys](hotkeys.md): the keys worth learning first.
@@ -91,7 +91,8 @@ Hover any button to see its name and its key.
 
 | I want to... | Go to |
 |---|---|
-| make a room | [Tutorial](../tutorial/README.md#6-hollow-it-into-a-room) |
+| make a first map | [Tutorial](../tutorial/README.md) |
+| make a room | [Brush commands](brush-commands.md#hollow) |
 | cut a door or a window | [Boolean groups](boolean-groups.md) |
 | make a ramp | [Tools](tools.md#block) |
 | make a surf ramp | [Surf ramps and bhop](surf.md) |

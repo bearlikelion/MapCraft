@@ -4,15 +4,16 @@ Mapping has its own words.
 Here is what they mean, in the order you are likely to meet them.
 You do not need to learn them all now: come back when you meet one you do not know.
 
-## The first six
+## The first seven
 
-These six are enough for the tutorial.
+These seven are enough for the tutorial.
 
 | Word | What it means |
 |---|---|
 | **Map** | The level you build. It is saved as a `.mcmap` file. |
 | **Brush** | A solid block. Floors, walls, ramps and pillars are all brushes. It has nothing to do with painting. |
 | **Entity** | Anything in a map that is more than a plain block: a spawn point, a light, a zone, a crate. |
+| **Zone** | A box that makes something happen when a player is in it, such as starting the timer. |
 | **Material** | The picture on the side of a brush, such as bricks or grass. Also called a **texture**. |
 | **SDK** | What MapCraft needs to know about one game: its entities, its materials and how to start it. You install one for each game you make maps for. |
 | **Unit** | How MapCraft measures. One unit is one inch, so a meter is about 39 units. |
@@ -51,7 +52,7 @@ When you are not sure, build it bigger.
 | **Class** | What kind of entity it is, such as `info_player_start` (where the player appears). |
 | **Point entity** | An entity that sits at one spot, such as a light or a spawn point. |
 | **Brush entity** | An entity made of brushes, such as a door or a zone. |
-| **Zone**, **trigger** | An invisible area that does something when a player enters it. |
+| **Trigger** | Another word for a zone. |
 | **Prop** | A 3D model placed as decoration, such as a crate. |
 | **Property**, **key** | One setting of an entity, such as its name or its color. |
 | **Spawn** | Where a player appears. |
