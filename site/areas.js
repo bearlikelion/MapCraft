@@ -37,6 +37,8 @@ for (const fig of document.querySelectorAll(".has-areas")) {
 	};
 
 	for (const p of pins) {
+		const li = items[Number(p.dataset.n) - 1];
+		if (li) p.setAttribute("aria-label", `${p.dataset.n}. ${li.textContent.trim()}`);
 		p.setAttribute("aria-expanded", "false");
 		p.addEventListener("mouseenter", () => show(p.dataset.n));
 		p.addEventListener("focus", () => show(p.dataset.n));

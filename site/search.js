@@ -47,7 +47,8 @@
 
 	function snippet(text, terms) {
 		const low = text.toLowerCase();
-		const first = Math.max(0, Math.min(...terms.map((t) => low.indexOf(t)).filter((i) => i >= 0)));
+		const hits = terms.map((t) => low.indexOf(t)).filter((i) => i >= 0);
+		const first = hits.length ? Math.min(...hits) : 0;
 		const start = first < 60 ? 0 : text.lastIndexOf(" ", first - 40) + 1;
 		const piece = text.slice(start, start + 220);
 		return (start > 0 ? "\u2026" : "") + mark(piece, terms) + (start + 220 < text.length ? "\u2026" : "");

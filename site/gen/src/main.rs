@@ -28,54 +28,7 @@ const SECTIONS: [&str; 3] = ["Tutorial", "Guide", "Technical"];
 const IMAGES: [(&str, &str); 3] = [("docs/tutorial", "tutorial"), ("docs/guide", "guide"), ("docs", "technical")];
 /// The header's search box; `search.js` fills its results from `search-index.js`.
 const SEARCH: &str = r#"<div class="search" role="search"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">/</kbd><div class="search-results" role="listbox" hidden></div></div>"#;
-/// The editor icon shown beside each page in the sidebar, from `crates/ui/assets/icons/at-icons`.
-const PAGE_ICONS: &[(&str, &str)] = &[
-    ("docs/tutorial/README.md", "flag_checkered"),
-    ("docs/guide/README.md", "house"),
-    ("docs/guide/installing.md", "cloud_arrow_down"),
-    ("docs/guide/words.md", "help"),
-    ("docs/guide/saving.md", "floppy_disk"),
-    ("docs/guide/views.md", "orbit"),
-    ("docs/guide/hotkeys.md", "keyboard"),
-    ("docs/guide/tools.md", "cursor"),
-    ("docs/guide/brush-commands.md", "box"),
-    ("docs/guide/vertex.md", "vertex"),
-    ("docs/guide/boolean-groups.md", "boolean_union"),
-    ("docs/guide/materials.md", "swatches"),
-    ("docs/guide/uv-editor.md", "unwrap"),
-    ("docs/guide/own-materials.md", "palette"),
-    ("docs/guide/entities.md", "location"),
-    ("docs/guide/models.md", "cube"),
-    ("docs/guide/logic.md", "node_graph"),
-    ("docs/guide/surf.md", "angle"),
-    ("docs/guide/curves.md", "road"),
-    ("docs/guide/displacements.md", "mountains"),
-    ("docs/guide/organizing.md", "layers"),
-    ("docs/guide/mirror-groups.md", "mirror_horizontally"),
-    ("docs/guide/prefabs.md", "delivery_box"),
-    ("docs/guide/godot.md", "play"),
-    ("docs/guide/trenchbroom.md", "file_cog"),
-    ("docs/guide/importing-bsp.md", "file_arrow_down"),
-    ("docs/guide/importing-sdk.md", "folder_open"),
-    ("docs/guide/gltf.md", "mesh_polygon"),
-    ("docs/guide/cstrike.md", "reticle"),
-    ("docs/guide/sdks-and-plugins.md", "jigsaw_piece"),
-    ("docs/guide/shortcuts.md", "list_unordered"),
-    ("docs/README.md", "house"),
-    ("docs/architecture.md", "node_graph_root"),
-    ("docs/building.md", "wrench"),
-    ("docs/plugin-api.md", "jigsaw_piece"),
-    ("docs/sdk-format.md", "file_cog"),
-    ("docs/sdk-registry.md", "globe"),
-    ("docs/mcmap-format.md", "files"),
-    ("docs/mcpck-format.md", "box"),
-    ("docs/lighting.md", "sun"),
-    ("docs/surf-mapping.md", "angle"),
-    ("docs/trenchbroom-import.md", "file_arrow_down"),
-    ("docs/bsp-import.md", "file_arrow_down"),
-    ("godot/README.md", "play"),
-];
-const FONTS: &str = "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,600..900&family=Source+Sans+3:ital,wght@0,400..700;1,400&family=JetBrains+Mono:wght@400..600&display=swap";
+const FONTS: &str = "https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400..900;1,400&family=JetBrains+Mono:wght@400..600&display=swap";
 
 struct Page {
     /// A sidebar link to another section's front page, which is rendered with its own section.
@@ -227,18 +180,16 @@ fn page(src: String, out: String, section: &'static str, group: String, text: St
 }
 
 fn render(p: &Page, ctx: &Ctx) -> String {
-    let (mut body, toc) = markdown(&p.text, p, ctx, true);
-    // "On this page" follows the intro: a list under it on narrow windows, a column of its own on wide ones.
-    if toc.len() > 1 {
-        let mut list = String::from("<nav class=\"toc\" aria-label=\"On this page\">\n<p>On this page</p>\n<ul>\n");
-        for h in &toc {
-            let _ = writeln!(list, "<li><a href=\"#{}\">{}</a></li>", h.id, esc(&h.text));
+    let (body, heads) = markdown(&p.text, p, ctx, true);
+    let mut toc = String::new();
+    if heads.len() > 1 {
+        toc.push_str("<ul class=\"toc\">\n");
+        for h in &heads {
+            let _ = writeln!(toc, "<li><a href=\"#{}\">{}</a></li>", h.id, esc(&h.text));
         }
-        list.push_str("</ul>\n</nav>\n");
-        let at = body.find("</section>\n").map_or(0, |i| i + "</section>\n".len());
-        body.insert_str(at, &list);
+        toc.push_str("</ul>\n");
     }
-    layout(p, ctx, &body, "")
+    layout(p, ctx, &body, "", &toc)
 }
 
 struct Release {
@@ -343,14 +294,7 @@ fn changelog(releases: &[Release], ctx: &Ctx) -> String {
     }
     nav.push_str("</ul>\n</div>\n");
     let p = page("patchnotes".into(), "changelog/index.html".into(), "Changelog", String::new(), "# Changelog".into());
-    layout(&p, ctx, &body, &nav)
-}
-
-/// An editor icon as inline SVG, so it takes the link's color; empty when the page has none.
-fn icon(root: &Path, src: &str) -> String {
-    let name = PAGE_ICONS.iter().find(|(s, _)| *s == src).map_or("files", |(_, n)| *n);
-    let svg = fs::read_to_string(root.join(format!("crates/ui/assets/icons/at-icons/{name}.svg"))).unwrap_or_default();
-    svg.replacen("<svg ", "<svg class=\"ic\" aria-hidden=\"true\" focusable=\"false\" ", 1).replace('\n', "")
+    layout(&p, ctx, &body, &nav, "")
 }
 
 /// A block of a page: the text under one heading, and the screenshots that go beside it.
@@ -695,8 +639,9 @@ fn is_key(k: &str) -> bool {
     NAMED.contains(&k) || function || (k.len() == 1 && k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
 }
 
-/// `own_nav` replaces the sidebar's page list.
-fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str) -> String {
+/// `own_nav` replaces the sidebar's page list; `toc`, the page's sections, goes under the page in
+/// that list, or is the sidebar of a section with one page.
+fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
     let base = up(&p.out);
     let repo = ctx.repo;
     let mut nav = own_nav.to_string();
@@ -719,7 +664,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str) -> String {
             }
             let title = if q.out.ends_with("/index.html") && !q.link_only { "Overview" } else { q.title.as_str() };
             let current = if q.out == p.out { " aria-current=\"page\"" } else { "" };
-            let _ = writeln!(nav, "<li><a href=\"{base}{}\"{current}>{}<span>{}</span></a></li>", q.out, icon(ctx.root, &q.src), esc(title));
+            let _ = writeln!(nav, "<li><a href=\"{base}{}\"{current}>{}</a>{}</li>", q.out, esc(title), if q.out == p.out { toc } else { "" });
         }
         if group.is_some() {
             nav.push_str("</ul>\n");
@@ -727,16 +672,18 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str) -> String {
         nav.push_str("</div>\n");
     }
     let siblings: Vec<&Page> = ctx.pages.iter().filter(|q| q.section == p.section && !q.link_only).collect();
-    let side = if siblings.len() > 1 || !own_nav.is_empty() {
-        let summary = if own_nav.is_empty() { format!("{} pages", p.section) } else { "Releases".to_string() };
-        format!(
-            "<nav class=\"side\" aria-label=\"{section}\">\n<details class=\"side-menu\" id=\"side-menu\">\n<summary>{summary}</summary>\n{nav}</details>\n</nav>\n",
-            section = p.section
-        )
-    } else {
-        String::new()
+    let summary = match (own_nav.is_empty(), siblings.len() > 1) {
+        (false, _) => "Releases".to_string(),
+        (true, true) => format!("{} pages", p.section),
+        (true, false) => {
+            nav = format!("<p class=\"side-title\">On this page</p>\n{toc}");
+            "On this page".to_string()
+        }
     };
-    let shell = if side.is_empty() { "doc-shell single" } else { "doc-shell" };
+    let side = format!(
+        "<nav class=\"side\" aria-label=\"{section}\">\n<details class=\"side-menu\" id=\"side-menu\">\n<summary>{summary}</summary>\n{nav}</details>\n</nav>\n",
+        section = p.section
+    );
     let at = siblings.iter().position(|q| q.out == p.out).unwrap_or(0);
     let mut pager = String::new();
     let prev = at.checked_sub(1).and_then(|i| siblings.get(i));
@@ -759,16 +706,15 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str) -> String {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} | MapCraft</title>
-<meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#15171b" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#eef0f3" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0c0d0f">
 <link rel="icon" href="{base}assets/mapcraft.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="{FONTS}">
 <link rel="stylesheet" href="{base}style.css">
 </head>
-<body class="docs-page">
+<body class="docs-page {kind}">
 
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
@@ -786,7 +732,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str) -> String {
 	</div>
 </header>
 
-<div class="{shell}">
+<div class="doc-shell">
 {side}<main class="doc" id="main">
 {body}{pager}<p class="doc-source"><a href="{repo}/blob/main/{src}">Edit this page on GitHub</a></p>
 </main>
@@ -802,7 +748,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str) -> String {
 <script src="{base}search.js" data-root="{base}" defer></script>
 <script src="{base}areas.js" defer></script>
 <script>
-	// Marks the section being read in the On this page column.
+	// Marks the section being read in the sidebar.
 	const tocLinks = [...document.querySelectorAll(".toc a, .side-section.changelog a")];
 	const heads = tocLinks.map((a) => document.getElementById(a.hash.slice(1))).filter(Boolean);
 	if (heads.length) {{
@@ -815,13 +761,16 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str) -> String {
 		mark();
 	}}
 	const menu = document.getElementById("side-menu");
-	if (menu && matchMedia("(min-width: 1000px)").matches) menu.open = true;
+	if (menu && matchMedia("(min-width: 1001px)").matches) menu.open = true;
+	const here = document.querySelector(".side a[aria-current=page]");
+	if (here && here.offsetTop > innerHeight / 2) here.closest(".side").scrollTop = here.offsetTop - 120;
 </script>
 </body>
 </html>
 "##,
         title = esc(&p.title),
         src = p.src,
+        kind = p.section.to_lowercase(),
         tutorial = current("Tutorial"),
         guide = current("Guide"),
         technical = current("Technical"),
@@ -1053,8 +1002,8 @@ mod tests {
         assert!(keys("C++").is_none());
         let t = splice("a\n<!-- shortcuts:start -->\nold\n<!-- shortcuts:end -->\nb", "new\n").unwrap_or_default();
         assert!(t.contains("new") && !t.contains("old") && t.ends_with("b"));
-        let card = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/card-views.webp");
-        assert_eq!(webp_size(&card), Some((1280, 800)));
+        let card = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/hero-cenote.webp");
+        assert_eq!(webp_size(&card), Some((2000, 1319)));
     }
 
     #[test]
