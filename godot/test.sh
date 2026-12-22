@@ -24,3 +24,8 @@ pack="$tmp/course.pck"
 "$godot" --headless --path "$here/test" -s mapcraft_lightmap_test.gd
 "$godot" --headless --path "$here/test" -s mapcraft_sky_test.gd
 "$godot" --headless --path "$here/test" -s mapcraft_decal_test.gd
+
+# CI has no GPU; a virtual display keeps the window off the desktop.
+if [[ -z "${CI:-}" ]] && command -v xvfb-run >/dev/null; then
+	xvfb-run -a "$godot" --display-driver x11 --audio-driver Dummy --path "$here/test" -s mapcraft_sky_pixels_test.gd
+fi

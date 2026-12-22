@@ -97,6 +97,10 @@ func _check_windows(level: Node3D) -> void:
 	_expect(material != null and material == view.sky_window_material \
 			and material.render_priority == Material.RENDER_PRIORITY_MIN, \
 			"sky faces draw first among transparents")
+	var modes: String = material.shader.code.get_slice("render_mode", 1).get_slice(";", 0) \
+			if material != null else ""
+	_expect(modes.contains("depth_draw_always") and not modes.contains("depth_test_disabled"), \
+			"sky faces write the depth that hides see-through surfaces behind them")
 	_expect(flat.mesh.surface_get_material(0) == view.sky_2d_material \
 			and view.sky_2d_material != view.sky_window_material, "2D sky faces get their own material")
 	var vis: Texture2D = material.get_shader_parameter("sky_vis") as Texture2D
@@ -183,7 +187,7 @@ func _map() -> PackedByteArray:
 
 
 # One 3D and one 2D sky face on a ceiling, a single vis cluster, and a tree split at height zero.
-func _sky(version: int = 1) -> PackedByteArray:
+func _sky(version: int = 1, row: int = 0) -> PackedByteArray:
 	var out: StreamPeerBuffer = StreamPeerBuffer.new()
 	out.put_data("MCSK".to_ascii_buffer())
 	out.put_u32(version)
@@ -192,10 +196,10 @@ func _sky(version: int = 1) -> PackedByteArray:
 		out.put_u32(kind)
 		out.put_float(DEPTH)
 		out.put_float(REACH)
-		out.put_32(0)
+		out.put_32(row)
 		out.put_u32(4)
 		var east: float = 128.0 * (kind - 1)
-		for corner: Vector2 in [Vector2(0, 0), Vector2(0, 64), Vector2(64, 64), Vector2(64, 0)]:
+		for corner: Vector2 in [Vector2(0, 0), Vector2(64, 0), Vector2(64, 64), Vector2(0, 64)]:
 			for value: float in [corner.x + east, corner.y, 256.0, 0.0, 0.0, -1.0]:
 				out.put_float(value)
 	out.put_u32(1)

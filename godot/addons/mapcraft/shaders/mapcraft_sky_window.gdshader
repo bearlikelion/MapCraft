@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled, depth_draw_never, depth_test_disabled;
+render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled, depth_draw_always;
 
 #include "res://addons/mapcraft/shaders/mapcraft_sky_faces.gdshaderinc"
 
@@ -125,7 +125,10 @@ void fragment() {
 		hides = !seen.x;
 		depth = seen.y ? max(depth, disp_reach) : depth;
 	}
-	hides = hides && behind > depth;
+	hides = hides && (empty || behind > depth);
+	vec4 back = PROJECTION_MATRIX * vec4(VERTEX * (hides ? 1.0 - depth / facing : 1.0), 1.0);
+	// See-through surfaces draw later and are not in the depth texture, so only the depth left here hides them.
+	float shut = hides || (front && has_sky_pvs) ? back.z / back.w : 0.0;
 	int viewer = view_count > 0 ? view_clusters[view] : -1;
 	if (has_sky_pvs && front && !empty) {
 		vec3 point = (vis_space * INV_VIEW_MATRIX * vec4(scene * (1.0 - LEAF_NUDGE / max(length(scene), LEAF_NUDGE)), 1.0)).xyz;
@@ -141,6 +144,7 @@ void fragment() {
 	}
 	// Kept in the transparent pass, after the opaque scene it reads the depth of.
 	ALPHA = 1.0;
+	DEPTH = shut;
 	if (has_skybox_view) {
 		if (view == 1) {
 			ALBEDO = texture(skybox_view_2, SCREEN_UV).rgb;
