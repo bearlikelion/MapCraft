@@ -338,22 +338,27 @@ fn markdown(text: &str, p: &Page, ctx: &Ctx, blocks: bool) -> (String, Vec<Headi
     let mut ids = BTreeSet::new();
     let mut heading: Option<(usize, Vec<Event>)> = None;
     let mut para: Option<Vec<Event>> = None;
-    // The block that starts a guide page's reference part, and what its sections are called.
-    let mut more: Option<(usize, Vec<String>)> = None;
+    let mut table = false;
+    // The block that starts a page's reference part, and its headings with their levels.
+    let mut more: Option<(usize, Vec<(usize, String)>)> = None;
     for ev in Parser::new_ext(text, opts) {
         let ev = match ev {
             Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
                 Event::Start(Tag::Link { link_type, dest_url: link(&dest_url, &p.src, &p.out, ctx).into(), title, id })
             }
-            Event::Code(code) => match keys(&code) {
+            // A lone number on a developer page is a value, not a key.
+            Event::Code(code) => match keys(&code).filter(|_| p.section != "For developers" || !code.bytes().all(|b| b.is_ascii_digit())) {
                 Some(h) => Event::InlineHtml(h.into()),
+                None if table => Event::InlineHtml(table_code(&code).into()),
                 None => Event::Code(code),
             },
             Event::Start(Tag::Table(align)) => {
+                table = true;
                 block.text.push(Event::Html("<div class=\"table-wrap\">".into()));
                 Event::Start(Tag::Table(align))
             }
             Event::End(TagEnd::Table) => {
+                table = false;
                 block.text.push(Event::End(TagEnd::Table));
                 Event::Html("</div>\n".into())
             }
@@ -416,7 +421,7 @@ fn markdown(text: &str, p: &Page, ctx: &Ctx, blocks: bool) -> (String, Vec<Headi
                     continue;
                 }
                 if let Some((_, names)) = &mut more {
-                    names.push(text.clone());
+                    names.push((level, text.clone()));
                 }
                 Event::Html(format!("<h{level} id=\"{id}\">{h}{anchor}</h{level}>\n").into())
             }
@@ -443,9 +448,15 @@ fn markdown(text: &str, p: &Page, ctx: &Ctx, blocks: bool) -> (String, Vec<Headi
             columns = list;
         }
         if let Some((_, names)) = more.as_ref().filter(|(at, _)| *at == i) {
+            // Only the biggest headings.
+            let top = names.iter().map(|(level, _)| *level).min();
+            let names: Vec<&str> = names.iter().filter(|(level, _)| Some(*level) == top).map(|(_, name)| name.as_str()).collect();
             let _ = writeln!(out, "<details class=\"more\" id=\"more-detail\">\n<summary>More detail<small>{}</small></summary>", esc(&names.join(", ")));
         }
-        out.push_str(&b.html());
+        // A block whose heading became the fold has nothing left in it.
+        if !b.text.is_empty() || !b.media.is_empty() || !b.wide.is_empty() || !b.lead.is_empty() {
+            out.push_str(&b.html());
+        }
     }
     if more.is_some() {
         out.push_str("</details>\n");
@@ -1064,6 +1075,13 @@ fn esc(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
+/// Code in a table cell, where a narrow screen may break a long name after a joint, never inside a word.
+fn table_code(code: &str) -> String {
+    let joints: String =
+        code.char_indices().flat_map(|(i, c)| [Some(c), (matches!(c, '_' | '/' | '.' | '-' | '(') && i > 0).then_some('\u{200b}')]).flatten().collect();
+    format!("<code>{}</code>", esc(&joints).replace('\u{200b}', "<wbr>"))
+}
+
 fn stem(name: &str) -> &str {
     let file = name.rsplit('/').next().unwrap_or(name);
     file.strip_suffix(".md").unwrap_or(file)
@@ -1141,10 +1159,16 @@ mod tests {
         assert!(fold > html.find("id=\"do-it\"") && fold < html.find("id=\"fine-points\""), "{html}");
         assert!(html.contains("<small>Fine points</small>") && html.trim_end().ends_with("</details>"), "{html}");
         assert!(toc.iter().any(|h| h.id == "more-detail"));
+        let text = "# X\n\nSet `0`, press `B`.\n\n## More detail\n\n## Limits\n\n### Nodes\n\nText.\n";
+        let p = page("docs/x.md".into(), "technical/x.html".into(), "For developers", String::new(), text.into());
+        let (html, _) = markdown(&p.text, &p, &ctx, true);
+        assert!(html.contains("<small>Limits</small>") && html.contains("<code>0</code>") && html.contains("<kbd>B</kbd>"), "{html}");
     }
 
     #[test]
     fn helpers() {
+        assert_eq!(table_code("sun_<a>"), "<code>sun_<wbr>&lt;a&gt;</code>");
+        assert_eq!(table_code(".mcmap"), "<code>.mcmap</code>");
         assert_eq!(normalize("docs/../wit/plugin.wit").as_deref(), Some("wit/plugin.wit"));
         assert_eq!(normalize("/README.md").as_deref(), Some("README.md"));
         assert_eq!(normalize("docs/../../x"), None);

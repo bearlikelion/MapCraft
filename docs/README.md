@@ -1,26 +1,55 @@
 # For developers
 
-These pages are for when you want to go deeper than making maps: build MapCraft from source, add a game to it, write plugins, or read `.mcmap` files in your own tools.
-If you only want to make maps, start with the [user guide](guide/README.md).
-
-## Build and automate
-
-- [Building from source](building.md): compile the editor, its plugins and the release packages yourself.
+Add your own game to MapCraft, write a plugin, load its maps in your engine, or work on MapCraft itself.
+If you only want to make maps, start with the [User Guide](guide/README.md).
 
 ## Add a game
 
-- [SDK manifests](sdk-format.md): write the `sdk.toml` that describes a game to MapCraft.
-- [SDK registries](sdk-registry.md): publish your SDKs so anyone can install them from the SDK Manager.
-- [TrenchBroom and func_godot import](trenchbroom-import.md): how a TrenchBroom game config and func_godot's map settings turn into an `sdk.toml`.
-- [BSP import](bsp-import.md): what the Source BSP importer reads, and how it turns a map into one for SurfsUp.
-- [Plugin API](plugin-api.md): write a WebAssembly plugin in any language.
-- [Lit preview](lighting.md): the light keys and material maps the Lit render mode reads.
-- [Surf mapping](surf-mapping.md): the geometry rules that make a ramp surfable.
+- [SDK manifests](sdk-format.md): write the `sdk.toml` that tells MapCraft about your game. Start here.
+- [TrenchBroom and func_godot import](trenchbroom-import.md): make that SDK from a TrenchBroom game or a func_godot project you already have.
+- [SDK registries](sdk-registry.md): publish your SDK so anyone can install it.
 
-## Files and internals
+## Write a plugin
 
-- [The .mcmap format](mcmap-format.md): the map file, for anyone writing an importer or a game tool.
-- [The .mcpck format](mcpck-format.md): the pictures and models a map ships beside itself, with its limits and threat model.
-- [The .mcsky format](mcsky-format.md): what the sky faces of a ported Source map hide.
-- [Godot addon](../godot/README.md): the GDExtension's import plugin, runtime loader and entity maps.
-- [Architecture](architecture.md): how the code fits together, from crate layers and brushes to the document model, undo and coordinates.
+- [Plugin API](plugin-api.md): add shape generators, importers, exporters, materials and models, in any language that builds to WebAssembly.
+
+<a id="files-and-internals"></a>
+
+## Load maps in your game
+
+- [Godot addon](../godot/README.md): import maps into a Godot project, or load them while the game runs.
+- [The .mcmap format](mcmap-format.md): read the map file in your own engine or tool.
+- [The .mcpck format](mcpck-format.md): read the pictures and models a map ships with.
+- [The .mclight format](mclight-format.md): read a map's baked lighting.
+- [The .mcsky format](mcsky-format.md): read what the sky of a ported Source map hides.
+
+## What MapCraft reads
+
+- [Lit preview](lighting.md): light keys, bake settings and material maps.
+- [Sky, fog and color](environment-effects.md): the `light_environment` keys, and what each one does in the editor and in Godot.
+- [Shaders](shader-graphs.md): Godot shaders on brushes and the sky, their settings, and the shader graph.
+- [BSP import](bsp-import.md): what comes in from a compiled Source map, and how it becomes a SurfsUp map.
+- [Surf ramps](surf-mapping.md): the numbers that make a ramp surfable.
+
+<a id="build-and-automate"></a>
+
+## Work on MapCraft
+
+- [Building from source](building.md): build the editor, its plugins and the release packages.
+- [Architecture](architecture.md): how the code fits together.
+
+## Words these pages use
+
+| Word | Meaning |
+|---|---|
+| SDK | A folder that describes one game to MapCraft: its entities, materials, plugins and how to start it |
+| Plugin | A WebAssembly file with the code a game needs, such as an importer or a ramp generator |
+| Registry | A list of SDKs that MapCraft can download |
+| FGD | A text file that lists a game's entity classes and their keys |
+| Brush | A solid block with flat sides and no dents, the building piece of a map |
+| Entity | Anything with a class and keys: a light, a spawn point, a trigger |
+| Worldspawn | The entity that is the map itself; its keys are the map's settings |
+| Displacement | A brush face turned into a grid of points you can raise, for terrain |
+| Luxel | One pixel of a lightmap |
+| Port | A map imported from one game and converted to another game's SDK |
+| Unit | One inch; 39.37 units are a meter, and Z is up |

@@ -1,34 +1,58 @@
-# Shaders and shader graphs
+# Shaders
 
-Open **Materials > Shader Material > Shader Graph**, or use **File > Export > Shader Editor**.
-The shader editors replace the central viewport, with **Viewport**, **Material**, **Shader Graph** and **Script** workspace tabs.
-Switching tabs preserves unsaved graph and material edits.
-Quitting checks the graph and material documents and offers Save documents, Discard shader changes, or Cancel; canceled or failed saves keep the editor open.
+<a id="shaders-and-shader-graphs"></a>
 
-## Embedded shaders
+A MapCraft map can carry Godot shaders: one for the sky, and one on each brush.
+They draw live in the 3D views, and the Godot addon uses them in the game.
 
-Godot shaders live in the map itself, one per node: the World node can carry a sky shader and each brush can carry a spatial shader, so a pond and a sky shader draw at the same time.
-They are saved inside the `.mcmap` (see the `shader` field in [the format reference](mcmap-format.md)), so the map's own save and unsaved state cover them.
-**Tools > Shader > Add Shader**, or **Add shader** in the Brushes section of the inspector, gives the selected brushes a starter spatial shader.
-When brushes in the selection already share a shader, the others get that shader and its parameters instead, which is how one shader goes onto many brushes.
-With no brush selected, or in the World inspector's **Shader** section (**Add sky shader**), it gives the World a starter sky shader.
-**Remove Shader** and **Remove shader** take them off again; every add, remove and edit is an undo step.
+This page is the full reference.
+To put your first shader on a map, see [Shaders and skies](guide/shaders.md) in the User Guide.
 
-The left panel's **Shaders** tab (Ctrl+7, also opened by **Tools > Shader Script**) lists every node with a shader, such as `World (sky)` or `Brush #12`, under a **Filter shaders** field.
-The shader being edited is highlighted, and a shader that does not compile shows in red with its error on hover.
-Clicking an entry selects that node and opens its source in the Script tab.
-Typing in the Script tab writes through to the map; a run of typing undoes as one step, ended when the editor loses focus.
-**Import .gdshader** replaces the picked shader with a file's source and **Export .gdshader** writes it to a file.
-Save, Undo and Redo in the Script tab are the map's own.
+<a id="embedded-shaders"></a>
+
+## Shaders in a map
+
+| On | Kind | What it does |
+|---|---|---|
+| The World | `shader_type sky;` | Replaces the sky |
+| A brush | `shader_type spatial;` | Draws the brush's faces in place of their materials |
+
+A shader is saved inside the `.mcmap` (see the [format](mcmap-format.md#embedded-shaders)), so the map's own save covers it.
+Every add, remove and edit is an undo step.
+Duplicate, Paste Special, and copy and paste keep a brush's shader and its parameters.
+
+### Add and remove
+
+| To | Select | Then |
+|---|---|---|
+| Add a starter shader | One or more brushes | **Tools > Shader > Add Shader**, or **Add shader** in the inspector |
+| Add a starter sky | The World, or nothing | **Tools > Shader > Add Shader**, or **Add sky shader** in the World's inspector |
+| Use a ready-made one | One or more brushes | **Tools > Shader > Library**, or **Shader library** in the inspector |
+| Take it off | What carries it | **Tools > Shader > Remove Shader**, or **Remove shader** in the inspector |
+
+### One shader on many brushes
 
 Brushes with the same source share one shader, in the editor and in the game.
-Edits in the Script tab, **Import .gdshader** and **Remove shader** reach the edited brush and every other selected brush carrying the same source, and the Script tab says how many.
-**Tools > Shader > Select Brushes With Same Shader**, or **Select same shader** in the inspector, selects them all first.
 
-### Shader library
+- **To share one,** select brushes with and without it and add a shader.
+  The others get that shader and its parameters.
+- **To edit it everywhere,** first use **Tools > Shader > Select Brushes With Same Shader**, or **Select same shader** in the inspector.
+  An edit, an import or a remove reaches the edited brush and every other selected brush with the same source, and the Script tab says how many.
 
-**Tools > Shader > Library**, or **Shader library** in the Brushes section of the inspector, gives the selected brushes one of the shaders MapCraft ships, in place of any shader they have.
-Each is an ordinary embedded shader from then on: tune it under **Shader Parameters**, or edit its source in the Script tab.
+### The Shaders list
+
+The left panel's **Shaders** tab (`Ctrl+7`) lists every node with a shader, such as `World (sky)` or `Brush #12`.
+**Filter shaders** narrows the list.
+
+- Click one to select its node and open its source in the Script tab.
+- The one being edited is highlighted.
+- One that does not compile is red; point at it to read the error.
+
+## Shader library
+
+These come with MapCraft.
+One you pick replaces the shader the brush has.
+From then on it is an ordinary shader: change its settings under **Shader Parameters**, or edit its source.
 
 | Shader | What it draws |
 |---|---|
@@ -44,75 +68,150 @@ Each is an ordinary embedded shader from then on: tune it under **Shader Paramet
 | Grid | Glowing lines that sit on the map's grid, 64 units apart |
 | Arrows | Arrows running along the face's texture, for boosters and conveyors; rotate the texture to aim them |
 
-Flowing Texture and Arrows follow the face's texture alignment; the others are laid out in the world, so a pattern runs on across neighboring brushes.
-They take their position in `fragment()` as `CAMERA_POSITION_WORLD + mat3(INV_VIEW_MATRIX) * VERTEX`, which is right both in the game and in the 3D views.
-The sources are in `crates/engine/src/shaders/`.
+Flowing Texture and Arrows follow the face's texture.
+The others are laid out in the world, so a pattern runs on across neighboring brushes.
 
-### Shader parameters
+To do that in your own shader, take the position in `fragment()` as `CAMERA_POSITION_WORLD + mat3(INV_VIEW_MATRIX) * VERTEX`.
+It is right both in the game and in the 3D views.
+The library's sources are in `crates/engine/src/shaders/`.
 
-Selecting the World, a brush with a shader, or several brushes that share one shows a **Shader Parameters** section in the inspector, beside whichever workspace tab is open.
-With several brushes selected an edit sets the parameter on all of them, and a parameter they disagree on shows as mixed.
-It lists the shader's uniforms in source order under foldable `group_uniforms` and `subgroup_uniforms` headers, as Godot's inspector does.
-`hint_range` uniforms are sliders that keep the hint's step, `int` ones whole; other numbers are drag fields, `bool` a checkbox, vectors one drag field per component, and `source_color` a color picker, with alpha for `vec4`.
-A `sampler2D` is a material slot: its button shows the slot's material in the Materials panel, the bucket button puts the current material in the slot, and a material dragged from the Materials panel drops into it; an empty slot shows the Godot default its hint gives.
-`hint_screen_texture` is filled by the renderer and shows read only.
-A value that differs from the shader's default shows a revert button that returns it to the default.
-Each change is an undo step, and dragging one value undoes as one step.
-Values are stored as the node's `shader_params` (see [the format reference](mcmap-format.md)), keep through source edits for uniforms that still exist, and go away with the shader.
-Materials named by texture parameters load and pack into `.mcpck` like face materials.
-The graph canvas uses movable nodes and visible connections.
-Click an output port and then an input port, or drag between them; Escape cancels a pending connection.
-The compiler orders nodes by dependency, so connections can use any node order; cycles and incompatible output types are refused without changing the graph.
-Right-click a node header to delete an unused node; connected nodes must have their consumers reconnected first.
-Undo and Redo preserve up to 64 graph edits, including node layout changes.
-The output card accepts color nodes for albedo/emission and scalar nodes for roughness/metallic.
+## Shader parameters
 
-**Save graph** writes an editable `.mcshader` JSON document atomically, including node and output positions.
-Older graph documents without layout fields open with a default arrangement.
-**Generate source** replaces the shader picked in the Shaders list with a deterministic Godot spatial shader and opens it in the Script tab; with none picked it waits for the next one.
-Opening another graph is disabled while graph edits are unsaved.
-Graph documents are separate from map documents and are not currently included in `.mcpck` exports.
+Select the World, a brush with a shader, or several brushes that share one, and the inspector shows **Shader Parameters**.
+It lists the shader's uniforms in source order, under foldable `group_uniforms` and `subgroup_uniforms` headers, as Godot's inspector does.
 
-Version 1 supports scalar constants, RGB constants, time, multiplication and sine.
-Multiplication accepts scalar/scalar, scalar/color and color/color.
-Sine preserves its input type.
-All constants must be finite, and graphs contain at most 128 nodes.
-Unsupported document versions, missing inputs and incompatible output connections return diagnostics.
+| Uniform | Shows as |
+|---|---|
+| A number with `hint_range` | A slider that keeps the hint's step; whole numbers for `int` |
+| Any other number | A drag field |
+| `bool` | A checkbox |
+| A vector | A drag field per component |
+| `source_color` | A color picker, with alpha for `vec4` |
+| `sampler2D` | A material slot |
+| `hint_screen_texture` | Read only, since the renderer fills it |
 
-The Script tab provides Godot shader syntax highlighting, line numbers and cursor position.
-Its Undo and Redo buttons are the map's; while typing, Ctrl+Z steps the text editor's own history, and each change still reaches the map.
-Shader source is limited to 256 KiB.
-Save and Save As save the map from the Script tab and the active document from the Graph and Material tabs; configured save shortcuts also work while typing.
-Graph undo/redo shortcuts act on the graph, and viewport editing shortcuts are inactive while a shader workspace is open.
-Highlighting is lexical; compile errors show under the Script toolbar with the line they come from.
+- **Several brushes:** an edit sets the parameter on all of them, and one they disagree on shows as mixed.
+- **Material slots:** the button shows the slot's material in the Materials panel, and the bucket puts the current material in it.
+  You can also drag a material in.
+  An empty slot shows the Godot default its hint gives.
+- **Changed values** have a revert button.
+- **Undo:** each change is one step, and so is dragging one value.
+
+Values are stored as the node's `shader_params` (see the [format](mcmap-format.md#shader-parameters)).
+They stay through source edits for uniforms that still exist, and go away with the shader.
+Materials they name load and pack into `.mcpck` like face materials.
+
+## The shader workspace
+
+The shader editors take the place of the views.
+Tabs at the top switch between **Viewport**, **Material**, **Shader Graph** and **Script**, and switching keeps unsaved work.
+
+Open them from **File > Export > Shader Editor…**, from **Shader Material** in the Materials panel, or by clicking a shader in the Shaders list.
+
+- Save and Save As save the map from the Script tab, and the open document from the Shader Graph and Material tabs.
+  Their shortcuts work while you type.
+- Viewport shortcuts are off while a shader tab is open.
+- When you quit, MapCraft offers **Save documents**, **Discard shader changes** or **Cancel**.
+  A canceled or failed save keeps the editor open.
+
+### Script
+
+The Script tab edits the picked shader's source, with Godot syntax highlighting, line numbers and the cursor position.
+Compile errors show under its toolbar with the line they come from.
+
+- Typing goes straight into the map.
+  A run of typing undoes as one step, ended when the editor loses focus.
+- While typing, `Ctrl+Z` steps the text editor's own history.
+  The tab's Undo and Redo buttons are the map's.
+- **Import .gdshader…** replaces the picked shader with a file's source, and **Export .gdshader…** writes it to a file.
+- Source is at most 256 KiB.
+
+### Shader Graph
+
+The graph builds a simple shader from nodes, without code.
+
+1. Click an output port and then an input port, or drag between them.
+   `Escape` cancels.
+2. Connect to the output card: color nodes for albedo and emission, scalar nodes for roughness and metallic.
+3. Press **Generate source**.
+   It replaces the shader picked in the Shaders list and opens it in the Script tab.
+   With none picked, it waits for the next one.
+
+Version 1 has scalar constants, RGB constants, time, multiplication and sine:
+
+- Multiplication takes scalar and scalar, scalar and color, or color and color.
+- Sine keeps its input's type.
+- Constants must be finite, and a graph holds at most 128 nodes.
+- Nodes can be connected in any order; loops and types that do not fit are refused and leave the graph as it was.
+
+Editing and saving:
+
+- Right-click a node's header to delete it.
+  Reconnect what uses it first.
+- Undo and Redo keep up to 64 edits, moved nodes included, and their shortcuts act on the graph.
+- **Save graph** writes an editable `.mcshader` JSON file with the node positions.
+  An older file without positions opens in a default arrangement.
+- You cannot open another graph while this one has unsaved edits.
+- A graph file is separate from the map and is not packed into `.mcpck`.
+- A file from a newer version, missing inputs and connections that do not fit are reported.
+
+<a id="pbr-material-authoring"></a>
+
+### Material
+
+The **Material** tab opens and saves PBR descriptors (see [the format](mcpck-format.md#pbr-descriptors-version-2)).
+
+- Save one as `materials/<name>.json` in a custom asset folder, with its pictures under that folder's `textures/`.
+- Saving reloads the project's assets, and the views show the material when the map uses it.
+- Use Lit mode to see normal maps, roughness, metallic and emission.
+- Your descriptor wins over a plugin's material of the same name.
+- An invalid descriptor, or one with missing pictures, gives a magenta material and a message.
+- You cannot open another descriptor while this one has unsaved changes.
 
 ## Drawing in the 3D views
 
-Embedded shaders draw live in the 3D views whether or not a shader workspace is open, and animate their `TIME` while any of them draws.
-The World's `shader_type sky;` shader replaces the sky, with `EYEDIR`, `SKY_COORDS`, `TIME` and the first sun as `LIGHT0`, or the views' default light when the map has no sun.
-Shaders with `use_half_res_pass` or `use_quarter_res_pass` run those passes first at full resolution and read them back through `HALF_RES_COLOR` and `QUARTER_RES_COLOR`.
-Shader parameters replace the uniforms' defaults; textures sample the named material's albedo, and a missing material samples the magenta checker.
-A brush's `shader_type spatial;` shader runs its `fragment()` on the faces the game draws, so tool faces beside them stay tool faces; a brush made only of tool materials shows it on every face.
-A sky shader on a brush or a spatial shader on the World is an error, and a brush whose shader does not compile draws its materials.
-Each distinct source and parameter set compiles once and is reused until it changes, so dragging a value recompiles it each step; up to 64 distinct ones draw at once and the rest report an error.
-Uniforms take their parameter or default values, and `source_color` values are converted to linear as Godot does.
-Positions and directions are in Godot's Y-up axes and meters; `VERTEX`, `NORMAL` and `VIEW` are relative to the camera in world orientation rather than view space.
-The preview draws `ALBEDO` with simple shading plus `EMISSION`, leaves the shading out for `render_mode unshaded`, and ignores `vertex()`, `light()` and the other render modes.
-It shades the same in the Lit view, where a shaded brush does not take the baked light around it.
-A map lit by its game's own compiler, such as a Quake map, shows a brush's material instead of its shader while that light is showing.
-Up to 8 `sampler2D` uniforms draw: with a material parameter, its albedo; without, Godot's unassigned default for their hint (white, black, transparent or a flat normal).
-A sampler with `source_color` reads the picture as a color, and any other reads its texels as stored, as Godot does; on OpenGL both read it as a color.
-The preview defines `MAPCRAFT_PREVIEW`, so a shader can stand in for what the views lack inside `#ifdef MAPCRAFT_PREVIEW`.
-`hint_screen_texture` samples the frame drawn before any shaded brush, so refraction and distortion shaders work, though shaded brushes do not see each other through it; `hint_depth_texture` reads black.
-Other sampler types, `#include`, `canvas_item` and `particles` shaders cannot be drawn yet.
-Duplicate, Paste Special and copy and paste keep a brush's shader and its parameters.
+Embedded shaders draw in the 3D views all the time, and `TIME` runs while any of them draws.
+The views are a preview: the game draws the whole shader, and the views draw most of it.
 
-## PBR material authoring
+### What the views draw
 
-The **Material** tab opens and saves version 1 PBR descriptors for `.mcpck` version 2.
-Opening another descriptor is disabled while the current material has unsaved changes.
-Save a descriptor under `materials/<name>.json` in a configured custom asset folder, with referenced images under its `textures/` folder.
-Saving reloads project assets, updates the browser, and uploads the material to the viewport when the map uses it.
-Select Lit mode for normal mapping, roughness, metallic and emission.
-Plugin material listings do not replace a custom descriptor of the same name.
-Invalid descriptors or missing dependencies produce a magenta material and an entry in the asset diagnostics.
+| Kind | Drawn |
+|---|---|
+| `spatial` | `fragment()` only: `ALBEDO` with simple shading, plus `EMISSION`; `render_mode unshaded` leaves the shading out |
+| `sky` | The whole sky, with `EYEDIR`, `SKY_COORDS`, `TIME` and the first sun as `LIGHT0`, or the views' default light without one |
+| Sky passes at `use_half_res_pass` and `use_quarter_res_pass` | First, at full resolution, read back through `HALF_RES_COLOR` and `QUARTER_RES_COLOR` |
+
+- A brush's shader draws on the faces the game draws, so tool faces beside them stay tool faces.
+  A brush made only of tool materials shows it on every face in the views, but not in the game.
+- Shaded brushes look the same in the Lit view, and do not take the baked light around them.
+- A map lit by its game's own compiler, such as a Quake map, shows a brush's material instead of its shader while that light is showing.
+
+### What the views leave out
+
+- `vertex()`, `light()` and the other render modes are ignored.
+- `hint_depth_texture` reads black.
+- `hint_screen_texture` holds the frame before any shaded brush.
+  Refraction works, but shaded brushes do not see each other through it.
+- Other sampler types, `#include`, and `canvas_item` and `particles` shaders cannot be drawn yet.
+
+Wrap code in `#ifdef MAPCRAFT_PREVIEW` to give the views a stand-in for what they lack.
+
+### Values and textures
+
+- Uniforms take their parameter or default values.
+  `source_color` values are turned linear, as Godot does.
+- Positions and directions are in Godot's Y-up axes and meters.
+  `VERTEX`, `NORMAL` and `VIEW` are relative to the camera in world orientation, not view space.
+- Up to 8 `sampler2D` uniforms draw.
+  With a material parameter they show its albedo; without one, Godot's default for their hint: white, black, transparent or a flat normal.
+  A material that is missing shows the magenta checker.
+- A sampler with `source_color` reads the picture as a color, and any other reads its pixels as stored, as in Godot.
+  On OpenGL both read it as a color.
+
+### Errors and limits
+
+- A brush whose shader does not compile draws its materials.
+- A sky shader on a brush, or a spatial shader on the World, is an error.
+- Up to 64 different shaders draw at once, and the rest report an error.
+  The same source with different parameters counts as different.
+- Each one compiles once and is reused until it changes, so dragging a value compiles it again at each step.

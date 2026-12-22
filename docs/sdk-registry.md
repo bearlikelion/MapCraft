@@ -1,27 +1,24 @@
 # SDK registries
 
-A registry is a JSON file, `index.json`, that lists SDKs and where to download them.
-The SDK Manager (File > SDK Manager…) and `mapcraft-cli sdk` read it to install and update SDKs.
-The official registry is the MapCraftSDKs repository; anyone can host another one in the same format, on a web server or in a folder.
-MapCraft's downloads hold no SDKs: every game's SDK installs from a registry.
+A registry is a list of SDKs that MapCraft can download: one JSON file, `index.json`.
+The SDK Manager and `mapcraft-cli sdk` read it to install and update SDKs.
+
+The official registry is the MapCraftSDKs repository.
+You can host your own in the same format, on a web server or in a folder.
+
+## Publish an SDK
+
+1. Check it: `mapcraft-cli sdk check <dir>`.
+2. Pack it: `mapcraft-cli sdk package <dir>`.
+   This makes the zip and prints the entry for `index.json`.
+3. Put the zip online and add the entry to your registry's `index.json`.
+4. Add the registry in **Preferences > SDK registries**.
 
 ## Where MapCraft looks
 
-Preferences > SDK registries lists the registries, the official one first.
-Each entry is an `https://` or `http://` URL, or a path to an `index.json` on disk.
-Use a local path for a private registry or for testing.
-
-## The first launch
-
-When MapCraft starts and finds no SDK, it opens the **Add an SDK** window.
-It lists every registry's SDKs as cards with their logo, name, version, description, author and size, and an **Install…** button on each.
-While the registries load it shows a spinner; when one does not load, such as offline, it says so and offers **Retry**.
-**Not now** closes the window, and it opens again at the next launch until an SDK is installed.
-The SDK Manager's Available tab shows the same cards.
-
-Once an SDK is installed, from either window, MapCraft loads it and opens its SDK Settings so the user can point it at their game.
-An untitled map that is still empty and has no SDK starts over on the new SDK, as **File > New Map** would.
-Any other map keeps its SDK, and the status bar says that **File > New Map** starts a map on the new one.
+**Preferences > SDK registries** lists the registries, the official one first.
+Each is an `https://` or `http://` URL, or a path to an `index.json` on disk.
+Use a path on disk for a private registry or for testing.
 
 ## Format
 
@@ -50,85 +47,63 @@ Any other map keeps its SDK, and the status bar says that **File > New Map** sta
 }
 ```
 
+### The registry
+
 | Key | Meaning |
 |---|---|
 | `format` | Always `mapcraft.sdk-registry` |
-| `version` | Registry format version; MapCraft refuses a version newer than it reads (currently 1) |
+| `version` | Registry format version, currently 1; MapCraft refuses a newer one |
 | `name` | Shown above the registry's SDKs |
 | `sdks` | The entries |
 
-Each entry:
+### Each entry
 
 | Key | Required | Meaning |
 |---|---|---|
 | `id` | yes | The SDK's id from its `sdk.toml`; lowercase letters, digits, `_` and `-`; unique in the registry |
-| `name` | yes | Display name |
-| `version` | yes | The SDK's version; numbers separated by dots compare numerically, anything else counts as different |
+| `name` | yes | The name people see |
+| `version` | yes | The SDK's version; numbers separated by dots compare as numbers, anything else counts as different |
+| `download` | yes | The zip's URL, or a path relative to the registry file |
+| `sha256` | yes | SHA-256 of the zip, 64 hex digits |
+| `size` | yes | Size of the zip in bytes, at most 512 MiB |
 | `description` | no | One or two sentences |
 | `author` | no | Who maintains it |
 | `license` | no | SPDX expression, such as `MIT` or `CC-BY-4.0` |
 | `homepage` | no | Where to read more or report problems |
-| `download` | yes | The zip's URL, or a path relative to the registry file |
-| `sha256` | yes | SHA-256 of the zip, 64 hex digits |
-| `size` | yes | Size of the zip in bytes, at most 512 MiB |
 | `min_mapcraft` | no | The oldest MapCraft version the SDK works with |
 | `plugins` | no | Ids of the plugins the zip ships |
 | `logo` | no | A PNG or JPEG logo's URL, or a path relative to the registry file |
 
-Unknown keys are ignored, so later versions can add keys without breaking older readers.
-A registry with a missing required key, a bad id, a duplicate id or a malformed checksum is refused as a whole, so a mistake is caught before anyone installs from it.
+### Mistakes and unknown keys
 
-A relative `download` or `logo` resolves against the registry's own location: next to a local `index.json`, or beside the registry URL.
-Entries in a remote registry always resolve to URLs, so a remote registry can never make MapCraft read a local file.
+- **Unknown keys** are ignored, so later versions can add some without breaking older readers.
+- **A bad entry refuses the whole registry:** a missing required key, a bad id, a duplicate id or a malformed checksum.
+  That way a mistake is caught before anyone installs from it.
+
+### Relative paths
+
+A relative `download` or `logo` starts from the registry itself: next to a local `index.json`, or beside the registry URL.
+Entries in a remote registry always become URLs, so a remote registry can never make MapCraft read a local file.
 
 ## Logos
 
-An SDK folder may hold `logo.png` or `logo.jpg`; 460 by 215 pixels fits the card best.
-The SDK Manager shows it on the SDK's card; an installed SDK shows its own file, and a registry entry the file its `logo` names.
-Only PNG and JPEG load, of at most 1 MiB and 4096 pixels a side.
-Logos load in the background and are kept in the `logos` folder of the user's data folder, so each one downloads once per SDK version.
-An SDK without a logo, or with one that does not load, gets a tile with its name instead.
+Put `logo.png` or `logo.jpg` in the SDK folder; 460 by 215 pixels fits the card best.
+
+- Only PNG and JPEG load, up to 1 MiB and 4096 pixels a side.
+- An installed SDK shows its own file, and a registry entry shows the file its `logo` names.
+- An SDK without a logo, or with one that does not load, gets a tile with its name.
+- Logos load in the background and are kept in the `logos` folder of the user's data folder, so each downloads once per SDK version.
 
 ## The zip
 
-The zip holds one SDK folder, either at its root or inside a single folder.
-`mapcraft-cli sdk package <dir>` makes one: every file except hidden ones, under `<id>/`, with fixed timestamps so the same files always give the same checksum.
-It prints the entry to add to `index.json`, with `sha256`, `size` and `min_mapcraft` filled in from the archive and `sdk.toml`.
-When the folder has a logo, the entry gets `"logo": "<id>/logo.png"` (or `.jpg`), for a registry that keeps each SDK's folder beside its `index.json`, as MapCraftSDKs does.
+`mapcraft-cli sdk package <dir>` makes the zip for you.
+It holds one SDK folder, either at its root or inside a single folder.
 
-## Installing
-
-Installing downloads the zip (on a background thread in the SDK Manager), checks its size and SHA-256, and unpacks it into `sdks/<id>` in the user's data folder.
-That is `~/.local/share/mapcraft/sdks` on Linux, `%LOCALAPPDATA%\mapcraft\sdks` on Windows and `~/Library/Application Support/mapcraft/sdks` on macOS.
-
-- Entries with absolute paths, `..`, drive letters or links are refused, so an archive cannot write outside its folder.
-- At most 20,000 files and 2 GiB unpacked, counted from the bytes written rather than the sizes the archive claims.
-- The zip must hold an `sdk.toml` whose `id` matches the entry.
-- The SDK unpacks into a staging folder first; an older copy is swapped out only once the new one has loaded, and comes back if the swap fails.
-- An SDK installed or updated this way asks again before its compile profiles first run a program.
-
-In release builds user SDKs load before the source tree's and those in other SDK folders, so an installed copy wins over a development one without touching it.
-Debug builds load the source tree's first, so an SDK being developed there wins over its installed copy.
-
-## Removing
-
-Only SDKs in the user's data folder can be removed.
-SDKs in the source tree, in `MAPCRAFT_SDK_PATH` or in folders from the preferences are never deleted.
-
-## Checks
-
-The SDK Manager's Check button and `mapcraft-cli sdk check` run the same checks, each reported as pass, warn or fail:
-
-- `sdk.toml` parses.
-- Each FGD exists and parses without diagnostics.
-- Each listed plugin's `plugins/<id>.wasm` exists, loads in the plugin host and reports the same id.
-- Each path setting is set (warn when unset) and exists (fail when set but missing).
-- Each texture folder exists, with its material count.
-- Each program a compile profile runs exists, as a path or on `PATH`.
-- Each map in `samples/` loads and passes the map validators with the SDK's FGDs.
-
-Unset paths only warn, because they belong to each user's machine; anything that is set but broken fails.
-`mapcraft-cli sdk check` exits with an error when any item fails, which is what the MapCraftSDKs review workflow relies on.
+- Every file goes in except hidden ones, under `<id>/`.
+- Timestamps are fixed, so the same files always give the same checksum.
+- The command prints the entry for `index.json`, with `sha256`, `size` and `min_mapcraft` filled in.
+- A folder with a logo gets `"logo": "<id>/logo.png"` (or `.jpg`) in its entry.
+  This suits a registry that keeps each SDK's folder beside its `index.json`, as MapCraftSDKs does.
 
 ## Command line
 
@@ -141,6 +116,72 @@ mapcraft-cli sdk package <dir> [--out <dir>] [--url <base>]
 mapcraft-cli sdk new <dir> --id <id> --name <name> [--godot]
 ```
 
-`--data` replaces the user's data folder, which is how CI installs into a temporary one.
-`--url` prefixes the zip's file name in the printed `download`, for registries that host zips elsewhere.
-`sdk new` writes the same template the SDK Manager's Create tab uses, and `--godot` is its **Include Godot entities** option.
+- `--data` replaces the user's data folder, which is how CI installs into a temporary one.
+- `--url` goes before the zip's file name in the printed `download`, for registries that host zips elsewhere.
+- `sdk new` writes the same template as the SDK Manager's Create tab, and `--godot` is its **Include Godot entities** option.
+
+## Checks
+
+The SDK Manager's Check button and `mapcraft-cli sdk check` run the same checks.
+Each one passes, warns or fails.
+
+| Checked | What must be true |
+|---|---|
+| `sdk.toml` | It parses |
+| Each FGD | It exists and parses without problems |
+| Each plugin | `plugins/<id>.wasm` exists, loads and reports the same id |
+| Each path setting | It is set (a warning when not) and exists (a failure when set but missing) |
+| Each texture folder | It exists; the check also counts its materials |
+| Each program a profile runs | It exists, as a path or on `PATH` |
+| Each map in `samples/` | It loads and has no problems with the SDK's FGDs |
+
+A path that is not set only warns, because it belongs to each user's machine.
+Anything that is set but broken fails.
+
+`mapcraft-cli sdk check` exits with an error when anything fails, and the MapCraftSDKs review workflow relies on that.
+
+## More detail
+
+## The first launch
+
+MapCraft's downloads hold no SDKs, so every game's SDK installs from a registry.
+When MapCraft starts and finds none, it opens the **Add an SDK** window.
+
+- It shows every registry's SDKs as cards, each with a logo, name, version, description, author, size and an **Install…** button.
+  The SDK Manager's Available tab shows the same cards.
+- A registry that does not load, such as when you are offline, says so and offers **Retry**.
+- **Not now** closes the window, and it opens again at the next launch until an SDK is installed.
+
+Once an SDK is installed, MapCraft loads it and opens its SDK Settings, so the user can point it at their game.
+
+- An untitled map that is still empty and has no SDK starts over on the new SDK, as **File > New Map** would.
+- Any other map keeps its SDK, and the status bar says that **File > New Map** starts a map on the new one.
+
+## Installing
+
+Installing downloads the zip, checks its size and SHA-256, and unpacks it into `sdks/<id>` in the user's data folder:
+
+| System | Folder |
+|---|---|
+| Linux | `~/.local/share/mapcraft/sdks` |
+| Windows | `%LOCALAPPDATA%\mapcraft\sdks` |
+| macOS | `~/Library/Application Support/mapcraft/sdks` |
+
+### What keeps an install safe
+
+- Entries with absolute paths, `..`, drive letters or links are refused, so a zip cannot write outside its folder.
+- At most 20,000 files and 2 GiB unpack, counted from the bytes written and not from the sizes the zip claims.
+- The zip must hold an `sdk.toml` whose `id` matches the entry.
+- The SDK unpacks into a staging folder first.
+  An older copy is swapped out only once the new one has loaded, and comes back if the swap fails.
+- An SDK installed or updated this way asks again before its compile profiles first run a program.
+
+### Which copy wins
+
+In release builds, an installed SDK wins over one in the source tree or another SDK folder.
+Debug builds load the source tree's first, so an SDK being developed there wins.
+
+### Removing
+
+Only SDKs in the user's data folder can be removed.
+SDKs in the source tree, in `MAPCRAFT_SDK_PATH` or in folders from Preferences are never deleted.

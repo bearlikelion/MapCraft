@@ -221,14 +221,13 @@ html:has(.viewer[open]) { overflow: hidden; }
 .shot img { border: 1px solid var(--line); }
 .shot figcaption { margin-top: 8px; color: var(--muted); font-size: 0.92rem; }
 
-.doc pre { margin: 0 0 1.3em; padding: 16px 18px; overflow-x: auto; border-radius: 4px; background: var(--panel); line-height: 1.6; }
+.doc pre { margin: 0 0 1.3em; padding: 16px 18px; overflow-x: auto; border-radius: 4px; background: var(--panel); line-height: 1.6; tab-size: 4; }
 pre code { padding: 0; background: none; font-size: 0.87rem; overflow-wrap: normal; }
 .table-wrap { max-width: 100%; margin: 0 0 1.4em; overflow-x: auto; }
 .doc table { width: 100%; border-collapse: collapse; font-size: 0.98rem; line-height: 1.55; }
 .doc th, .doc td { padding: 8px 20px 8px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .doc th { border-bottom: 2px solid var(--ink); font-weight: 700; }
 .doc td:first-child { font-weight: 600; }
-@media (max-width: 640px) { .doc td code { overflow-wrap: anywhere; } }
 .doc blockquote { margin: 1.6em 0; padding: 16px 20px; border-radius: 4px; background: color-mix(in srgb, var(--c, var(--muted)) 11%, var(--bg)); }
 .doc blockquote > :last-child { margin-bottom: 0; }
 .doc blockquote[class]::before { display: block; color: var(--c); font-weight: 700; }
@@ -335,7 +334,21 @@ pre code { padding: 0; background: none; font-size: 0.87rem; overflow-wrap: norm
 /* Tables one above the other share their columns. */
 .guide .doc > .block th:first-child:nth-last-child(2) { width: 32%; }
 
-/* A guide page's reference part stays closed until someone wants it. */
+/* Developer pages: a narrow column to read, more room for tables and code, and a line above each part. */
+.developers .doc :is(.block, .more, .pager, .block-text) { max-width: 54rem; }
+.developers .block-text > :is(p, ul, ol, blockquote) { max-width: 38rem; }
+.developers .block { margin-top: 2.5rem; }
+.developers .block.l2 { margin-top: 3.25rem; padding-top: 2rem; border-top: 1px solid var(--line); }
+.developers .block.l2 + .block.l3 { margin-top: 1.9rem; }
+.developers .more .block.l2:first-of-type { margin-top: 0; padding-top: 0.5rem; border-top: 0; }
+.developers .block-text li { margin: 0.6em 0; }
+.developers :is(h1, h2, h3, td:first-child) code { padding: 0; background: none; }
+.developers h1 code { font-size: 0.86em; font-weight: 600; }
+.developers th:first-child:nth-last-child(2) { width: 32%; }
+@media (min-width: 641px) { .developers td:first-child code { white-space: nowrap; } .developers td:first-child wbr { display: none; } }
+@media (max-width: 640px) { .developers :is(th, td) { padding-right: 12px; } }
+
+/* A page's reference part stays closed until someone wants it. */
 .more { margin-top: clamp(4rem, 6vw, 5.5rem); border-block: 1px solid var(--line); }
 .more summary { padding: 18px 0; font-size: 1.28rem; font-weight: 700; cursor: pointer; }
 .more summary:hover { color: var(--link); }
