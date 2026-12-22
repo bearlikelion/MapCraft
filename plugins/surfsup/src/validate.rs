@@ -99,7 +99,12 @@ pub fn check(map: &MapData) -> Vec<Issue> {
     if main_start.is_none() && of("starting_platform").next().is_none() {
         out.push(issue(Severity::Error, "There is no zone_start or starting_platform on course 0, so the run timer never starts.".into(), None));
     }
-    if !of("zone_finish").any(|e| e.course() == 0) && of("finish_line").next().is_none() {
+    // Landing past a zone_distance ends a Long Jump run; SurfsUp reads the mode from the map's name when the world has none.
+    if world("game_mode").map_or(map.name.to_lowercase().starts_with("jump_"), |m| m == "jump") {
+        if of("zone_distance").next().is_none() {
+            out.push(issue(Severity::Error, "There is no zone_distance, so SurfsUp never measures a jump.".into(), None));
+        }
+    } else if !of("zone_finish").any(|e| e.course() == 0) && of("finish_line").next().is_none() {
         out.push(issue(Severity::Error, "There is no zone_finish or finish_line on course 0, so the run timer never stops.".into(), None));
     }
 
@@ -234,6 +239,25 @@ mod tests {
         m.entity("starting_platform", &[("origin", "256 256 0")], None);
         m.entity("finish_line", &[("origin", "4096 0 0")], None);
         let map = m.map();
+        assert!(check(&map).is_empty(), "{:?}", messages(&map));
+    }
+
+    #[test]
+    fn long_jump_maps_need_a_distance_zone_not_a_finish() {
+        let mut m = Builder::default();
+        m.entity("info_player_start", &[("origin", "256 256 16")], None);
+        m.entity("zone_start", &[], b(0.0, 256.0));
+        let mut map = m.map();
+        assert!(messages(&map)[0].contains("no zone_finish"));
+        map.name = "Jump_First".into();
+        assert!(messages(&map)[0].contains("no zone_distance"));
+        map.name = "surf_test".into();
+        map.world.push(("game_mode".into(), "jump".into()));
+        assert!(messages(&map)[0].contains("no zone_distance"));
+        map.nodes.push(MapNode {
+            parent: None,
+            kind: MapNodeKind::Entity(MapEntity { classname: "zone_distance".into(), properties: Vec::new(), connections: Vec::new() }),
+        });
         assert!(check(&map).is_empty(), "{:?}", messages(&map));
     }
 
