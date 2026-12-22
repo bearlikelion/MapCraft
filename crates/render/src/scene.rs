@@ -374,7 +374,6 @@ fn build(
                 let world = if colorize { object_color(id) } else { WORLD_EDGE };
                 let edge = if selected { SELECTED_EDGE } else { entity_color.unwrap_or(world) };
                 let displaced: BTreeMap<usize, Vec<DVec3>> = b.displaced(&solid).into_iter().collect();
-                let draws = b.faces.iter().any(|f| b.draws(f));
                 let planned = in_plan(map, node, b, entity_color.is_some());
                 let zone = node.parent.and_then(|p| map.get(p)?.kind.entity()).is_some_and(|e| style.trigger(&e.classname));
                 let zone_color = if selected { SELECTED_EDGE } else { entity_color.unwrap_or(WORLD_EDGE) };
@@ -392,8 +391,8 @@ fn build(
                     let size = size_of(&face.material);
                     let face_selected = faces.contains(&(id, face.id));
                     // An untextured brush entity face, such as a trigger's, shows the entity color.
-                    // The game leaves tool faces out, so they keep a shader only on a brush with no other face to show it.
-                    let shader = node.shader.as_ref().map(|_| id).filter(|_| b.draws(face) || !draws);
+                    // The game leaves tool faces out, whatever shader their brush has.
+                    let shader = node.shader.as_ref().map(|_| id).filter(|_| b.draws(face));
                     let hidden = shader.is_none() && (!b.draws(face) || (face.material.is_empty() && entity_color.is_some()));
                     // A tool material with a picture, such as tools/skip, shows its lettering as TrenchBroom does.
                     let pictured = hidden && !face.material.is_empty() && texture_size(&face.material).is_some();
@@ -921,9 +920,7 @@ mod tests {
         e.update(pond, |hidden, _, _, _| *hidden = false).unwrap();
         map.apply(e.finish());
         let scene = build_scene(&map, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &NoStyle, false, None);
-        let key = BatchKey { shader: Some(pond), ..BatchKey::from("tools/trigger") };
-        assert_eq!(scene.batches[&key].len(), 36, "a shaded tool brush draws solid with its shader");
-        assert_eq!(scene.batches.len(), 1);
+        assert!(scene.batches.is_empty(), "a tool brush shows no shader, as in the game");
         let Some(NodeKind::Brush(mut water)) = map.get(pond).map(|n| n.kind.clone()) else { panic!() };
         water.faces[0].material = "liquids/water".into();
         let mut e = map.edit();

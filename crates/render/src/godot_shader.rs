@@ -16,7 +16,7 @@ const MAX_SOURCE: usize = 256 * 1024;
 const GLOBALS: &str = "layout(set = 0, binding = 0) uniform Globals {
 	mat4 view_proj; vec4 light_dir; vec4 ambient; vec4 ground; vec4 eye; mat4 inv_view_proj;
 	vec4 sky_top; vec4 sky_horizon; vec4 sky_ground; vec4 fog_color; vec4 fog; vec4 fog_depth; vec4 fog_height; vec4 tonemap;
-	vec4 adjustments; vec4 sky_shape; vec4 minlight; vec4 paint; vec4 light0_pos; vec4 light0_color;
+	vec4 adjustments; vec4 sky_shape; vec4 minlight; vec4 paint; vec4 baked; vec4 light0_pos; vec4 light0_color;
 } mc;
 layout(location = 0) out vec4 mc_out;
 const float PI = 3.14159265359; const float TAU = 6.28318530718; const float E = 2.71828182846;
@@ -25,6 +25,7 @@ vec3 mc_godot(vec3 v) { return vec3(v.x, v.z, -v.y); }
 vec3 mc_linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 ";
 
+/// Every built-in Godot gives a spatial shader, those of functions the views skip too, so their code still compiles.
 const SPATIAL: &str = "layout(location = 0) in vec3 mc_normal; layout(location = 1) in vec2 mc_uv; layout(location = 2) in vec4 mc_tint;
 layout(location = 3) in vec3 mc_world; layout(location = 4) in vec4 mc_tangent;
 vec2 UV; vec2 UV2; vec4 COLOR; vec3 VERTEX; vec3 NORMAL; vec3 TANGENT; vec3 BINORMAL; vec3 VIEW; vec4 FRAGCOORD;
@@ -33,6 +34,14 @@ mat4 MODEL_MATRIX; mat4 VIEW_MATRIX; mat4 INV_VIEW_MATRIX; mat4 PROJECTION_MATRI
 vec3 ALBEDO; float ALPHA; float ALPHA_SCISSOR_THRESHOLD; float ROUGHNESS; float METALLIC; float SPECULAR; vec3 EMISSION;
 vec3 NORMAL_MAP; float NORMAL_MAP_DEPTH; float AO; float AO_LIGHT_AFFECT; float RIM; float RIM_TINT; float CLEARCOAT;
 float CLEARCOAT_ROUGHNESS; float ANISOTROPY; vec2 ANISOTROPY_FLOW; float SSS_STRENGTH; vec3 BACKLIGHT; vec3 BENT_NORMAL_MAP;
+float SSS_TRANSMITTANCE_BOOST; vec4 SSS_TRANSMITTANCE_COLOR; float SSS_TRANSMITTANCE_DEPTH; float PREMUL_ALPHA_FACTOR; float DEPTH;
+float ALPHA_ANTIALIASING_EDGE; float ALPHA_HASH_SCALE; vec2 ALPHA_TEXTURE_COORDINATE; vec4 FOG; vec4 IRRADIANCE; vec4 RADIANCE;
+vec3 LIGHT_VERTEX; vec2 POINT_COORD; vec2 VIEWPORT_SIZE; uint CAMERA_VISIBLE_LAYERS; vec3 EYE_OFFSET; vec3 NODE_POSITION_VIEW;
+int VIEW_INDEX; int VIEW_MONO_LEFT; int VIEW_RIGHT; mat3 MODEL_NORMAL_MATRIX; float EXPOSURE; bool IN_SHADOW_PASS;
+bool OUTPUT_IS_SRGB; bool IS_MULTIVIEW; float CLIP_SPACE_FAR;
+vec3 LIGHT; vec3 LIGHT_COLOR; bool LIGHT_IS_DIRECTIONAL; float ATTENUATION; float SPECULAR_AMOUNT; vec3 DIFFUSE_LIGHT; vec3 SPECULAR_LIGHT;
+vec4 POSITION; float POINT_SIZE; int INSTANCE_ID; int VERTEX_ID; vec4 INSTANCE_CUSTOM; float Z_CLIP_SCALE; uvec4 BONE_INDICES; vec4 BONE_WEIGHTS;
+vec4 CUSTOM0; vec4 CUSTOM1; vec4 CUSTOM2; vec4 CUSTOM3; mat4 MODELVIEW_MATRIX; mat3 MODELVIEW_NORMAL_MATRIX; mat4 MAIN_CAM_INV_VIEW_MATRIX;
 ";
 
 const SKY: &str = "layout(location = 0) in vec2 mc_ndc;
@@ -50,7 +59,26 @@ const SPATIAL_MAIN: &str = "	TIME = mc.paint.y; UV = mc_uv; UV2 = mc_uv; COLOR =
 	CAMERA_POSITION_WORLD = mc_godot(mc.eye.xyz) / 39.37; CAMERA_DIRECTION_WORLD = -VIEW;
 	MODEL_MATRIX = mat4(1.0); VIEW_MATRIX = mat4(1.0); INV_VIEW_MATRIX = mat4(1.0); PROJECTION_MATRIX = mat4(1.0); INV_PROJECTION_MATRIX = mat4(1.0);
 	ALBEDO = vec3(1.0); ALPHA = 1.0; ROUGHNESS = 1.0; SPECULAR = 0.5; AO = 1.0; NORMAL_MAP = vec3(0.5, 0.5, 1.0); NORMAL_MAP_DEPTH = 1.0;
+	VIEWPORT_SIZE = mc.paint.zw; LIGHT_VERTEX = VERTEX; EXPOSURE = 1.0; MODEL_NORMAL_MATRIX = mat3(1.0);
 ";
+
+/// Runs the shader's own `light()` once, for the light the views shade with; Godot's light colors come multiplied by PI.
+const LIGHT_MAIN: &str =
+    "	LIGHT = normalize(mc_godot(mc.light_dir.xyz)); LIGHT_COLOR = vec3(PI); LIGHT_IS_DIRECTIONAL = true; ATTENUATION = 1.0; SPECULAR_AMOUNT = 1.0;
+	light();
+	mc_out = vec4(ALBEDO * (0.6 + 0.4 * DIFFUSE_LIGHT) + 0.4 * SPECULAR_LIGHT + EMISSION, ALPHA);
+}
+";
+
+/// Texture and color hints Godot 4 renamed, which the game would refuse.
+const GODOT_3_HINTS: [(&str, &str); 6] = [
+    ("hint_color", "source_color"),
+    ("hint_albedo", "source_color"),
+    ("hint_black_albedo", "source_color, hint_default_black"),
+    ("hint_white", "hint_default_white"),
+    ("hint_black", "hint_default_black"),
+    ("hint_aniso", "hint_anisotropy"),
+];
 
 const SKY_MAIN: &str = "	TIME = mc.paint.y; FRAGCOORD = gl_FragCoord; ALPHA = 1.0;
 	vec4 mc_p = mc.inv_view_proj * vec4(mc_ndc, 0.5, 1.0);
@@ -333,6 +361,10 @@ pub fn translate(source: &str, params: &mapcraft_map::ShaderParams) -> Result<Tr
             Some("group_uniforms" | "subgroup_uniforms") => body.push_str(&newlines),
             Some("uniform" | "global" | "instance") => {
                 let u = parse_uniform(statement, line, "")?;
+                let old = |w: &str| GODOT_3_HINTS.iter().find(|(o, _)| *o == w);
+                if let Some((old, new)) = statement.split(|c: char| !(c.is_alphanumeric() || c == '_')).find_map(old) {
+                    return Err(format!("Line {line}: {old} is from Godot 3; use {new}"));
+                }
                 let (name, ty) = (u.name.as_str(), u.ty.as_str());
                 if let Some(fallback) = u.texture.clone() {
                     if textures.len() >= MAX_TEXTURES {
@@ -394,6 +426,7 @@ pub fn translate(source: &str, params: &mapcraft_map::ShaderParams) -> Result<Tr
     }
     main.push_str(match kind {
         ShaderKind::Spatial if render_modes.iter().any(|m| m == "unshaded") => "\tmc_out = vec4(ALBEDO + EMISSION, ALPHA);\n}\n",
+        ShaderKind::Spatial if has_function(&body, "light") => LIGHT_MAIN,
         ShaderKind::Spatial => {
             "\tfloat mc_shade = 0.6 + 0.4 * abs(dot(normalize(mc_normal), mc.light_dir.xyz));\n\tmc_out = vec4(ALBEDO * mc_shade + EMISSION, ALPHA);\n}\n"
         }
@@ -524,6 +557,47 @@ mod tests {
         let t = translate(source).unwrap();
         assert!(t.glsl.contains("HALF_RES_COLOR = vec4(COLOR, ALPHA);"));
         assert!(compile(source).is_ok());
+    }
+
+    #[test]
+    fn globals_match_the_views_own_layout() {
+        let wgsl = include_str!("shaders.wgsl").split_once("struct Globals {").and_then(|(_, r)| r.split_once("lights:")).unwrap().0;
+        let views: Vec<(&str, bool)> =
+            wgsl.lines().filter(|l| !l.trim().starts_with("//")).filter_map(|l| l.trim().split_once(':')).map(|(n, t)| (n, t.contains("mat4x4"))).collect();
+        let glsl = GLOBALS.split_once('{').and_then(|(_, r)| r.split_once("vec4 light0_pos")).unwrap().0;
+        let ours: Vec<(&str, bool)> = glsl.split(';').filter_map(|d| d.trim().split_once(' ')).map(|(t, n)| (n, t == "mat4")).collect();
+        assert_eq!(ours, views);
+    }
+
+    #[test]
+    fn a_light_function_shades_the_brush() {
+        let toon = "shader_type spatial;\nvoid light() {\n\tDIFFUSE_LIGHT += step(0.5, dot(NORMAL, LIGHT)) * ATTENUATION * LIGHT_COLOR / PI;\n\tSPECULAR_LIGHT += SPECULAR_AMOUNT * vec3(0.1);\n}\n";
+        assert_eq!(compile(toon).map(|(k, _, _)| k), Ok(ShaderKind::Spatial));
+        assert!(translate(toon).unwrap().glsl.contains("\tlight();"));
+        let unshaded = toon.replace("spatial;", "spatial; render_mode unshaded;");
+        assert!(compile(&unshaded).is_ok() && !translate(&unshaded).unwrap().glsl.contains("\tlight();"), "Godot skips it too");
+        let error = compile(&toon.replace("LIGHT_COLOR", "nope")).map(|_| ()).unwrap_err();
+        assert!(error.starts_with("Line 3: "), "{error}");
+    }
+
+    #[test]
+    fn a_skipped_vertex_function_still_compiles() {
+        let source = "shader_type spatial;\nvarying float wave;\nvoid vertex() {\n\twave = sin(TIME + float(INSTANCE_ID)) + CUSTOM0.x;\n\tVERTEX.y += wave;\n\tPOSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);\n}\nvoid fragment() { ALBEDO = vec3(wave, FRAGCOORD.xy / VIEWPORT_SIZE); }\n";
+        assert_eq!(compile(source).map(|(k, _, _)| k), Ok(ShaderKind::Spatial));
+    }
+
+    #[test]
+    fn godot_3_hints_name_their_replacement() {
+        for (hint, new) in GODOT_3_HINTS {
+            let error = compile(&format!("shader_type spatial;\nuniform vec4 c : {hint} = vec4(1.0);\nvoid fragment() {{ ALBEDO = c.rgb; }}\n"))
+                .map(|_| ())
+                .unwrap_err();
+            assert_eq!(error, format!("Line 2: {hint} is from Godot 3; use {new}"));
+        }
+        assert!(
+            compile("shader_type spatial;\nuniform sampler2D a : source_color, hint_default_black;\nvoid fragment() { ALBEDO = texture(a, UV).rgb; }\n")
+                .is_ok()
+        );
     }
 
     #[test]

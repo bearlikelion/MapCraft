@@ -1273,7 +1273,10 @@ impl Renderer {
             }
             globals.ambient = [RIG_SKY[0], RIG_SKY[1], RIG_SKY[2], RIG_SUNS.len() as f32];
             globals.ground = [RIG_GROUND[0], RIG_GROUND[1], RIG_GROUND[2], 0.0];
-        } else if lit {
+        } else if !lit {
+            // A sky shader reads the sun in every look.
+            globals.lights[0] = self.lights.iter().find(|l| l.pos[3] == 0.0).copied().unwrap_or_default();
+        } else {
             let mut near = self.lights.clone();
             // Suns have w 0, so they always come first.
             let d = |l: &Light| f64::from(l.pos[3]) * camera.position.distance_squared(DVec4::from_array(l.pos.map(f64::from)).truncate());
@@ -1914,6 +1917,20 @@ mod tests {
         renderer.render(&target, &Camera::new(View::Perspective), RenderMode::Lit, None, &[]);
         assert_eq!(&renderer.read_rgba(&target).unwrap()[..4], &[0, 0, 255, 255], "a parameter replaces the uniform's default");
         assert_eq!(renderer.shader_error(good), None, "a texture parameter binds the material");
+        map.apply(undo);
+
+        let mut e = map.edit();
+        let mut sun = mapcraft_map::Entity::new("light_environment");
+        sun.set("angles", "-90 0 0");
+        sun.set("_light", "255 255 255 255");
+        e.insert(ROOT, NodeKind::Entity(sun)).unwrap();
+        e.set_shader(ROOT, Some("shader_type sky;\nvoid sky() { COLOR = step(vec3(0.9), LIGHT0_DIRECTION); }\n".into())).unwrap();
+        let undo = map.apply(e.finish());
+        renderer.set_scene(&scene(&map));
+        for mode in [RenderMode::Lit, RenderMode::Textured] {
+            renderer.render(&target, &Camera::new(View::Perspective), mode, None, &[]);
+            assert_eq!(&renderer.read_rgba(&target).unwrap()[..4], &[0, 255, 0, 255], "a sky shader reads the map's sun, straight up, in {mode:?}");
+        }
         map.apply(undo);
 
         let mut e = map.edit();

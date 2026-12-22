@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use mapcraft_map::{Edit, NodeId, NodeKind, ROOT, ShaderParams};
+use mapcraft_map::{Edit, NodeId, NodeKind, ROOT, ShaderParams, is_tool_material};
 
 use crate::{EngineError, Session};
 
@@ -34,6 +34,27 @@ pub(crate) fn put_shader(e: &mut Edit, id: NodeId, shader: Option<(String, Shade
 }
 
 impl Session {
+    /// A brush nobody painted yet takes the current material, since the game draws no shader on `tools/` faces.
+    fn paint_new_brush(&self, e: &mut Edit, id: NodeId) -> Result<(), EngineError> {
+        let (Some(new), Some(brush)) = (&self.new_brush_material, self.map.get(id).and_then(|n| n.kind.brush())) else { return Ok(()) };
+        let material = &self.tex.material;
+        if !is_tool_material(new) || is_tool_material(material) || material.is_empty() || brush.faces.iter().any(|f| f.material != *new) {
+            return Ok(());
+        }
+        let mut brush = brush.clone();
+        for face in &mut brush.faces {
+            face.material.clone_from(material);
+        }
+        Ok(e.set_kind(id, NodeKind::Brush(brush))?)
+    }
+
+    fn note_unpainted(&mut self, ids: &[NodeId]) {
+        let unseen = |b: &mapcraft_map::Brush| !b.faces.iter().any(|f| b.draws(f));
+        if ids.iter().filter_map(|id| self.map.get(*id)?.kind.brush()).any(unseen) {
+            self.notice = Some("A shader does not show on tools/ materials: give the block another material".into());
+        }
+    }
+
     /// Embeds `source` in every node of `ids`, or removes their shaders with `None`; edits to the same nodes' source merge into one undo step.
     pub fn set_shader(&mut self, ids: &[NodeId], source: Option<String>) -> Result<(), EngineError> {
         let Some(first) = ids.first() else { return Ok(()) };
@@ -111,21 +132,25 @@ impl Session {
         let first = shaded.next();
         let shared = first.filter(|f| shaded.all(|n| n.shader == f.shader)).and_then(|n| Some((n.shader.clone()?, n.shader_params.clone())));
         let mut e = self.map.edit();
-        for id in targets {
+        for &id in &targets {
             let Some(node) = self.map.get(id).filter(|n| n.shader.is_none()) else { continue };
             let template = if matches!(node.kind, NodeKind::World(_)) { SKY_TEMPLATE } else { SPATIAL_TEMPLATE };
             put_shader(&mut e, id, Some(shared.clone().unwrap_or_else(|| (template.into(), ShaderParams::new()))))?;
+            self.paint_new_brush(&mut e, id)?;
         }
         let c = e.finish();
         self.apply("Add shader", c);
+        self.note_unpainted(&targets);
         Ok(())
     }
 
     /// Gives every selected brush the shipped shader `source`, in place of any it has; an `albedo_texture` slot takes the brush's own material.
     pub(crate) fn use_library_shader(&mut self, source: &str) -> Result<(), EngineError> {
         let mut e = self.map.edit();
-        for id in self.selected_brushes() {
-            let material = self.map.get(id).and_then(|n| n.kind.brush()?.faces.first()).map(|f| f.material.clone());
+        let targets = self.selected_brushes();
+        for &id in &targets {
+            self.paint_new_brush(&mut e, id)?;
+            let material = e.node(id).and_then(|n| n.kind.brush()?.faces.first()).map(|f| f.material.clone());
             let mut params = ShaderParams::new();
             if let Some(m) = material.filter(|m| !m.is_empty() && source.contains("uniform sampler2D albedo_texture")) {
                 params.insert("albedo_texture".into(), m.into());
@@ -135,6 +160,7 @@ impl Session {
         }
         let c = e.finish();
         self.apply("Add shader", c);
+        self.note_unpainted(&targets);
         Ok(())
     }
 
@@ -230,6 +256,40 @@ mod tests {
         assert!(s.undo() && s.undo(), "one undo step for each");
         assert_eq!(s.map.get(a).unwrap().shader.as_deref(), Some(SPATIAL_TEMPLATE));
         assert_eq!(s.map.get(b).unwrap().shader, None);
+    }
+
+    #[test]
+    fn a_new_block_takes_the_current_material_with_its_shader() {
+        let mut s = Session::default();
+        s.new_brush_material = Some("tools/skip".into());
+        let faces = |s: &Session, id: NodeId| s.map.get(id).unwrap().kind.brush().unwrap().faces.iter().map(|f| f.material.clone()).collect::<Vec<_>>();
+        let (a, b, c) = (brush(&mut s, 0.0), brush(&mut s, 100.0), brush(&mut s, 200.0));
+        s.tex.material = "wall".into();
+        s.selection = [a].into();
+        s.add_shader().unwrap();
+        assert_eq!((faces(&s, a), s.notice.take()), (vec!["wall".to_string(); 6], None));
+        assert!(s.undo());
+        assert_eq!(faces(&s, a), ["tools/skip"; 6], "one undo step takes both back");
+        s.selection = [b].into();
+        crate::execute(&mut s, "shader.flowing_texture").unwrap();
+        assert_eq!(s.map.get(b).unwrap().shader_params.get("albedo_texture"), Some(&serde_json::json!("wall")));
+
+        s.selection = [c].into();
+        s.tex.material = "tools/clip".into();
+        s.add_shader().unwrap();
+        assert_eq!(faces(&s, c), ["tools/skip"; 6]);
+        assert!(s.notice.take().is_some_and(|n| n.contains("tools/")), "nothing would show, so say why");
+
+        let mut e = s.map.edit();
+        let mut painted = s.map.get(a).unwrap().kind.brush().unwrap().clone();
+        painted.faces[0].material = "floor".into();
+        e.set_kind(a, NodeKind::Brush(painted)).unwrap();
+        let change = e.finish();
+        s.apply("Paint", change);
+        s.selection = [a].into();
+        s.tex.material = "wall".into();
+        s.add_shader().unwrap();
+        assert_eq!(faces(&s, a).iter().filter(|m| *m == "tools/skip").count(), 5, "sides left out on purpose stay out");
     }
 
     fn brush(s: &mut Session, x: f64) -> NodeId {

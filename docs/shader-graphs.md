@@ -177,18 +177,19 @@ The views are a preview: the game draws the whole shader, and the views draw mos
 
 | Kind | Drawn |
 |---|---|
-| `spatial` | `fragment()` only: `ALBEDO` with simple shading, plus `EMISSION`; `render_mode unshaded` leaves the shading out |
-| `sky` | The whole sky, with `EYEDIR`, `SKY_COORDS`, `TIME` and the first sun as `LIGHT0`, or the views' default light without one |
+| `spatial` | `fragment()`, with `ALBEDO` in simple shading plus `EMISSION`; `render_mode unshaded` leaves the shading out |
+| `light()` | Once, for the light the views shade with, on top of the same soft light in the shadows; it takes the place of the simple shading |
+| `sky` | The whole sky, with `EYEDIR`, `SKY_COORDS`, `TIME` and the map's first sun as `LIGHT0`, or the views' default light without one |
 | Sky passes at `use_half_res_pass` and `use_quarter_res_pass` | First, at full resolution, read back through `HALF_RES_COLOR` and `QUARTER_RES_COLOR` |
 
-- A brush's shader draws on the faces the game draws, so tool faces beside them stay tool faces.
-  A brush made only of tool materials shows it on every face in the views, but not in the game.
+- A brush's shader draws on the faces the game draws, so `tools/` faces never show it.
+  Adding a shader to a new brush, still in the SDK's `new_brush` material, gives it the current material in the same undo step.
 - Shaded brushes look the same in the Lit view, and do not take the baked light around them.
 - A map lit by its game's own compiler, such as a Quake map, shows a brush's material instead of its shader while that light is showing.
 
 ### What the views leave out
 
-- `vertex()`, `light()` and the other render modes are ignored.
+- `vertex()`, writes to `DEPTH` and the other render modes are ignored.
 - `hint_depth_texture` reads black.
 - `hint_screen_texture` holds the frame before any shaded brush.
   Refraction works, but shaded brushes do not see each other through it.
@@ -212,6 +213,7 @@ Wrap code in `#ifdef MAPCRAFT_PREVIEW` to give the views a stand-in for what the
 
 - A brush whose shader does not compile draws its materials.
 - A sky shader on a brush, or a spatial shader on the World, is an error.
+- Hints that Godot 4 renamed, such as `hint_color`, are errors that name the new hint.
 - Up to 64 different shaders draw at once, and the rest report an error.
   The same source with different parameters counts as different.
 - Each one compiles once and is reused until it changes, so dragging a value compiles it again at each step.

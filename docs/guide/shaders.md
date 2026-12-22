@@ -8,7 +8,7 @@ You do not have to write one: MapCraft comes with eleven, and there are many mor
 
 ## Fill a pool with water
 
-1. Draw a thin block where the water goes, and click any material for it.
+1. Draw a thin block where the water goes.
 2. In the inspector, click **Shader library** and choose **Water**.
 
 ![A block in a pool (1), and Shader library with Water in the inspector (2), and below it the same pool with water](img/shader-water.webp)
@@ -17,8 +17,8 @@ Players can stand on it.
 To let them fall in, click **illusionary** under **Type** in the inspector.
 
 > [!TIP]
-> Do not forget the material.
-> A new block says **SKIP** on every side, and the game draws no water there, even though the 3D views do.
+> A new block is painted with the current material when you give it a shader, so all its sides show water.
+> Give a side the `tools/skip` material to leave the water off it.
 
 ## Pick another ready-made shader
 
@@ -170,6 +170,7 @@ Some other messages, and what to do:
 | **A brush takes a spatial shader** | This is a sky shader: put it on the sky |
 | **The world takes a sky shader** | This is a shader for blocks: put it on a block |
 | **not canvas_item** or **not particles** | Look for another shader |
+| **hint_color is from Godot 3; use source_color** | Change that word, in the line it names |
 | **Unknown variable: SCREEN_TEXTURE** | It was made for Godot 3: look for a newer one |
 
 Until it works, the 3D views show the block's own material, or the normal sky.
@@ -187,11 +188,10 @@ Until it works, the 3D views show the block's own material, or the normal sky.
 
 - **The game can do more than the 3D views.**
   The views skip `vertex()`, so a shader that moves the shape of a block stands still there.
-  They cannot run most `light()` code, and show an error for it.
+  They run `light()` for one light only, so toon shading looks a little different in the game.
   They do not know how deep the water is, so foam at the shore shows only in the game.
   Press `F9` to see the real thing.
-- Only shaders for Godot 4 work in the game.
-  Change `hint_color` to `source_color` in an older one.
+- Only shaders for Godot 4 work.
 - `#include` lines do not work: paste the code of that file in their place.
 - A shader that needs a picture shows a slot for it under **Shader Parameters**.
   Drag a material onto it.
