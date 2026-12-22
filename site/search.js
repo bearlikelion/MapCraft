@@ -29,7 +29,7 @@
 			total += hit;
 		}
 		if (heading.includes(phrase) || title.includes(phrase)) total += 10;
-		return total + (e.section === "Guide" ? 1 : 0);
+		return total + (e.section === "User Guide" ? 1 : 0);
 	}
 
 	// Whole words that contain a search term, so a hit inside "displacement" marks the whole word.
@@ -86,7 +86,7 @@
 		list.innerHTML = shown.length
 			? [...pages.values()].map((items) => `<div class="sr-group" role="group" aria-label="${esc(items[0].title)}"><p class="sr-page ${esc(items[0].section.toLowerCase())}">${esc(items[0].title)}<span>${esc(items[0].section)}</span></p>${items.map(item).join("")}</div>`).join("")
 				+ '<p class="sr-keys"><span><kbd>\u2191</kbd><kbd>\u2193</kbd> to choose</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></p>'
-			: `<p class="sr-none">No page mentions \u201c${esc(input.value.trim())}\u201d. Try a shorter word, or browse the <a href="${root}guide/index.html">guide</a>.</p>`;
+			: `<p class="sr-none">No page mentions \u201c${esc(input.value.trim())}\u201d. Try a shorter word, or browse the <a href="${root}guide/index.html">User Guide</a>.</p>`;
 		list.hidden = false;
 		box.classList.add("is-open");
 		at = -1;

@@ -1,4 +1,6 @@
-# Hotkeys
+# Keys to learn first
+
+<a id="hotkeys"></a>
 
 You can do everything with the menus, but keys are faster.
 Start with these ten, and learn another one each time you notice you keep opening the same menu.
@@ -26,7 +28,14 @@ Forgot one?
 
 ## Every key on one page
 
-Print this one, or keep it open on a second screen.
+<a id="look-around"></a>
+<a id="change-things"></a>
+<a id="grid-and-snapping"></a>
+<a id="save-and-play"></a>
+
+Print this sheet, or keep it open on a second screen.
+Looking for one key?
+[Keyboard shortcuts](shortcuts.md) has them all, with a search box.
 
 ![The MapCraft hotkeys cheat sheet: every key in five columns, grouped as Tools, Tool options, Sculpt, Run and help, File, Edit, Panels, Blocks, Curves, Organize, Prefabs, View, Looks and grid, Hide and lock, Fly and pan, Vertex and Edge tools, Grab, UV editor, and Mouse and fixed keys](img/hotkeys-cheatsheet.webp#wide "Click the sheet to open it full size for printing.")
 
@@ -35,7 +44,7 @@ Print this one, or keep it open on a second screen.
 A tool decides what your mouse does.
 The keys sit under your left hand, so your right hand can stay on the mouse.
 
-1. **Select** (`Q`): pick things, move them, resize them.
+1. **Select** (`Q`): click things to select them, then move or resize them.
 2. **Move** (`W`): move in one exact direction.
 3. **Extrude** (`E`): push or pull one side of a block.
 4. **Rotate** (`R`): turn things.
@@ -45,69 +54,14 @@ The keys sit under your left hand, so your right hand can stay on the mouse.
 8. **Clip** (`C`): cut a block in two.
 9. **Vertex** (`V`): move the corners of a block.
 10. **Edge** (`Shift+E`): move the edges of a block, or round them off.
-11. **Face** (`Shift+F`): pick one side of a block.
+11. **Face** (`Shift+F`): select one side of a block.
 12. **Sculpt** (`D`): shape hills.
 13. **Path** (`P`): draw a curve.
 
 ![The tool column beside the 3D view, from Select at the top to Path at the bottom](img/tools-column.webp)
 
 `Escape` goes back to Select.
-In Select, it lets go of what you picked.
-
-## Look around
-
-| Keys | Does |
-|---|---|
-| Hold the right button + `W` `A` `S` `D` | Flies the 3D camera; `Q` and `E` go down and up |
-| Scroll | Zooms a flat view, or moves the 3D camera |
-| `Space` | Fills the window with one view |
-| `F`, `Home` | Shows the selection, or the whole map |
-| `Z` | Changes how the view under the mouse looks |
-| `Alt` + hold the right button | Circles around what you point at |
-| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next or previous open map |
-| `Ctrl+9` | Lists your maps |
-
-## Change things
-
-| Keys | Does |
-|---|---|
-| `Ctrl+Z`, `Ctrl+Shift+Z` | Undo, redo |
-| `Ctrl+Alt+Z` | Undoes the last change to the selection only |
-| `Ctrl+C`, `Ctrl+X`, `Ctrl+V` | Copy, cut, paste |
-| `Ctrl+Shift+V` | Pastes at the same place it was copied from |
-| `Ctrl+D` | Makes a copy in the same spot; drag it away |
-| `Ctrl` + drag | Drags out a copy |
-| `Delete` | Deletes |
-| Arrow keys | Move one grid step; `Shift` moves one unit, `Ctrl` moves a copy |
-| `G` | Picks it up so it follows the mouse; click to put it down |
-| `Shift+G` | Brings the selection to the mouse from anywhere |
-| `End` | Drops it onto the floor |
-| `Ctrl+A`, `Ctrl+Shift+A` | Selects everything, or nothing |
-| `Ctrl+G`, `Ctrl+U` | Groups, ungroups |
-| `Alt+1`, `Alt+2`, `Alt+3` | Clicks select groups, objects or single brushes |
-| `H`, `I`, `U` | Hides, shows only the selection, shows everything |
-
-## Grid and snapping
-
-| Keys | Does |
-|---|---|
-| `[`, `]` | Halves or doubles the grid |
-| `Shift+W` | Snapping to the grid on or off |
-| `Shift+Q` | Snapping to corners on or off |
-| `Shift+R` | Sliding over surfaces on or off |
-| `Shift+C` | Puts the turning point under the mouse |
-| `Shift+O` | Arrows follow the object, or the world |
-
-## Save and play
-
-| Keys | Does |
-|---|---|
-| `Ctrl+S` | Saves |
-| `Alt+P` | Checks the map for problems |
-| `F9` | Plays the map again |
-| `F1` | Lists every key |
-| `F3` | Finds a command by name |
-| `F5` | Reads textures, models and entities from disk again |
+In the Select tool, it deselects everything.
 
 ## Coming from another editor
 
@@ -118,4 +72,4 @@ Keep the keys you know.
 
 ![The Preferences window, and its Preset menu open on MapCraft, Hammer, TrenchBroom and Blender (1)](img/hotkeys-preset.webp)
 
-This guide uses the MapCraft keys.
+The User Guide and the tutorial use the MapCraft keys.

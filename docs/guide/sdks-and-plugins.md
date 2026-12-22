@@ -15,7 +15,7 @@ When there is a newer version, the button says **Update…**.
 ## Tell MapCraft where your game is
 
 1. Press `Ctrl+Shift+Comma` (**File > SDK Settings**).
-2. Click **Browse…**, and pick the file or folder.
+2. Click **Browse…** beside a row, and pick the file or folder that the row names.
 3. Click **Apply**.
 
 ![SDK Settings (1), with the row for the game (2) and the Apply button (3)](../tutorial/img/tutorial-settings.webp)
@@ -23,8 +23,8 @@ When there is a newer version, the button says **Update…**.
 A **red** path means that nothing is there.
 You do this once for each game.
 
-In the SurfsUp settings, **Counter-Strike: Source game folder** is only for [importing CS:S maps](importing-bsp.md) with their textures.
-Leave it empty otherwise.
+For SurfsUp, only **SurfsUp game executable** is needed.
+Fill in **Counter-Strike: Source game folder** too if you want to [import CS:S maps](importing-bsp.md) with their textures.
 
 ## Pick the game for a map
 
@@ -117,7 +117,7 @@ Add it at the bottom of **SDK Settings**, under **Texture folders**:
 1. Click **Browse…** for a folder, or **File…** for one file, such as a Quake WAD.
 2. Click **Apply**.
 
-They now show in the Materials panel, and models in that folder can be placed too.
+They now show in the **Materials** tab, and models in that folder can be placed too.
 
 - A material's name is its path inside the folder.
   When two folders hold the same name, the game's own wins, then the first in your list.

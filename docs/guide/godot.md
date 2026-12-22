@@ -41,7 +41,8 @@ The **Output** panel (`Ctrl+5`) says why.
 <a id="share-it"></a>
 
 Your map is one file in the game's `Maps` folder, and its name ends in `.mcpck` or `.mcmap`.
-A friend who puts that file in their own `Maps` folder can play it.
+That folder is next to the game itself: right click SurfsUp in your Steam library, and choose **Manage > Browse local files**.
+A friend who puts the file in their own `Maps` folder can play it.
 Your own pictures and models travel along inside it, so share only what you are allowed to share.
 
 ## For your own Godot game

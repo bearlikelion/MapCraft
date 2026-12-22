@@ -13,7 +13,7 @@ These seven are enough for the tutorial.
 | Word | What it means |
 |---|---|
 | **Map** | The level you build. It is saved as a `.mcmap` file. |
-| **Brush** | A solid block. Floors, walls, ramps and pillars are all brushes. It has nothing to do with painting. |
+| **Brush** | A solid block. Floors, walls, ramps and pillars are all brushes. It has nothing to do with painting. The User Guide mostly says **block**. |
 | **Entity** | Anything in a map that is more than a plain block: a spawn point, a light, a zone, a crate. |
 | **Zone** | A box that makes something happen when a player is in it, such as starting the timer. |
 | **Material** | The picture on the side of a brush, such as bricks or grass. Also called a **texture**. |
@@ -39,11 +39,13 @@ When you are not sure, build it bigger.
 
 | Word | What it means |
 |---|---|
-| **Face** | One flat side of a brush. A box has six. |
+| **Face** | One flat side of a brush. A box has six. The User Guide mostly says **side**. |
 | **Edge** | The line where two faces meet. |
 | **Vertex** | A corner. Several corners are **vertices**. |
 | **Convex** | With no dents or hollows. A box and a pyramid are convex; an L shape and a doughnut are not. Every brush is convex, so an L shaped wall is two brushes. |
-| **Displacement** | A face turned into bendy ground, for hills and rocks. |
+| **Displacement** | A face turned into bendy ground, for hills and rocks. Also called **terrain**. |
+| **Boolean** | Blocks that cut or join each other, in a way you can still change. Doors and windows are made like this. |
+| **Sweep**, **spin** | Many small blocks built along a line, such as a road, or around a point, such as an arch. |
 | **Clip** (the tool) | Cuts a brush in two along a line. |
 | **Clip** (the material) | An invisible wall. |
 
@@ -59,14 +61,16 @@ When you are not sure, build it bigger.
 | **Property**, **key** | One setting of an entity, such as its name or its color. |
 | **Spawn** | Where a player appears. |
 | **World** | All the plain brushes that belong to no entity. |
+| **Output**, **input** | An output is what an entity tells another one when something happens to it, such as a button being pressed. An input is what an entity can be told to do, such as open. |
 
 ## Textures
 
 | Word | What it means |
 |---|---|
 | **UV** | Where a texture sits on a face. U goes across and V goes down, like X and Y. |
-| **Texel** | One dot of a texture picture. |
+| **Texel** | One pixel of a texture. |
 | **Tiling** | A texture repeating across a big face. |
+| **Decal** | A picture laid on top of a wall or a floor, such as an arrow or a sign. |
 | **PBR** | A material made of several pictures, so it can also be shiny, rough or bumpy. |
 | **Lightmap** | Light and shadow worked out ahead of time and stored with the map. |
 
@@ -74,15 +78,19 @@ When you are not sure, build it bigger.
 
 | Word | What it means |
 |---|---|
-| **View** | One of the windows onto your map: 3D, Top, Front or Side. |
-| **Grid** | The lines in the 2D views. Things you draw and move jump to them. |
+| **View** | One of the windows onto your map: 3D, Top, Front or Side. The last three are the **flat views**, or 2D views. |
+| **Grid** | The lines in the flat views. Things you draw and move jump to them. |
 | **Snap** | That jump. It keeps walls lined up. |
 | **Axis** | A direction: X, Y or Z. Z is up. |
 | **Origin** | The middle of the map, at 0, 0, 0. An entity's origin is the point it is placed by. |
 | **Pivot** | The point something turns around. |
 | **Inspector** | The panel on the right, with the settings of what you selected. |
 | **Group** | Several things tied together so you can select and move them as one. |
+| **Linked copy** | A copy that changes whenever you change the original. |
+| **Mirror group** | A group that builds its own other half, as in a mirror. |
 | **Layer** | A big part of a map, such as "decoration", that you can hide or lock in one go. |
+| **Tag** | A label you put on things anywhere in the map, so you can hide or select them together. |
+| **Cordon** | A box that hides everything outside it, so you can work on one part of a big map. |
 | **Prefab** | A piece saved in its own file, so you can use it in many maps. |
 | **Generator** | Something that builds brushes from settings, such as the Surf Ramp. Change a setting and it builds them again. |
 
@@ -95,5 +103,6 @@ When you are not sure, build it bigger.
 | **Bake** | Work out the light and shadows ahead of time. |
 | **Leak** | A gap in the outside wall of a map. It breaks lighting in Source and Quake maps. |
 | **Import**, **export** | Bring in a file from another program, or write one for it. |
+| **Port** | A map brought over from another game. |
 | **Plugin** | An add-on that teaches MapCraft something new, such as another file type. |
 | **FGD** | The file that lists a game's entities. It comes with the SDK. |

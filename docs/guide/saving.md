@@ -33,10 +33,10 @@ This works because MapCraft keeps a hidden copy, made every 5 minutes while you 
 Every time you save, the old file goes into a folder named `backups`, beside your map.
 
 1. Press `Ctrl+O` and open that folder.
-2. Open `level.1.mcmap` for the version before your last save, or `level.2.mcmap` for the one before that.
+2. For a map named `level`, open `level.1.mcmap` for the version before your last save, or `level.2.mcmap` for the one before that.
 
-It keeps three.
-For more, press `Ctrl+Comma` and raise **Keep backups**.
+MapCraft keeps three.
+For more, open **Edit > Preferences** (`Ctrl+Comma`) and raise **Keep backups**.
 
 ## Open an older map
 

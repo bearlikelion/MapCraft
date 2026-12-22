@@ -49,8 +49,9 @@ To get close to the pictures at the top, type these numbers in:
 
 ## Put a lamp in a room
 
-1. Click `light` in the **Entities** tab, click the floor, and drag it up to the ceiling.
-2. **Color and brightness**: pick a warm color.
+1. Click `light` in the **Entities** tab, and click the floor.
+   Press `Q`, and drag the lamp up to the ceiling in the Front view.
+2. Under **Color and brightness** in the inspector, pick a warm color.
    The last number is how bright it is.
 3. **Range** is how far the light reaches.
 
@@ -94,8 +95,8 @@ A smaller number is sharper, but it takes longer and makes the map file bigger.
 - **Y** under **Angles** is the way the sunlight travels across the map.
 - **Sun size** makes the edges of baked shadows softer.
 - **Fog**, on the sun, fades far things: 0.002 is a light haze.
-  You see it in the game, not in the Lit look.
-- **Run > Automatic Light Bake** turns the quick shadows while you build on and off.
+  The Lit look shows it too.
+- **Run > Automatic Light Bake** is the switch for the quick shadows you see while you build.
 - **Bake Lighting** saves the light beside your map, and playing the map sends it along.
 - **Light bounces**, in the map's settings, lets light come off walls and floors: more bounces, softer rooms.
 - **Dirt**, in the same place, darkens corners.

@@ -1,7 +1,8 @@
 # Keyboard shortcuts
 
 Every key in MapCraft, sorted by what you want to do.
-New here? Start with the [ten worth learning first](hotkeys.md).
+New here?
+Start with the [ten keys to learn first](hotkeys.md).
 
 <a id="all-shortcuts"></a><a id="file"></a><a id="edit"></a><a id="tool-options"></a><a id="brushes-and-organizing"></a><a id="prefabs"></a><a id="view"></a><a id="run"></a><a id="help"></a><a id="vertex-tool"></a><a id="other"></a><a id="mouse-and-fixed-keys"></a>
 

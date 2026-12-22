@@ -2,6 +2,7 @@
 
 A `.bsp` is a finished map, the file that Counter-Strike: Source plays.
 MapCraft can open one again, so you can bring a surf map to SurfsUp, or see how a map you admire was built.
+A map brought over like this is called a **port**.
 
 > [!NOTE]
 > Ask the maker before you publish a changed version of their map.
@@ -30,7 +31,8 @@ Teleports, boosters, kill boxes, the sky and the light are turned into their Sur
 What is left is the start, the finish and a check.
 
 1. **Save it** (`Ctrl+S`).
-2. **Press `Alt+2`**, so a click picks one thing and not a whole group.
+2. **Press `Alt+2`**, so a click on a door or a zone selects all of it, and not one of its blocks.
+   `Alt+1` goes back to normal afterwards.
 3. **Make the start and the finish.**
    In CS:S they are not in the map but on the server, so choose one of these:
    - Do you have the server's SurfTimer file (`surf_x.zon`)?
@@ -91,7 +93,9 @@ To get that without losing your changes, open your map, choose **File > Import >
 - Areas where a Momentum Mod map allows bunny hopping become `bhop_zone`.
 - Cancel zones are left out, since SurfsUp has none.
 
-### Already open in the CS:S SDK?
+### Is the map already open for Counter-Strike: Source?
+
+<a id="already-open-in-the-css-sdk"></a>
 
 Choose **File > Switch SDK…** and click **Convert** beside SurfsUp.
 

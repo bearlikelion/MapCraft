@@ -1,7 +1,7 @@
 # Place a texture exactly
 
 A sign that has to sit in the middle, a door that has to fit its frame: this is where you do that.
-The **UV editor** shows the side you picked laid flat on its picture, and you drag it to the right spot.
+The **UV editor** shows the side you selected laid flat on its picture, and you drag it to the right spot.
 
 (**UV** only means "where on the picture": U is across and V is down.)
 
@@ -12,7 +12,7 @@ The **UV editor** shows the side you picked laid flat on its picture, and you dr
 3. Want it bigger?
    Click the name of a flat view, such as **Front**, and choose **UV Editor**.
 
-![A side of a crate picked (1), the UV editor in the inspector (2), and UV Editor in the Front view's menu (3)](img/uv-open.webp)
+![A side of a crate selected (1), the UV editor in the inspector (2), and UV Editor in the Front view's menu (3)](img/uv-open.webp)
 
 To get the flat view back, click the name again and choose **Front**.
 
@@ -29,7 +29,7 @@ The 3D view changes while you drag.
 Changed your mind?
 Press `Escape` before you let go.
 
-Hold `Ctrl` to move in whole steps, and press `F` to see everything you picked.
+Hold `Ctrl` to move in whole steps, and press `F` to see everything you selected.
 
 ## Wrap a texture around a curve
 
@@ -60,13 +60,13 @@ They are in the right click menu too, under **UV**.
 
 | Do this | To |
 |---|---|
-| Click a side | Pick only that one; `Ctrl` or `Shift` adds or removes it |
-| Drag a box from an empty spot | Pick the sides whose middle is inside; `Ctrl` or `Shift` adds them |
+| Click a side | Select only that one; `Ctrl` or `Shift` adds or removes it |
+| Drag a box from an empty spot | Select the sides whose middle is inside; `Ctrl` or `Shift` adds them |
 | Drag an edge square | Scale one way |
-| Arrow keys | Move one step; `Shift` moves one dot |
-| Double click, or the target button | See all the sides you picked |
+| Arrow keys | Move one step; `Shift` moves one pixel |
+| Double click, or the target button | See all the sides you selected |
 
-What you pick here is picked in the 3D view too.
+What you select here is selected in the 3D view too.
 Each drag is one undo step.
 
 ### Blender keys
@@ -75,7 +75,7 @@ With the mouse over a UV editor, press `G` to move, `R` to turn or `S` to scale.
 The texture follows the mouse until you click.
 
 - `X` or `Y` keeps to one direction.
-- `Ctrl` moves in whole dots, turns in steps of 15 degrees and scales in tenths.
+- `Ctrl` moves in whole pixels, turns in steps of 15 degrees and scales in tenths.
 - `Escape` or a right click puts it back.
 
 These keys only work over a UV editor; elsewhere `R` is still the Rotate tool.
@@ -84,10 +84,10 @@ These keys only work over a UV editor; elsewhere `R` is still the Rotate tool.
 
 - Sides that share an edge and a material have the same color.
   Such a set is called an **island**.
-- The side you picked last has a white outline.
+- The side you selected last has a white outline.
 - The orange box around the sides has the handles.
 
 ### Zoom
 
 The inspector's UV editor and each view's keep their own zoom.
-Picking other sides in the 3D view shows them all again; picking inside the UV editor leaves the zoom alone.
+Selecting other sides in the 3D view shows them all again; selecting inside the UV editor leaves the zoom alone.

@@ -5,16 +5,17 @@ Here you turn a flat block into hills, make a level spot for a house, and paint 
 
 Mappers call this kind of ground a **displacement**.
 
-## Make the ground soft
+## Turn a flat block into terrain
 
 <a id="terrain"></a>
+<a id="make-the-ground-soft"></a>
 
 Draw a big, flat block first, such as 1024 by 1024.
 
 1. Press `Shift+F`, and click only the **top** of the block.
 2. In the inspector, open **Displacement** and click **Make**.
 
-![The Face tool with the top of a flat block picked (1), and Make in the Displacement section of the inspector (2)](img/terrain-make.webp)
+![The Face tool with the top of a flat block selected (1), and Make in the Displacement section of the inspector (2)](img/terrain-make.webp)
 
 It still looks flat, but now you can shape it.
 
@@ -51,7 +52,7 @@ Make the big shapes first, and the small ones last.
 Click an empty spot first, so that nothing is selected.
 
 1. Click the material for the path in the **Materials** tab.
-2. Press `D`, and then `6`.
+2. Press `D`, and then `6` for **Paint**.
 3. Drag over the ground.
 
 ![A grass material picked in the Materials tab (1), the Sculpt tool's Paint brush (2), and a strip of grass painted over sandy hills (3)](img/terrain-paint.webp)
@@ -84,15 +85,14 @@ MapCraft can paint that for you.
 Pick a grass material first, with nothing selected.
 
 1. Press `Shift+F` and click the ground.
-2. Click the bucket beside **Blend material** in the inspector.
-3. Set **Blend fill** to **Slope**, **From** to 40 and **To** to 25.
+2. Click the bucket beside **Blend material** in the inspector, to use your grass.
+3. Set **Blend fill** to **Slope**, and type 40 in **From** and 25 in **To**.
+   Ground steeper than 40 degrees stays bare, and ground flatter than 25 gets full grass.
 4. Click **Fill blend**.
 
 ![Hills with grass on the flat parts and bare rock on the steep ones (1), and Blend material (2), Blend fill (3) and Fill blend (4) in the inspector](img/terrain-slope.webp)
 
 ## More detail
-
-You can skip the rest until you need it.
 
 ### Displacements
 
@@ -114,20 +114,20 @@ You can skip the rest until you need it.
 - **falloff** is how the brush fades to its edge: **Smooth**, **Linear**, **Sharp**, or **Constant** for no fading.
 - Holding still keeps working, and one click makes a small dab.
 - A whole stroke is one undo step.
-- To protect parts, pick the sides you do want with the Face tool first, or hide the rest with `H`.
+- To protect parts, select the sides you do want to change with the Face tool first, or hide the rest with `H`.
 
 ### Heightmaps
 
 A **heightmap** is a gray picture of a landscape: black is low, white is high.
 You can draw one, or make one in another program.
 
-1. Pick the terrain with the Face tool.
+1. Select the terrain with the Face tool.
 2. Set **Black height** and **White height**.
 3. Click **Load heightmap** and pick a PNG, JPEG, TGA, BMP, TIFF or EXR picture.
 
 ![A new displacement grid on a flat block, with Black height 0, White height 512 and Load heightmap outlined in the inspector](img/terrain-heightmap.webp#wide)
 
-- The picture is spread over everything you picked.
+- The picture is spread over everything you selected.
 - You can still change the two heights right after, until you do something else.
 - On a floor, the picture's left is the low X side and its top is the high Y side.
   On a wall, its top is up.
@@ -138,7 +138,7 @@ These are the settings of Godot's FastNoiseLite, and every change shows right aw
 
 - **Frequency**: higher gives more, smaller bumps.
 - **Offset** slides the pattern.
-  Both count in dots of a 512 dot picture laid over the terrain, as in Godot's NoiseTexture2D.
+  Both count in pixels of a 512 pixel picture laid over the terrain, as in Godot's NoiseTexture2D.
 - **Fractal**, with **Octaves**, **Lacunarity**, **Gain** and **Weighted strength**, adds small detail to big shapes.
 - **Edge falloff** brings the edges down, so it meets the ground around it.
 - **Terraces** turns slopes into steps.
@@ -154,7 +154,7 @@ These are the settings of Godot's FastNoiseLite, and every change shows right aw
 - The brighter parts of each picture show through first, so edges look natural.
 - `Alt`+click on terrain picks up the material that shows most there.
 - A side can blend only two materials.
-  To change the second one, pick the side and use **Tools > Displacement > Blend Current Material**.
+  To change the second one, select the side and use **Tools > Displacement > Blend Current Material**.
 - Not every material can blend: `tools/` materials, skies and Godot shader materials cannot.
 - When a stroke paints nothing, the status bar says why.
 
@@ -163,7 +163,7 @@ These are the settings of Godot's FastNoiseLite, and every change shows right aw
 | **Blend fill** | Puts the second material |
 |---|---|
 | **Amount** | Everywhere, this much |
-| **Slope** | Where the ground is steeper than **From**, fully at **To**; swap them for flat ground |
+| **Slope** | On steep ground: it starts at **From** degrees and is full at **To**. For flat ground, make **From** the higher number |
 | **Height** | Between two heights |
 | **Noise** | In patches about **Size** wide; **Seed** gives others |
 

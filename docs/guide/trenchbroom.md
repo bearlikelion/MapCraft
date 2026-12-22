@@ -29,8 +29,11 @@ Now choose **File > New Map** and pick your game.
 - To go back, choose **File > Export > Quake map (Valve220)**.
   Layers and groups come along.
 
-## You changed your entities?
+## After you change your entities in Godot
 
+<a id="you-changed-your-entities"></a>
+
+MapCraft does not see the change by itself.
 Export the game config in Godot again, remove the SDK in the SDK Manager, and import it once more.
 Your maps still find it.
 

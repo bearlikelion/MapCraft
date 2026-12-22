@@ -40,7 +40,7 @@ It takes a minute, or much longer for a big map.
 - **Fast** is for a quick look, with rough light.
 - **Final** is for the version you share.
 
-If something is wrong, the **Issues** panel opens.
+If something is wrong, the **Issues** tab opens.
 Click a line to go to the block that caused it.
 
 ## Open a map from Hammer

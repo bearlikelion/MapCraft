@@ -272,7 +272,7 @@ Press `R` to go back to the start and try to beat it.
 
 ![The orange play button at the right end of the top bar (1), with Play in SurfsUp in its menu](img/tutorial-play.webp)
 
-If the game does not start, the **Output** panel below the views says why, and the guide lists [what to do about it](../guide/godot.md#if-it-does-not-work).
+If the game does not start, the **Output** panel below the views says why, and the User Guide lists [what to do about it](../guide/godot.md#if-it-does-not-work).
 
 ## 15. Make it harder
 
@@ -298,7 +298,7 @@ You drew blocks, picked materials, placed an entity and made zones.
 Every SurfsUp map is built from those four things.
 
 **What now?**
-The [guide](../guide/README.md) goes on from here: you build a small house with a door, a roof and a lamp, and turn it into a street.
+The [User Guide](../guide/README.md) goes on from here: you build a small house with a door, a roof and a lamp, and turn it into a street.
 
 Or add something to your jump map:
 

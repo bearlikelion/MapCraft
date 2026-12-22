@@ -22,7 +22,7 @@ Raise the bottom of the orange block until it stands on the floor.
 
 ## Change the hole
 
-Click inside the hole to pick the orange block, and then:
+Click inside the hole to select the orange block, and then:
 
 - **Move the door:** drag it.
 - **Make it wider:** drag its white squares.
@@ -48,7 +48,7 @@ Move the first window now, and the others follow.
 You can leave it like this: the game only gets the finished wall.
 
 Sure that you will not move the hole any more?
-Click **Apply** in the inspector.
+Click **Boolean** in the **Scene** tab on the left, and then **Apply** in the inspector.
 The wall becomes ordinary blocks, and a big map stays a little faster.
 
 ## More detail
@@ -56,7 +56,7 @@ The wall becomes ordinary blocks, and a big map stays a little faster.
 ### Add and Subtract
 
 Every block in the group either **adds** or **subtracts**.
-Change it under **Boolean** in the inspector, after picking one block with `Alt+3`.
+Change it under **Boolean** in the inspector, after selecting one block with `Alt+3`.
 
 | Command | Key | Does |
 |---|---|---|
@@ -75,7 +75,7 @@ They are under **Tools > Boolean** and in the right click menu.
 
 ### Groups inside
 
-You can put a whole group in, and it stays live:
+You can put a whole group in, and still change it afterwards:
 
 - A **mirror group** cuts or adds on both sides.
 - A **linked copy**, a **surf ramp**, a **sweep**, a **spin** or an **array** cuts or adds with everything it builds.
@@ -85,14 +85,12 @@ You can put a whole group in, and it stays live:
   Set it to **Subtract** and everything in it cuts.
   A block cannot add from inside a group that subtracts.
 
-**A row of windows:** make one hole, then use the [Array dialog](brush-commands.md#the-array-dialog) with **Live** on.
-
 ### In the views
 
 - Clicking the wall selects the block it came from.
-  In Groups mode, a double click selects the group.
-- In the Face tool, the inside of a hole picks the matching side of the cutting block.
-  When that side comes from a mirrored half or a linked copy it may not work; pick it on the original.
+  A double click selects the whole group.
+- In the Face tool, clicking the inside of a hole selects the matching side of the cutting block.
+  When that side comes from a mirrored half or a linked copy it may not work; select it on the original.
 - A hidden cutting block still cuts.
 
 ### Apply

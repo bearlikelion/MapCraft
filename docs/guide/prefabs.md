@@ -11,13 +11,13 @@ Then [linked copies](organizing.md#copies-that-follow-the-original) are easier.
 
 <a id="make-one"></a>
 
-Save your map first.
+Save your map first, so MapCraft knows which folder it is in.
 
 1. Select the piece.
 2. Press `Ctrl+Shift+P`, and give the file a name.
 3. The piece is now one single thing in your map, with the name of its file.
 
-![A table with two stools, selected (1), Save Selection as Prefab (2), and table.mcmap in the Scene list (3)](img/prefab-make.webp)
+![A table with two stools, selected (1), Save Selection as Prefab (2), and table.mcmap in the Scene tab (3)](img/prefab-make.webp)
 
 ## Put it in a map
 
@@ -37,9 +37,10 @@ Any map can be a prefab, so you can put one map inside another.
 
 Click one, and look in the inspector:
 
-1. The folder opens the file.
-   Change it, save, go back to your map and press `Ctrl+Alt+R`: every copy is up to date.
-2. The broken chain makes **only this one** a normal group, which you can change by hand.
+1. The folder button opens the file.
+   Change it, save it, go back to your map and press `Ctrl+Alt+R`.
+   Now every copy is up to date.
+2. The broken chain button makes **only this one** a normal group, which you can change by hand.
 3. **Overrides** lists the settings of the entities inside.
    What you change here is for this one only.
 
@@ -50,8 +51,8 @@ Click one, and look in the inspector:
 - The keys are `Ctrl+Shift+P` (Save Selection as Prefab), `Ctrl+Alt+P` (Insert Prefab), `Ctrl+Shift+U` (Make Prefab Local) and `Ctrl+Alt+R` (Reload Prefabs).
 - A new prefab lands where your mouse is.
 - The curved arrow beside an override puts the file's own value back.
-
-- Saving your map first lets the prefab be found relative to it, so you can move or share the whole folder.
+- Your map finds a prefab by where its file is, seen from the map's folder.
+  So move or share the whole folder, not only the map.
 - A prefab is centered on the grid point nearest to its middle.
 - **Overrides** covers every setting except `origin`.
 - Making a prefab local applies its overrides, does the same for prefabs inside it, turns its layers into groups, and makes its mirrored halves real.

@@ -14,7 +14,7 @@ A **vertex** is a corner.
 In a flat view, one square often stands for several corners behind each other.
 They all move together.
 
-Does it say **Cannot move there**?
+Does the bar at the bottom say **Cannot move there**?
 Then the block would get a dent, and blocks cannot have dents.
 Build that shape from two blocks.
 
@@ -38,8 +38,8 @@ Moving a whole edge at once keeps things straight, for example to slant one side
 ![A crate in the Edge tool, with a light blue square on every edge](img/tools-edge.webp)
 
 - Press `3` for whole sides, shown as green dots, and `V` for corners again.
-- Double click a square to pick the matching edges all the way around the block.
-- Hold `Shift` and click to pick more than one.
+- Double click a square to select the matching edges all the way around the block.
+- Hold `Shift` and click to select more than one.
 - In the 3D view, hold `Alt` while you drag to go up and down.
 
 ## Round off an edge
@@ -50,9 +50,10 @@ A **bevel** makes them round.
 1. Press `Shift+E`, and click the square of an edge.
 2. Press `Ctrl+B`, and move the mouse until it is wide enough.
    Scroll to make it rounder, and click to keep it.
-3. Change your mind in the **Adjust Last Bevel** window.
+3. Not right yet?
+   Change its numbers in the **Adjust Last Bevel** window.
 
-![An edge picked on a stone block (1), and the same edge rounded, with the Adjust Last Bevel window (3)](img/vertex-bevel.webp)
+![An edge selected on a stone block (1), and the same edge rounded, with the Adjust Last Bevel window (3)](img/vertex-bevel.webp)
 
 ## Remove a corner
 
@@ -75,35 +76,35 @@ Corners that are less than 1 unit apart become one.
 
 ### Selecting
 
-- Drag a box from an empty spot to pick everything inside it, and drag any picked one to move them all.
-- A picked corner, edge or side turns orange.
-- Double clicking an edge picks its ring: four edges on a box, all the side edges on a cylinder.
-  **Select Edge Loop** in the right click menu does this for every picked edge.
+- Drag a box from an empty spot to select everything inside it, and drag any selected one to move them all.
+- A selected corner, edge or side turns orange.
+- Double clicking an edge selects its ring: four edges on a box, all the side edges on a cylinder.
+  **Select Edge Loop** in the right click menu does this for every selected edge.
 - A ring stops at a side with more or fewer than four edges, and stays on one block.
 - In the 3D view, a click takes the nearest corner, plus the same corner of other selected blocks.
 - Hold `Shift` with a box to add, and `Ctrl` to take away.
-- Switching between corners, edges and sides keeps what you picked, as far as it still fits.
+- Switching between corners, edges and sides keeps what you selected, as far as it still fits.
 - Click away from the handles to select blocks as usual.
 
 ### Moving
 
-- With the mouse over a flat view, the arrow keys move the picked ones one grid step.
+- With the mouse over a flat view, the arrow keys move the selected ones one grid step.
 - Corners jump to the grid and to other corners.
   Edges and sides move in whole grid steps.
 - Moving an edge or side into its neighbors, so corners would be lost, is refused.
 
 ### Deleting and merging
 
-- `M` melts the corners you picked into one.
+- `M` melts the corners you selected into one.
 - **Merge by Distance** (`Alt+M`) has its distance beside the **By Distance** button on the top bar.
 - In side mode, `Delete` removes the sides and lets the ones around them grow together.
   Deleting the sides of a bevel brings the sharp edge back.
-- **Merge by Distance** works on the picked corners, or on all of them when none are picked, also between blocks.
+- **Merge by Distance** works on the selected corners, or on all of them when none are selected, also between blocks.
 - Anything that would leave a flat or open block is refused.
 
 ### Bevels
 
-- In corner or side mode, `Ctrl+B` bevels the edges between the corners you picked.
+- In corner or side mode, `Ctrl+B` bevels the edges between the corners you selected.
 - The width jumps to the grid while **Snap** is on.
 - **Profile** sets the curve: 0.5 is round, 0.25 or less is flat, and near 1 is boxy.
 - New sides take the material beside them, and the texture runs on around the curve.
@@ -112,4 +113,4 @@ Corners that are less than 1 unit apart become one.
 
 ### Origins
 
-With corners of a brush entity picked, **Set Origin to Selected Corners** in the right click menu puts the entity's turning point in their middle, such as a door's hinge.
+With corners of a brush entity selected, **Set Origin to Selected Corners** in the right click menu puts the entity's turning point in their middle, such as a door's hinge.

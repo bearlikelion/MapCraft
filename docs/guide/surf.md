@@ -97,8 +97,6 @@ Turn on **Bhop zones** to allow it.
 
 ## More detail
 
-You can skip the rest until you need it.
-
 ### How steep, how smooth
 
 - Under about 46 degrees, players stand on a ramp and stop.
@@ -183,7 +181,8 @@ In SurfsUp the seams between pieces cannot catch players, because its maps colli
 
 - Leave about ten seconds or more between checkpoints.
 - A `zone_start` with **Course** 1 or higher starts a bonus.
-  Tick **Bhop bonus** when it is for bunny hopping: the floors do not reset the run, the ground keeps its friction and W Guard stays off.
+  Tick **Bhop bonus** when it is for bunny hopping.
+  Then the floors do not reset the run, the ground keeps its friction, and W Guard stays off (the SurfsUp setting that ignores the forward key during a surf run).
 - For a teleport nobody notices, set **Offset from** to an entity that stands where the destination stands on the other side.
   Players keep their place, view and speed.
 - Without a **Game mode**, SurfsUp looks at the map's name: `bhop_`, `kz_`, `climb_`, `jump_` and `strafe_` maps are not surf maps.

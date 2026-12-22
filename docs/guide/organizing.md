@@ -15,9 +15,9 @@ Put them in a group, and you move them as one table.
    Hold `Ctrl` and click to add more.
 2. Press `Ctrl+G`.
 3. Press `F2` and type a name.
-   The group is in the **Scene** list on the left.
+   The group is in the **Scene** tab on the left.
 
-![A table made of five blocks (1), Group (2), and the group named Table in the Scene list (3)](img/org-group.webp)
+![A table made of five blocks (1), Group (2), and the group named Table in the Scene tab (3)](img/org-group.webp)
 
 `Ctrl+U` takes a group apart again.
 
@@ -29,11 +29,12 @@ Put them in a group, and you move them as one table.
 
 <a id="choose-what-a-click-selects"></a>
 
-1. **Double click** a part to get the whole group.
-2. Press `Alt+3`, and a click picks one single block.
+1. Click one block of the table to select only that block.
+   **Double click** it to select the whole group.
+2. Press `Alt+3`, and a click selects one single block, even inside a ramp or a door.
    `Alt+1` goes back.
 
-![The whole table picked (1), and only its top picked, with the three buttons for this on the top bar (2)](img/org-click.webp)
+![The whole table selected (1), and only its top selected, with the three buttons for this on the top bar (2)](img/org-click.webp)
 
 Is something else in front?
 Click the same spot again, and you get the thing behind it.
@@ -44,7 +45,7 @@ Click the same spot again, and you get the thing behind it.
 2. Press `I` to hide **everything else**, or `H` to hide only **this**.
 3. Press `U` to bring everything back.
 
-![A table picked in a room (1), and only the table left after Isolate (2)](img/org-hide.webp)
+![A table selected in a room (1), and only the table left after Isolate (2)](img/org-hide.webp)
 
 Hiding is only for you.
 Hidden things are still in the game.
@@ -60,12 +61,12 @@ Lock it with `Ctrl+Alt+K`: you still see it, but clicks go through it.
 
 The **Scene** tab (`Ctrl+1`) lists everything in your map.
 
-1. Click a row to pick it, and double click to go there.
+1. Click a row to select that thing, and double click to go there.
 2. Click the eye to hide it.
 3. Type here to search.
    `brick` finds every block with bricks on it.
 
-![The Scene list: a row (1), its eye (2) and the search box (3)](img/org-scene.webp)
+![The Scene tab: a row (1), its eye (2) and the search box (3)](img/org-scene.webp)
 
 Drag a row onto a group to put it inside.
 
@@ -80,7 +81,7 @@ Layers are for the big parts of a map, such as "course", "decoration" and "light
 2. Type a name, and drag rows onto it.
 3. Click its eye to hide the whole layer.
 
-![The plus above the Scene list (1), a layer named Decoration (2) and its eye (3)](img/org-layer.webp)
+![The plus at the top of the Scene tab (1), a layer named Decoration (2) and its eye (3)](img/org-layer.webp)
 
 One name in the list is **orange**: new things go there.
 Right click another layer and choose **New objects go here** to change that.
@@ -131,15 +132,17 @@ To undo the last change to one wall, click the wall and press `Ctrl+Alt+Z`.
 
 ## More detail
 
-You can skip the rest until you need it.
-
 ### Selecting
 
-- The three buttons on the top bar are **Groups** (`Alt+1`), **Objects** (`Alt+2`: the entity or block, never the group) and **Solids** (`Alt+3`: one single block).
+- The three buttons on the top bar set what a click selects:
+  - **Groups** (`Alt+1`), the normal one: one part, and a double click its whole group.
+  - **Objects** (`Alt+2`): a whole entity, such as a door made of three blocks, but never a group.
+  - **Solids** (`Alt+3`): always one single block.
 - `Ctrl`+click adds or removes; `Shift`+click does too in a flat view.
-- `Ctrl+A` selects everything you can click, and `Ctrl+Shift+A` nothing.
-  Hidden, locked, tagged off and out of cordon things are left out.
-- **Preferences > Selection** can swap the two in Groups mode, so a click takes the group and a double click the part.
+- `Ctrl+A` selects everything, except what is hidden, locked, or outside a [cordon](#cordons).
+  `Ctrl+Shift+A` selects nothing.
+- Would you rather get the whole group with one click?
+  Turn on **A click selects the whole group, a double click one brush** in **Edit > Preferences**.
 
 ### Groups and linked copies
 
@@ -147,12 +150,15 @@ You can skip the rest until you need it.
 - Pressing `Alt+D` on several things groups them first.
 - Copies can be moved, turned, flipped and scaled on their own.
 - Moving the original group itself moves only the original.
-- **Edit here** makes the selected copy the original.
+- **Edit here** turns the selected copy into the original, so you can change it right where it stands.
+  All the others then follow that one.
 - The pointer icon selects the original from a copy, or all copies from an original.
-- If you delete the original, its copies show nothing, and **Check** reports them.
+- If you delete the original, its copies show nothing, and `Alt+P` reports them.
 - The saved map holds every copy in full, so games need not know about links.
 
-### More about the Scene panel
+### More about the Scene tab
+
+<a id="more-about-the-scene-panel"></a>
 
 - Right click a row for copy, paste, duplicate and delete.
 - `Ctrl+Shift+F` jumps to the search box from anywhere, `Enter` goes to the next match, and `Escape` brings the whole list back.
@@ -177,7 +183,7 @@ You can skip the rest until you need it.
 
 - Both are saved with the map and can be undone.
 - Locking a layer or group locks everything in it.
-- You can still place things on locked blocks, and `Alt`+click still picks their material.
+- You can still place things on locked blocks, and `Alt`+click still picks up their material.
 
 ### Maps and tabs
 
@@ -185,7 +191,7 @@ You can skip the rest until you need it.
 - **Add Folder…** in the **Maps** tab adds a folder that is not in the list.
 - Each tab has its own selection, cameras and undo steps; a `*` means not saved.
 - Middle click a tab to close it, and right click for **Close Others** and **Show in Folder**.
-- The Maps panel finds the project around each map you opened lately.
+- The **Maps** tab finds the project around each map you opened lately.
   Right click a map there for **Place as Prefab**, and use the round arrows to look for new files.
 - When you paste, names, settings, outputs and tags come along.
   Linked copies stay linked only when their original is copied too.
@@ -208,7 +214,7 @@ Deleting a tag keeps the things.
 
 **Auto tags** below them are made for you from your game's entity classes, such as all timer zones.
 They are not saved in the map.
-**Show All** leaves tags alone, since each has its own eye.
+**Show All** (`U`) does not bring back what a tag hides; click the eye of that tag.
 
 ### Cordons
 

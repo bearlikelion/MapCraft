@@ -3,7 +3,7 @@
 In the [tutorial](../tutorial/README.md) you drew blocks and dragged them into place.
 Here is how to change them afterwards: turn them, stretch them, cut them and copy them.
 
-Everything on this page works on what you picked, so click it first.
+Most tools change what is selected, so click your block first.
 `Escape` always brings you back to the Select tool.
 
 ## Move, copy and stretch by dragging
@@ -14,15 +14,15 @@ Everything on this page works on what you picked, so click it first.
 The Select tool does most of the work.
 
 1. Press `Q` and click a block.
-   Hold `Ctrl` and click to pick more than one.
+   Hold `Ctrl` and click to select more than one.
 2. Drag it to move it.
    Hold `Ctrl` while you drag to get a copy.
 3. Drag a white square to make it longer or shorter.
 
-![A crate picked in the 3D view and in the Top view, where white squares surround it](img/tools-select.webp)
+![A crate selected in the 3D view and in the Top view, where white squares surround it](img/tools-select.webp)
 
 - Hold `Alt` and drag in the 3D view to move up and down.
-- Click the same spot again to pick what is behind it.
+- Click the same spot again to select what is behind it.
 
 ## Slide something along a wall
 
@@ -65,7 +65,7 @@ For exactly twice as big, type `2` in the **x**, **y** and **z** fields on the t
 
 The Extrude tool pushes or pulls one side, and leaves the rest where it is.
 
-1. Press `E` with a block picked.
+1. Press `E` with a block selected.
 2. Point at a side.
    It turns red.
 3. Drag it out or in.
@@ -81,7 +81,7 @@ Hold `Ctrl` while you drag, and a new block grows out of that side.
 The Clip tool cuts a block in two along a line.
 That also turns a box into a ramp.
 
-1. Press `C` with a block picked.
+1. Press `C` with a block selected.
 2. Click two points in a flat view.
    Yellow stays, and red goes.
 3. Press `Enter` to cut.
@@ -89,7 +89,8 @@ That also turns a box into a ramp.
 ![Clipping a crate: two yellow points across it in the Side view (2), and the ramp that is left (3)](img/tools-clip.webp)
 
 Is the wrong side red?
-Press `Ctrl+Enter` to keep the other side, or both.
+Press `Ctrl+Enter` until the part you want is yellow.
+It goes from one side to the other, and then to both.
 
 ## Draw a ramp, a pillar or an arch
 
@@ -115,7 +116,7 @@ The menu shows what you can do with it, and the keys that do the same.
 
 ![The right click menu over a crate, from Duplicate down to Lock](img/tools-right-click.webp)
 
-Right click with nothing picked, and **Add** places a shape, an entity or a path.
+Right click with nothing selected, and **Add** places a shape, an entity or a path.
 
 ## The other tools
 
@@ -134,8 +135,6 @@ Each has a page of its own:
 
 ## More detail
 
-You can skip the rest until you need it.
-
 ### Pick it up with the mouse
 
 Press `G` (**Grab**), and the selection sticks to your mouse with no button held, as in Blender.
@@ -153,7 +152,7 @@ The Blender [preset](shortcuts.md#change-a-shortcut) also puts **Rotate with Poi
 ### Pivot and axes
 
 The **pivot** is the point things turn and scale around.
-Pick it from **Tools > Transform > Pivot**, or beside the tool buttons in Rotate and Scale:
+Pick it from **View > Pivot**, or beside the tool buttons in Rotate and Scale:
 
 - **Pivot at Center**: the middle of the selection.
   This is the normal one.
@@ -164,16 +163,16 @@ Pick it from **Tools > Transform > Pivot**, or beside the tool buttons in Rotate
 
 ### More about Select
 
-- In a flat view, drag a box from an empty spot to pick everything inside it.
+- In a flat view, drag a box from an empty spot to select everything inside it.
 - The arrow keys move the selection one grid step.
 - `Ctrl+D` makes a copy exactly on top of the original.
 - In the 3D view, dragging from anything that is not selected draws a new block, so click a thing first and then drag it.
-- One click picks one thing; to make it pick a whole group, see [Keep a big map tidy](organizing.md#choose-what-a-click-selects).
+- One click selects one thing; to make it select a whole group, see [Keep a big map tidy](organizing.md#choose-what-a-click-selects).
 - With several things selected, the labels show the size of the box around them all.
 - Dragging over the selection moves it even when something else is closer to you.
 - `Shift` works like `Alt` once a drag in the 3D view has started, for desktops that use `Alt+drag` to move windows.
 - `Shift`+arrow keys move one unit, and `Ctrl`+arrow keys move a copy.
-- `Shift`+click adds or removes in a flat view; in the 3D view it picks a single side.
+- `Shift`+click adds or removes in a flat view; in the 3D view it selects a single side.
 - Nothing can shrink below one grid step.
 - `Ctrl+Shift`+drag on a side grows a new block from it, `Alt+Shift`+drag slides the side, and `Ctrl+Alt+Shift`+drag stamps a new block straight out.
 
@@ -184,10 +183,12 @@ Pick it from **Tools > Transform > Pivot**, or beside the tool buttons in Rotate
 - In the 3D view, drag on the floor or on the side of another block to draw there, and hold `Shift` or `Alt` to set the height.
 - In SurfsUp a new block says **SKIP** on every side until you paint it, and the game does not draw those sides.
   In other games it gets the current material.
-- The depth of a new block in a flat view matches everything you last selected, even after you deselect it.
+- A flat view cannot show how deep a new block goes, so it copies the depth of what you last selected.
 - **Wedge** is full height at its low X side and slopes down to its high X side.
 - **Cylinder** and **Spike** take 3 to 64 sides, and **Sphere** 4 to 32.
-- **Arch** runs **arc** degrees counter-clockwise from **start** degrees off +X, with a wall **wall** units thick and 1 to 64 sides, as one group.
+- **Arch** takes 1 to 64 sides, and makes one group.
+  **arc** is how many degrees it covers, and **wall** is how thick it is.
+  **start** is the angle where it begins: 0 is the +X direction, and higher numbers go counter-clockwise.
 - `Alt+B` steps through the shapes, and right clicking the Block icon lists them.
 - A drag in the 3D view that starts on empty ground builds at height 0.
 - In the 3D view, a new block rises as tall as what you last selected.
@@ -209,7 +210,7 @@ Pick it from **Tools > Transform > Pivot**, or beside the tool buttons in Rotate
 
 - Dragging a handle keeps the opposite side still; typing a factor grows both ways from the middle.
 - Beside each field you see the size it would make, before you press `Enter`.
-- The fields go back to 1 afterwards, so a second click does nothing by accident.
+- The fields go back to 1 afterwards, so pressing `Enter` again changes nothing.
 - Models scale evenly, which sets their **Scale**; with **Snap** on it goes in whole numbers, never below 1.
 
 ### More about Extrude
@@ -227,7 +228,7 @@ Which side you get:
 - In the 3D view, the one under the mouse.
   Point just past an edge to grab the side hidden behind it.
 - In a flat view, the nearest one you see edge on, however far away.
-- Sides of other selected blocks on the same plane move along.
+- With several blocks selected, their sides that line up with it move along.
 - Where two selected blocks touch, both sides of the seam move, so one grows as the other shrinks.
   In the 3D view, point at the edge where the seam meets the surface.
 
@@ -256,20 +257,20 @@ Good to know:
 
 ### More about Face
 
-- In Select, `Shift`+click a side in the 3D view to come straight here with that side picked.
+- In Select, `Shift`+click a side in the 3D view to come straight here with that side selected.
 - The inspector lines up textures ([Paint with materials](materials.md#line-a-texture-up)) and makes [terrain](displacements.md).
-- Switching to Face with blocks selected picks all their sides, except those hidden between touching blocks.
-- Double click a side to pick the ring of sides around the block, such as the four walls of a room.
+- Switching to Face with blocks selected selects all their sides, except those hidden between touching blocks.
+- Double click a side to select the ring of sides around the block, such as the four walls of a room.
   The ring crosses the edge nearest to your mouse.
-- `Ctrl+C` copies a side's look, and `Ctrl+V` puts it on the ones you picked; see [Paint with materials](materials.md#copy-the-look-of-a-face).
-- Leaving the tool drops what you picked, except when you go to Sculpt, which then only changes those.
+- `Ctrl+C` copies a side's look, and `Ctrl+V` puts it on the ones you selected; see [Paint with materials](materials.md#copy-the-look-of-a-face).
+- Leaving the tool deselects the sides, except when you go to Sculpt, which then only changes those.
 
 ### What the right click menu holds
 
 - **Objects:** copy, delete, materials, hollow, carve, boolean, merge, clip, brush type, transform, UV, organize, curves, focus, hide, isolate and lock.
 - **Faces** (Face tool): materials, copy and paste a face, UV commands, sweep and spin.
 - **Corners** (Vertex tool): merge, bevel and delete come first.
-- **Rows in the Scene panel** have their own menu; see [Keep a big map tidy](organizing.md#the-scene-panel).
+- **Rows in the Scene tab** have their own menu; see [Keep a big map tidy](organizing.md#the-scene-panel).
 - **Edit UVs in This View**, under **UV**, turns that view into the [UV editor](uv-editor.md).
 
 Gray entries cannot run right now.

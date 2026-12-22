@@ -17,6 +17,7 @@ Say it as a sentence first: when **my button** is **pressed**, tell **my door** 
 1. Click the door, and give it a name in the inspector, such as `my_door`.
 2. Click the button.
 3. Go to **Outputs** in the inspector, and click **Add output**.
+   An **output** is what one entity tells another.
 4. Pick `OnPressed`, `my_door` and `Open`.
    The fields suggest what fits.
 
@@ -52,7 +53,7 @@ It lists everything that tells this door something, and the pointer at the end o
 - With something selected, it shows only what is linked to that.
   Click **Whole map** for everything.
 - Click a box to select its entity, or a line to select its output.
-  `Delete` removes the line you picked.
+  `Delete` removes the line you selected.
 - Drag from the dot on an output's row to add another output of the same kind.
   Zoom in if you do not see the dots.
 - Connecting to an entity without a name gives it one.

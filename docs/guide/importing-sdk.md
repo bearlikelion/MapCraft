@@ -1,6 +1,7 @@
 # Import a SurfsUp SDK map
 
-Did you make a map with the SurfsUp SDK in Godot?
+The **SurfsUp SDK** in this page is SurfsUp's own kit for making maps in Godot, not the one you install in MapCraft.
+Did you make a map with it?
 Bring it into MapCraft and go on here, with its ramps, zones and spawn point.
 
 ## Bring it in

@@ -21,7 +21,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
 type Result<T> = std::result::Result<T, String>;
 
 const DEFAULT_REPO: &str = "https://github.com/bearlikelion/MapCraft";
-const SECTIONS: [&str; 3] = ["Tutorial", "Guide", "For developers"];
+const SECTIONS: [&str; 3] = ["Tutorial", "User Guide", "For developers"];
 /// Folders whose `img/` is copied beside their pages.
 const IMAGES: [(&str, &str); 3] = [("docs/tutorial", "tutorial"), ("docs/guide", "guide"), ("docs", "technical")];
 const SHORTCUTS: &str = "docs/guide/shortcuts.md";
@@ -111,7 +111,7 @@ fn collect(root: &Path) -> Result<Vec<Page>> {
     let mut technical: Vec<String> = md_files(&root.join("docs"))?.into_iter().map(|n| format!("docs/{n}")).collect();
     technical.push("godot/README.md".into());
     let mut pages = section(root, "Tutorial", "docs/tutorial/README.md", "tutorial", Vec::new())?;
-    pages.extend(section(root, "Guide", "docs/guide/README.md", "guide", guide)?);
+    pages.extend(section(root, "User Guide", "docs/guide/README.md", "guide", guide)?);
     pages.extend(section(root, "For developers", "docs/README.md", "technical", technical)?);
     // A section index that links another section's front page under one of its groups lists it there too.
     let fronts: Vec<(String, String, String)> =
@@ -778,7 +778,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 		<nav aria-label="Site">
 			<a class="opt" href="{base}index.html#download">Download</a>
 			<a href="{base}tutorial/index.html"{tutorial}>Tutorial</a>
-			<a href="{base}guide/index.html"{guide}>Guide</a>
+			<a href="{base}guide/index.html"{guide}>User Guide</a>
 			<a href="{base}technical/index.html"{technical}>For developers</a>
 			<a href="{base}changelog/index.html"{changelog}>Changelog</a>
 			<a href="{repo}">GitHub</a>
@@ -838,7 +838,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
         keys = if p.src == SHORTCUTS { format!("\n<script src=\"{base}keys.js\" defer></script>") } else { String::new() },
         kind = p.section.to_lowercase(),
         tutorial = current("Tutorial"),
-        guide = current("Guide"),
+        guide = current("User Guide"),
         technical = current("For developers"),
         changelog = current("Changelog"),
     )
@@ -1113,7 +1113,7 @@ mod tests {
     use super::*;
 
     fn ctx_page(src: &str, out: &str, text: &str) -> Page {
-        page(src.into(), out.into(), "Guide", String::new(), text.into())
+        page(src.into(), out.into(), "User Guide", String::new(), text.into())
     }
 
     #[test]
@@ -1201,8 +1201,8 @@ mod tests {
         let text = "# Tools\n\nPick one.\n\n## Select\n\nClick \"it\".\n\n### `Q`\n\nPress it.\n\n## Select\n\nAgain.\n";
         let js = search_index(&[ctx_page("docs/guide/tools.md", "guide/tools.html", text)]);
         assert!(js.starts_with("window.MAPCRAFT_SEARCH=["));
-        assert!(js.contains(r#"["Tools","Guide","","guide/tools.html","Pick one."]"#));
-        assert!(js.contains(r#"["Tools","Guide","Select","guide/tools.html#select","Click \"it\"."]"#));
+        assert!(js.contains(r#"["Tools","User Guide","","guide/tools.html","Pick one."]"#));
+        assert!(js.contains(r#"["Tools","User Guide","Select","guide/tools.html#select","Click \"it\"."]"#));
         assert!(js.contains(r#""guide/tools.html#section""#));
         assert!(js.contains(r#""guide/tools.html#select-2""#));
     }
@@ -1231,7 +1231,7 @@ mod tests {
     fn grouped_links_to_other_sections_join_the_sidebar() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pages = collect(&root).unwrap_or_default();
-        let guide: Vec<&Page> = pages.iter().filter(|p| p.section == "Guide").collect();
+        let guide: Vec<&Page> = pages.iter().filter(|p| p.section == "User Guide").collect();
         let tutorial = guide.iter().find(|p| p.link_only && p.out == "tutorial/index.html");
         assert_eq!(tutorial.map(|p| p.group.as_str()), Some("Look it up"));
         let install = guide.iter().find(|p| p.src == "docs/guide/installing.md");

@@ -11,7 +11,8 @@ Blocks are for walls and floors; props are for everything too detailed to build 
 
 ![The Models tab (1) with a barrel picked (2), and the barrel standing in a room (3)](img/model-place.webp)
 
-Move and turn it like anything else, and press `End` to drop it on the floor.
+Press `Q`, and you can move it like anything else.
+`End` drops it on the floor.
 
 > [!TIP]
 > Decorating a slope?
@@ -61,8 +62,8 @@ Pick its **Animation** in the inspector, and keep the prop selected to see it.
 
 Some models have several parts, such as a crate with a loose lid.
 
-1. Right click the prop in the Scene panel and tick **Editable Children**.
-2. Click a part, in the panel or in a view.
+1. Right click the prop in the **Scene** tab and tick **Editable Children**.
+2. Click a part, in the tab or in a view.
 3. Move it, hide it, or give it a **Collision** of its own.
 
 **Reset Transform** puts a part back.
@@ -81,7 +82,8 @@ A part is named by its glTF node, or `#<index>` when the name is missing or used
   The file is gone for good, and props that used it become plain boxes.
   You cannot delete models that belong to the game.
 - Models an entity always shows, such as SurfsUp's platforms, are not in the list.
-- A game without a prop class can show models here, but not place them.
+- Some games have no entity for props.
+  For those, the tab shows models but cannot place them.
 - Pictures are drawn the first time you scroll to them, and kept.
   A gray cube means the model could not be read.
 
@@ -89,7 +91,7 @@ A part is named by its glTF node, or `#<index>` when the name is missing or used
 
 - MapCraft reads `.glb` and `.gltf`, the formats Godot uses.
   For Counter-Strike: Source it also shows the game's own models; see [Counter-Strike: Source](cstrike.md#materials-and-models).
-- A `.gltf` you drop, or any glTF file in a game without a prop class, comes in as blocks instead; see [Blender and glTF](gltf.md).
+- A `.gltf` you drop, or any glTF file in a game that has no entity for props, comes in as blocks instead; see [Blender and glTF](gltf.md).
 - Dropping the same file twice uses the copy that is already there.
 - A map that was never saved is saved first.
 

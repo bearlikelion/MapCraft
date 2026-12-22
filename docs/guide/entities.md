@@ -6,7 +6,7 @@
 In the [tutorial](../tutorial/README.md#7-place-the-player) you placed a player start and made your first zones.
 Everything on this page goes in the same way: click its name in the **Entities** tab (`Ctrl+4`), and then click or draw in a view.
 
-The names are those of SurfsUp.
+The names on this page are SurfsUp's.
 Other games have their own.
 
 <a id="add-light"></a>
@@ -61,10 +61,10 @@ For buttons and doors, see [Buttons and doors](logic.md).
 Click an entity, and its settings are in the **inspector** on the right.
 
 1. Its name, for when something else has to find it.
-2. What it is.
+2. What kind of entity it is, called its **class**.
    Pick another to turn it into something else.
 3. The question mark explains what it is for.
-4. This switches between friendly fields and the raw settings.
+4. **Smart edit** switches between easy fields and the raw settings.
 5. Type here to find a setting.
 
 ![The inspector of a teleport zone: its name (1), its class (2), help (3), Smart edit (4) and the filter (5)](img/ent-settings.webp)
@@ -82,7 +82,7 @@ For a curtain, a bush or a hologram:
 1. Click the block.
 2. Click **illusionary** under **Type** in the inspector.
 
-![A crate picked in a room (1), and World, detail and illusionary under Type in the inspector (2)](img/ent-type.webp)
+![A crate selected in a room (1), and World, detail and illusionary under Type in the inspector (2)](img/ent-type.webp)
 
 - **detail** is for small decoration, such as trim and pillars.
 - **World** makes it a plain block again.
@@ -99,8 +99,6 @@ For a curtain, a bush or a hologram:
 
 ## More detail
 
-You can skip the rest until you need it.
-
 ### Where a new entity lands
 
 - In the 3D view it stands on the face you click, with its origin on the grid.
@@ -112,11 +110,10 @@ You can skip the rest until you need it.
 ### The Entities tab
 
 - A diamond is an entity that sits at one spot, and a cube is one made of blocks.
-- Click a class made of blocks and draw in a view to make it by hand.
 - `starting_platform` and `finish_line` are ready made platforms with their zones included.
 - `zone_respawn` changes where the player comes back, `zone_checkpoint` works like `bhop_zone`, and `zone_point_tp` moves the player to a point.
 - [Surf ramps and bhop](surf.md#zones) has tips on the size and place of zones.
-- Clicking a class of blocks also picks the Block tool: every block you draw then becomes one of that class, until you choose another tool.
+- Clicking a class that is made of blocks also switches to the Block tool: every block you draw then becomes one of that class, until you choose another tool.
   Zones and triggers get no texture.
 - The class you clicked last is also what **Zone from Selection** and **Tie to Entity** make.
 - An empty tab means the map has no game; see [Add another game](sdks-and-plugins.md).
@@ -160,9 +157,11 @@ A door turns around its **origin**, shown as a small cross.
 
 - Drag the round handle in a flat view to move it; the blocks stay put.
 - **Tools > Organize > Center Origins** puts it in the middle.
-- In the Vertex tool, pick corners and choose **Set Origin to Selected Corners** in the right click menu, for a hinge.
+- In the Vertex tool, select corners and choose **Set Origin to Selected Corners** in the right click menu, for a hinge.
 
 ### Zone from Selection
+
+**Tools > Organize > Zone from Selection** puts a zone on the platform you selected.
 
 - The zone covers the platform and is 256 units tall.
 - While no zone class is picked, MapCraft asks you to pick one.
@@ -179,7 +178,11 @@ For a class your game does not define, the keys `target`, `parentname`, `respawn
 - **Replace in values** changes the found text in settings and outputs, in the whole map or only **In selection**.
   It does not work with a `key=value` search.
 
-### What Check looks for
+### What Alt+P looks for
+
+<a id="what-check-looks-for"></a>
+
+**Tools > Check for Problems** (`Alt+P`) lists these in the **Issues** tab:
 
 - A class your game does not have.
 - A brush entity without blocks, which **Fix** removes.

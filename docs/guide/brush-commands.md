@@ -1,7 +1,7 @@
 # Shape and copy blocks
 
 Turn one block into a room, a step into a staircase, or a crate into a whole row.
-Pick something first, then press the key, or find the command in the right click menu.
+Select something first, then press the key, or find the command in the right click menu.
 
 ## Make a room
 
@@ -16,7 +16,8 @@ Pick something first, then press the key, or find the command in the right click
 
 ![A solid brick block (2), and the same block after Hollow with its ceiling hidden (3)](img/brush-hollow.webp)
 
-You are looking at it with the ceiling hidden: click the ceiling and press `H` to do the same.
+To look inside, as in the picture, click the ceiling and press `H`.
+`U` brings it back.
 Next, [cut a door](boolean-groups.md).
 
 ## Make stairs or a row of pillars
@@ -38,6 +39,7 @@ Other things it makes:
 - **A ring of eight:** 7 copies, 45 in the Z field of **Turn**, and the **Pivot** in the middle of the ring.
 
 Tick **Live** if you may want to change the numbers later.
+The copies then also change when you change the original.
 
 ## Copy, flip and turn
 
@@ -101,10 +103,10 @@ It only works when together they make one shape without dents.
 | **Brush > Carve** | `Ctrl+Shift+C` | Cuts the selected blocks out of everything they touch |
 | **Brush > Hollow** | `Ctrl+H` | Makes walls one grid step thick, in a group named Hollow |
 | **Brush > Merge Brushes** | `Ctrl+J` | Joins blocks into one |
-| **Brush > Merge Faces** | none | With two sides picked in the Face tool, makes a new block that fills the space between them |
+| **Brush > Merge Faces** | none | With two sides selected in the Face tool, makes a new block that fills the space between them |
 | **Brush > Fix Z-Fighting** | none | Stops sides that lie on top of each other from flickering |
 | **Brush > Collision to Brushes** | none | Turns a prop's invisible collision into blocks you can edit |
-| **Boolean > Subtract** | `Ctrl+Shift+B` | Cuts a hole that stays live; see [Cut doors and windows](boolean-groups.md) |
+| **Boolean > Subtract** | `Ctrl+Shift+B` | Cuts a hole you can still move; see [Cut doors and windows](boolean-groups.md) |
 | **Transform > Flip X**, **Flip Y**, **Flip Z** | `Ctrl+L`, `Ctrl+I`, `Ctrl+Alt+L` | Mirrors through the middle |
 | **Transform > Rotate 90° Clockwise** | `Ctrl+R` | A quarter turn |
 | **Transform > Rotate 90° Counter-Clockwise** | `Ctrl+Shift+R` | A quarter turn the other way |
@@ -119,9 +121,9 @@ While **texture lock** is on, textures move along with the blocks; see [Paint wi
 
 ### Limits worth knowing
 
-- **Carve** leaves hidden, locked, tagged off and out of cordon blocks alone.
+- **Carve** leaves a block alone when it is hidden, locked, or outside a [cordon](organizing.md#cordons).
 - **Fix Z-Fighting** gives covered sides the game's no-draw material.
-  Sides that only partly overlap cannot be fixed this way, since a hole would show; it picks them, so you can resize or carve their blocks.
+  Sides that only partly overlap cannot be fixed this way, since a hole would show; it selects them, so you can resize or carve their blocks.
 - **Drop to Floor** falls through triggers, clips and other `tools/` blocks.
   Something sunk into its floor comes up onto it, and something with nothing below it stays put.
 - **Snap Selection to Grid** puts the lowest corner on the grid, or the origin of an entity or prefab.

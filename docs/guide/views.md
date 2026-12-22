@@ -10,10 +10,10 @@ Keys work on the view under your mouse, so **point first, then press**.
 <a id="move-in-a-flat-view"></a>
 <a id="i-am-lost"></a>
 
-1. Click it, here or in the list on the left.
+1. Click it, in a view or in the **Scene** tab on the left.
 2. Point at a view and press `F`.
 
-![A pillar picked far away (1), and the same pillar up close after Focus Selection (2)](img/view-focus.webp)
+![A pillar selected far away (1), and the same pillar up close after Focus Selection (2)](img/view-focus.webp)
 
 Completely lost?
 `Home` shows the whole map.
@@ -46,7 +46,7 @@ To circle around something, point at it, hold `Alt`, and drag with the right but
 <a id="the-four-views"></a>
 
 1. Click a view's name to show something else in it.
-2. Drag the middle to make a view bigger.
+2. Drag the spot where the four views meet to make one bigger.
 
 ![The four views of a small room, with their names (1) and the point where they meet (2)](img/view-four.webp)
 
@@ -80,7 +80,7 @@ Point at it and press `Z` to go to the next look.
 - **Wireframe** shows only lines, to find what is behind something.
 - **Lit** shows your [lights](lighting.md).
 
-![The same room in the four render modes: Textured, Flat, Wireframe and Lit](img/views-render-modes.webp#wide)
+![The same room in the four looks: Textured, Flat Shaded, Wireframe and Lit](img/views-render-modes.webp#wide)
 
 ## Read the flat views
 
@@ -94,8 +94,6 @@ Do you like lines better?
 Point at the view and press `Z`.
 
 ## More detail
-
-You can skip the rest until you need it.
 
 ### The bar of a flat view
 
@@ -181,7 +179,7 @@ Lit shows roughly how your lights and materials will look, without waiting for t
 - Quake lights shade like the game's own lighting.
 - For games whose light MapCraft [bakes](lighting.md), such as SurfsUp, it shows the baked light with its shadows.
   For other games nothing casts shadows.
-- Fog is not shown.
+- Fog from a `light_environment` shows too.
 - Triggers and zones disappear once the light is baked, as in the game.
   Turn on **View > Show > Triggers in Lit** to keep them in view.
 - Imported Counter-Strike: Source maps show the light they were made with.
@@ -202,7 +200,9 @@ Hide it when it gets in your way.
   With [baked lighting](../sdk-format.md#baked-lighting) in Lit they keep showing the sky, and only the sky behind the map goes away.
 - Flat Shaded and Wireframe never draw a sky.
 
-### Render mode keys
+### A key for each look
+
+<a id="render-mode-keys"></a>
 
 `Ctrl+Alt+1` is Textured, `Ctrl+Alt+2` Flat Shaded, `Ctrl+Alt+3` Wireframe and `Ctrl+Alt+4` Lit.
 Every 3D view uses the same look.
@@ -234,7 +234,7 @@ Terrain is colored triangle by triangle, and triggers keep their own color.
 ### Map limits
 
 Some games have a biggest size for maps, such as -4096 to 4096 in Quake.
-The flat views draw that limit in red, and **Check** (`Alt+P`) lists anything outside it.
+The flat views draw that limit in red, and `Alt+P` lists anything outside it.
 
 ### Leak trails
 

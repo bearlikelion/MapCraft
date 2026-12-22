@@ -29,7 +29,7 @@ You get what you see in the views: hidden things stay out, and so do layers with
 - A room whose sides face inward gets walls that grow outward.
 - Blocks take the names and texture placement of the object's materials.
   Textures your game does not have are kept as new materials.
-- In a game without a prop class, a `.glb` comes in as blocks too.
+- In a game that has no entity for props, a `.glb` comes in as blocks too.
 - In the export, each block is its own object, inside one for its group, layer and entity.
   Terrain comes along as you sculpted it.
 - Sides with `tools/` materials, and sides hidden between blocks, are left out, and so are point entities and their models.

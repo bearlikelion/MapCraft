@@ -1,6 +1,7 @@
 # Paint with materials
 
 A **material** is the picture on the side of a block: bricks, grass, metal.
+It is also called a **texture**.
 In the [tutorial](../tutorial/README.md#6-pick-materials) you clicked a block and then a material, and the whole block changed.
 This page shows how to make it look right.
 
@@ -11,10 +12,10 @@ This page shows how to make it look right.
 A room often wants one special wall.
 
 1. Hold `Shift` and click the wall in the 3D view.
-   Hold `Ctrl` and click to pick more sides.
+   Hold `Ctrl` and click to select more sides.
 2. Click a material.
 
-![The back wall of a brick room picked on its own (1), and painted with limestone (2)](img/mat-side.webp)
+![The back wall of a brick room selected on its own (1), and painted with limestone (2)](img/mat-side.webp)
 
 > [!TIP]
 > New blocks in SurfsUp say **SKIP** on every side.
@@ -33,6 +34,8 @@ You do not have to go back to the list for every wall.
 ![The brick of a wall taken as the current material (1), and two sides of a crate painted with it (2)](img/mat-paint.webp)
 
 This works in any tool.
+Is a side still selected from before?
+Press `Q` first, or `Alt`+click paints with that side instead of picking up a new material.
 
 ## Line a texture up
 
@@ -44,7 +47,7 @@ Is the picture too big, crooked, or cut off in the wrong place?
 3. Click an **Align** button to lay it straight: the globe for floors and walls, the cube for ramps.
 4. Or drag the numbers: **Offset** slides it, **Texture scale** makes it bigger, and **Rotation** turns it.
 
-![A wall picked with the Face tool (1), and the Alignment part of the inspector with Fit (2), Align (3) and the numbers (4)](img/mat-fit.webp)
+![A wall selected with the Face tool (1), and the Alignment part of the inspector with Fit (2), Align (3) and the numbers (4)](img/mat-fit.webp)
 
 You can also drag the picture itself: see [Place a texture exactly](uv-editor.md).
 
@@ -104,9 +107,9 @@ Select the field, and set **Anti-tiling** in the inspector to **Hex tiling**.
 
 The padlock on the top bar is **texture lock** (`Shift+L`).
 
-1. **On**, as it normally is, the picture moves along with the block.
-2. **Off**, the picture stays where it is, and the block slides over it.
-   Use that when walls beside each other must line up while you resize them.
+1. **On** (the normal way): the picture moves along with the block.
+2. **Off**: the picture stays where it is, and the block slides over it.
+   Use this when walls beside each other must line up while you resize them.
 
 ![The padlock on the top bar, switched on](img/mat-lock.webp)
 
@@ -121,9 +124,9 @@ Three materials are not pictures but instructions for the game:
 
 ## More detail
 
-You can skip the rest until you need it.
+### The Materials tab
 
-### The Materials panel
+<a id="the-materials-panel"></a>
 
 - The paint bucket, **Apply to selection**, puts the current material on the selection again.
 - It lists every material of your game, plus the [texture folders](sdks-and-plugins.md#texture-folders) you added.
@@ -135,13 +138,13 @@ You can skip the rest until you need it.
   Hidden and locked blocks are left out.
 - To make a click only choose the material, turn off **Clicking a material applies it to the selection** in **Edit > Preferences**.
   A double click then applies it.
-- An empty panel means the map has no game; choose **File > Switch SDK**.
+- An empty tab means the map has no game; choose **File > Switch SDK**.
 
 ### All ways to apply
 
 | Do this | Changes |
 |---|---|
-| Click a material | The picked sides, or all of the selected blocks |
+| Click a material | The selected sides, or every side of the selected blocks |
 | `Shift+T`, or a paint bucket | The same |
 | `Alt`+right click a side | Only that side |
 | Drag a material onto a material field in the inspector | What that field shows |
@@ -153,8 +156,8 @@ Sides with no material export to Hammer as `tools/toolsnodraw`, or `tools/toolst
 
 Any field in the inspector that shows a material's name and picture is a **slot**, and so is the picture on the top bar.
 
-- Click the picture to find that material in the panel.
-- Drag a material from the panel onto it to change it.
+- Click the picture to find that material in the **Materials** tab.
+- Drag a material from the tab onto it to change it.
 - Click its bucket to give it the current material.
 
 When what you selected uses several materials, the field reads, for example, **12 materials**.
@@ -162,33 +165,39 @@ Click it for the list, and change just one of them there.
 
 ![Dragging a brick material over the unfolded Material row: every slot is outlined, and the one under the pointer is lit](img/materials-slots.webp)
 
-### The face panel
+### The settings of a side
+
+<a id="the-face-panel"></a>
+
+Select a side with the Face tool, and the inspector shows these:
 
 | Control | Does |
 |---|---|
 | **Material** | The material, as a [slot](#material-slots) |
 | **Paste face** | Pastes the look you last copied |
-| **Offset** | Slides the texture, counted in its own dots |
-| **Texture scale** | Units per dot; bigger stretches the texture |
+| **Offset** | Slides the texture, counted in its pixels |
+| **Texture scale** | Units per pixel; bigger stretches the texture |
 | **Rotation** | Turns it |
 | **Justify** | Fit, center, or push to an edge |
-| **Align** | To the world, or to the face with V pointing downhill |
+| **Align** | The globe lines the texture up with the map's own directions, and the cube with the side itself, so the bottom of the picture points downhill |
 | **Lightmap scale** | How fine baked shadows are on this side; lower is finer |
 | **Anti-tiling** | See [Hide a repeating pattern](#hide-a-repeating-pattern) |
 
-With several sides picked, a field reads **mixed** when they differ.
+With several sides selected, a field reads **mixed** when they differ.
 Dragging it changes each by the same amount, and typing gives them all the same number.
 The **Displacement** section is for [Hills and terrain](displacements.md).
 
 ### Whole blocks
 
-With blocks selected in the Select tool, the **Brushes** section of the inspector has the same basics for all their sides at once: **Material**, **Texture scale**, **Shift** (moves 16 dots), **Align** and **Anti-tiling**.
+With blocks selected in the Select tool, the **Brushes** section of the inspector has the same basics for all their sides at once: **Material**, **Texture scale**, **Shift** (moves 16 pixels), **Align** and **Anti-tiling**.
 
 ![The Brushes section for whole brushes: Material, Texture scale, Shift, Align and Anti-tiling](img/materials-brushes.webp)
 
-### Pick a ring of sides
+<a id="pick-a-ring-of-sides"></a>
 
-In the Face tool, double click a side to pick all the sides around the block, such as the four walls of a room.
+### Select a ring of sides
+
+In the Face tool, double click a side to select all the sides around the block, such as the four walls of a room.
 Double click near a side edge for the walls, or near the top edge for the front, top, back and bottom.
 **Edit > Select Face Loop** does the same from two neighboring sides.
 The ring stops at a side that does not have four edges.
@@ -203,7 +212,7 @@ Each one continues the texture of the side before it, with no seam.
 ### Carry a look over with the mouse
 
 This is TrenchBroom's way.
-Pick the good side with the Face tool, then in the 3D view:
+Select the good side with the Face tool, then in the 3D view:
 
 | Hold | And click | Carries |
 |---|---|---|
@@ -212,8 +221,9 @@ Pick the good side with the Face tool, then in the 3D view:
 | `Ctrl+Alt` | any side | Only the material |
 
 Drag to change every side you pass over, or double click to do a whole block.
-With no side picked, `Alt`+click picks up a material instead.
-A side's `contents` flags, in games that have them, never carry over.
+With no side selected, `Alt`+click picks up a material instead.
+Some games keep extra flags on a side, called `contents`.
+Those never carry over.
 
 ### Replace Materials
 
@@ -228,7 +238,7 @@ A side's `contents` flags, in games that have them, never carry over.
 
 - A decal needs the `decal` class, which the SurfsUp and EverQuest SDKs have, and those made for a Godot game.
 - It starts at the picture's size, at most 128 units, with its top up the wall, or away from you on a floor.
-- With sides picked in the Face tool, `Shift+P` puts one in the middle of each.
+- With sides selected in the Face tool, `Shift+P` puts one in the middle of each.
 - It can run across several blocks and over terrain, and follows them when you move it.
 - **Depth** is how far it reaches for a surface.
   Raise it on bumpy ground, and keep it small near thin walls.
