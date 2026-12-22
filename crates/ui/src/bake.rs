@@ -704,6 +704,8 @@ fn native_parts(map: &Map, lm: &mapcraft_light::Lightmap, sizes: &std::collectio
                 (true, Some(d)) => part.indices.extend(d.triangles().into_iter().flatten().map(|k| first + k as u32)),
                 _ => (1..w.0.len().saturating_sub(1) as u32).for_each(|k| part.indices.extend([first, first + k, first + k + 1])),
             }
+            part.brushes.pop_if(|(brush, _)| *brush == id);
+            part.brushes.push((id, part.indices.len() as u32));
         }
     }
     let lightmaps = mapcraft_light::irradiance(lm, map)
@@ -751,6 +753,16 @@ mod tests {
         let bake = native_parts(&map, &lm, &Default::default());
         assert_eq!(bake.unshaded, Some(2.0));
         assert_eq!(bake.vertex_light[0].as_slice(), [[1.0, 2.0, 16.0]], "a prop's light tops out at 8 and takes the gain too");
+
+        let tex = mapcraft_map::TexDefaults { material: "wall".into(), scale: 1.0 };
+        let mut e = map.edit();
+        let [a, b] = [0.0, 64.0].map(|x| {
+            let bounds = mapcraft_geom::Aabb::new(mapcraft_geom::DVec3::splat(x), mapcraft_geom::DVec3::splat(x + 64.0));
+            e.insert(mapcraft_map::ROOT, mapcraft_map::NodeKind::Brush(mapcraft_map::Brush::cuboid(bounds, &tex))).unwrap()
+        });
+        map.apply(e.finish());
+        let bake = native_parts(&map, &lm, &Default::default());
+        assert_eq!(bake.parts[0].brushes, [(a, 36), (b, 72)], "each brush's share of a part, so a shader can draw in its place");
     }
 
     #[test]

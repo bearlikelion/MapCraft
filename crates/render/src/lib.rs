@@ -196,6 +196,8 @@ pub struct BakePart {
     pub blend_uvs: Vec<[f32; 2]>,
     pub weights: Vec<f32>,
     pub indices: Vec<u32>,
+    /// The brush each run of indices belongs to and where the run ends, in order; empty when the compiler does not say.
+    pub brushes: Vec<(NodeId, u32)>,
 }
 
 /// A compiled map the Lit view draws in place of the brushes, its lightmaps lighting the materials as Quake does.
@@ -230,6 +232,25 @@ struct BakedBatch {
     lightmap: Option<usize>,
     buffer: wgpu::Buffer,
     count: u32,
+    /// As [`BakePart::brushes`].
+    brushes: Vec<(NodeId, u32)>,
+}
+
+impl BakedBatch {
+    /// The runs of vertices to draw, leaving out the brushes in `skip`.
+    fn runs(&self, skip: &std::collections::BTreeSet<NodeId>) -> Vec<std::ops::Range<u32>> {
+        let (mut runs, mut from, mut at) = (Vec::new(), 0, 0);
+        for (id, end) in self.brushes.iter().filter(|_| !skip.is_empty()) {
+            if skip.contains(id) {
+                runs.push(from..at);
+                from = *end;
+            }
+            at = *end;
+        }
+        runs.push(from..self.count);
+        runs.retain(|r| !r.is_empty());
+        runs
+    }
 }
 
 /// One viewport's render target. Rendering writes `view`, an sRGB view; `display` reads the same
@@ -1109,7 +1130,8 @@ impl Renderer {
                 usage: wgpu::BufferUsages::VERTEX,
             });
             let blend = if blended { part.blend.clone() } else { String::new() };
-            self.bake.push(BakedBatch { material: part.material.clone(), blend, anti_tile: part.anti_tile, lightmap, buffer, count: verts.len() as u32 });
+            let (material, count, brushes) = (part.material.clone(), verts.len() as u32, part.brushes.clone());
+            self.bake.push(BakedBatch { material, blend, anti_tile: part.anti_tile, lightmap, buffer, count, brushes });
         }
     }
 
@@ -1327,9 +1349,12 @@ impl Renderer {
         {
             let bg = if camera.is_2d() { wgpu::Color::BLACK } else { wgpu::Color { r: 0.02, g: 0.025, b: 0.035, a: 1.0 } };
             let solid = !camera.is_2d() && mode != RenderMode::Wireframe;
+            // A bake that cannot tell its brushes apart cannot leave out the shaded ones, so it covers their shaders.
+            let covered = baked && self.bake.iter().all(|b| b.brushes.is_empty());
             // Shaded faces draw in a second pass, so their screen texture can hold everything drawn before them.
             let shaded: Vec<(&Batch, &GodotShader)> =
-                self.batches().filter(|b| solid && !(baked && b.brush)).filter_map(|b| Some((b, self.godot_for(b.key.shader?).ok()?))).collect();
+                self.batches().filter(|b| solid && !(covered && b.brush)).filter_map(|b| Some((b, self.godot_for(b.key.shader?).ok()?))).collect();
+            let shaded_brushes = shaded.iter().filter_map(|(b, _)| b.key.shader).collect();
             let ao = self.ao.as_ref().filter(|_| solid && mode == RenderMode::Flat);
             let mut pass = begin_pass(&mut encoder, target, Some(bg), !shaded.is_empty() || ao.is_some());
             let godot_sky = self.godot_for(ROOT).ok().filter(|_| solid && self.show_sky);
@@ -1415,7 +1440,9 @@ impl Renderer {
                     pass.set_bind_group(3, self.materials.get(&batch.blend).map_or(&self.white, |m| &m.bind_group), &[]);
                 }
                 pass.set_vertex_buffer(0, batch.buffer.slice(..));
-                pass.draw(0..batch.count, 0..1);
+                for run in batch.runs(&shaded_brushes) {
+                    pass.draw(run, 0..1);
+                }
             }
             if !shaded.is_empty() {
                 drop(pass);
@@ -2006,6 +2033,64 @@ mod tests {
             assert_eq!(lit(false), pixel, "{class} is not in the game the bake stands for");
             assert_eq!(lit(true) != pixel, shows, "{class} over the bake");
         }
+    }
+
+    #[test]
+    fn a_shaded_brush_draws_its_shader_in_place_of_its_baked_faces() {
+        let Ok(adapter) = pollster::block_on(wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default())) else {
+            eprintln!("skipped: no GPU adapter");
+            return;
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
+        let mut r = Renderer::new(&device, &queue);
+        r.upload_material("m", 1, 1, &[255, 0, 0, 255]);
+        let mut map = mapcraft_map::Map::new();
+        let mut e = map.edit();
+        let tex = mapcraft_map::TexDefaults { material: "m".into(), scale: 1.0 };
+        let [left, right] = [0.0, -1000.0].map(|y| {
+            let bounds = mapcraft_geom::Aabb::new(DVec3::new(-1000.0, y, -10.0), DVec3::new(1000.0, y + 1000.0, 0.0));
+            e.insert(ROOT, mapcraft_map::NodeKind::Brush(mapcraft_map::Brush::cuboid(bounds, &tex))).unwrap()
+        });
+        map.apply(e.finish());
+        let quad = |y: f32| [[-1000.0, y, 0.0], [1000.0, y, 0.0], [1000.0, y + 1000.0, 0.0], [-1000.0, y + 1000.0, 0.0]];
+        let part = BakePart {
+            material: "m".into(),
+            lightmap: Some(0),
+            positions: [quad(0.0), quad(-1000.0)].concat(),
+            uvs: [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]; 2].concat(),
+            lightmap_uvs: [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]; 2].concat(),
+            indices: vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+            brushes: vec![(left, 6), (right, 12)],
+            ..BakePart::default()
+        };
+        let bake = Bake { parts: vec![part], lightmaps: vec![Picture { width: 1, height: 1, rgba: vec![128; 4] }], ..Bake::default() };
+        let mut anonymous = bake.clone();
+        anonymous.parts[0].brushes.clear();
+        let target = r.target([4, 4]);
+        let camera = Camera { position: DVec3::new(0.0, 0.0, 100.0), pitch: -89.0, ..Camera::new(View::Perspective) };
+        let glass = "shader_type spatial;\nrender_mode unshaded;\nvoid fragment() { ALBEDO = vec3(0.0, 0.0, 1.0); ALPHA = 0.5; }\n";
+        let mut shot = |shaded: Option<NodeId>, source: &str, bake: &Bake| {
+            let mut map = map.clone();
+            if let Some(id) = shaded {
+                let mut e = map.edit();
+                e.set_shader(id, Some(source.into())).unwrap();
+                map.apply(e.finish());
+            }
+            r.set_scene(&build_scene(&map, &Default::default(), &Default::default(), &|_| None, &NoStyle, false, None));
+            r.set_bake(Some(bake));
+            r.render(&target, &camera, RenderMode::Lit, None, &[]);
+            let rgba = r.read_rgba(&target).unwrap();
+            [0, 3].map(|x| [rgba[(2 * 4 + x) * 4], rgba[(2 * 4 + x) * 4 + 2]])
+        };
+        let [baked, same] = shot(None, "", &bake);
+        assert!(baked == same && baked[0] > 200 && baked[1] < 50, "both brushes show the bake: {baked:?}");
+        for (id, shaded, plain) in [(left, 0, 1), (right, 1, 0)] {
+            let seen = shot(Some(id), glass, &bake);
+            assert_eq!(seen[plain], baked, "the other brush keeps its baked faces");
+            assert!(seen[shaded][0] < 50 && seen[shaded][1] > 100, "no baked face shows through the glass: {seen:?}");
+        }
+        assert_eq!(shot(Some(left), "shader_type spatial;\nvoid fragment() { nonsense }\n", &bake), [baked; 2], "a broken shader leaves the bake");
+        assert_eq!(shot(Some(left), glass, &anonymous), [baked; 2], "a compiled map that does not name its brushes covers them");
     }
 
     #[test]

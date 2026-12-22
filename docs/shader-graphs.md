@@ -47,7 +47,6 @@ Each is an ordinary embedded shader from then on: tune it under **Shader Paramet
 Flowing Texture and Arrows follow the face's texture alignment; the others are laid out in the world, so a pattern runs on across neighboring brushes.
 They take their position in `fragment()` as `CAMERA_POSITION_WORLD + mat3(INV_VIEW_MATRIX) * VERTEX`, which is right both in the game and in the 3D views.
 The sources are in `crates/engine/src/shaders/`.
-The Lit view shows a brush's material instead of its shader while baked light is showing.
 
 ### Shader parameters
 
@@ -99,6 +98,8 @@ Each distinct source and parameter set compiles once and is reused until it chan
 Uniforms take their parameter or default values, and `source_color` values are converted to linear as Godot does.
 Positions and directions are in Godot's Y-up axes and meters; `VERTEX`, `NORMAL` and `VIEW` are relative to the camera in world orientation rather than view space.
 The preview draws `ALBEDO` with simple shading plus `EMISSION`, leaves the shading out for `render_mode unshaded`, and ignores `vertex()`, `light()` and the other render modes.
+It shades the same in the Lit view, where a shaded brush does not take the baked light around it.
+A map lit by its game's own compiler, such as a Quake map, shows a brush's material instead of its shader while that light is showing.
 Up to 8 `sampler2D` uniforms draw: with a material parameter, its albedo; without, Godot's unassigned default for their hint (white, black, transparent or a flat normal).
 A sampler with `source_color` reads the picture as a color, and any other reads its texels as stored, as Godot does; on OpenGL both read it as a color.
 The preview defines `MAPCRAFT_PREVIEW`, so a shader can stand in for what the views lack inside `#ifdef MAPCRAFT_PREVIEW`.
