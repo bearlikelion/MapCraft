@@ -169,6 +169,7 @@ const VIEW: &[Row] = &[
         &[
             Named("view.sky", "Sky"),
             Named("view.nodraw", "Nodraw"),
+            Named("view.triggers_in_lit", "Triggers in Lit"),
             Named("view.grid_3d", "Grid in 3D"),
             Named("view.show_fps", "FPS"),
             Separator,
@@ -274,6 +275,7 @@ impl MapCraftApp {
             "view.render_lit" => render == RenderMode::Lit,
             "view.sky" => view.sky,
             "view.nodraw" => view.nodraw,
+            "view.triggers_in_lit" => view.triggers_in_lit,
             "view.grid_3d" => view.grid_3d,
             "view.show_fps" => view.show_fps,
             "view.heights_2d" => view.heights_2d,

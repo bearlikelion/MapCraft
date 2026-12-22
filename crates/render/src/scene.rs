@@ -84,6 +84,10 @@ pub fn box_lines(out: &mut Vec<LineVertex>, min: DVec3, max: DVec3, color: [f32;
 /// How entities look; the editor fills it from the SDK's FGDs.
 pub trait EntityStyle {
     fn color(&self, classname: &str) -> Option<[u8; 3]>;
+    /// Whether brushes of this class are areas that act, such as triggers and zones, rather than solids.
+    fn trigger(&self, _classname: &str) -> bool {
+        false
+    }
     /// Editor box of a point entity relative to its origin.
     fn size(&self, classname: &str) -> Option<(DVec3, DVec3)>;
     /// The loaded model a point entity shows in place of its box.
@@ -161,6 +165,8 @@ pub struct SceneData {
     pub decals: BTreeMap<BatchKey, Vec<MeshVertex>>,
     /// Faces with tool materials (triggers, clips) and untextured brush entity faces, drawn see-through after everything else.
     pub translucent: Vec<MeshVertex>,
+    /// The brushes of trigger classes again, see-through in their entity color, to show over a bake that leaves them out.
+    pub zones: Vec<MeshVertex>,
     /// The surfaces of brushes that show in the game or hold its sky, which 2D views fill by height.
     pub plan: Vec<PlanVertex>,
     /// Point entities, which 2D views filled by height draw as dots.
@@ -370,6 +376,9 @@ fn build(
                 let displaced: BTreeMap<usize, Vec<DVec3>> = b.displaced(&solid).into_iter().collect();
                 let draws = b.faces.iter().any(|f| b.draws(f));
                 let planned = in_plan(map, node, b, entity_color.is_some());
+                let zone = node.parent.and_then(|p| map.get(p)?.kind.entity()).is_some_and(|e| style.trigger(&e.classname));
+                let zone_color = if selected { SELECTED_EDGE } else { entity_color.unwrap_or(WORLD_EDGE) };
+                let zone_tint = zone.then_some([zone_color[0], zone_color[1], zone_color[2], TOOL_ALPHA]);
                 for (index, (face, winding)) in b.faces.iter().zip(&solid.faces).enumerate() {
                     let Some(w) = winding else { continue };
                     // A displaced brush shows only its displaced faces, as Source compiles it.
@@ -470,7 +479,9 @@ fn build(
                         blend: 0.0,
                     };
                     for i in 1..w.0.len().saturating_sub(1) {
-                        verts.extend([v(w.0[0]), v(w.0[i]), v(w.0[i + 1])]);
+                        let triangle = [v(w.0[0]), v(w.0[i]), v(w.0[i + 1])];
+                        verts.extend(triangle);
+                        scene.zones.extend(zone_tint.into_iter().flat_map(|tint| triangle.map(|v| MeshVertex { tint, ..v })));
                     }
                     let first = edges.len();
                     for i in 0..w.0.len() {
@@ -1114,6 +1125,10 @@ mod tests {
                 Some([0, 255, 0])
             }
 
+            fn trigger(&self, classname: &str) -> bool {
+                classname == "trigger_multiple"
+            }
+
             fn size(&self, _: &str) -> Option<(DVec3, DVec3)> {
                 None
             }
@@ -1121,13 +1136,19 @@ mod tests {
         let mut map = Map::new();
         let mut e = map.edit();
         let tex = TexDefaults { material: String::new(), scale: 1.0 };
+        let clip = e.insert(ROOT, NodeKind::Entity(Entity::new("func_clip"))).unwrap();
+        let clip_tex = TexDefaults { material: "tools/clip".into(), scale: 1.0 };
+        let clip = e.insert(clip, NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::splat(-64.0), DVec3::ZERO), &clip_tex))).unwrap();
         let trigger = e.insert(ROOT, NodeKind::Entity(Entity::new("trigger_multiple"))).unwrap();
         e.insert(trigger, NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::ZERO, DVec3::splat(64.0)), &tex))).unwrap();
         e.insert(ROOT, NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::splat(128.0), DVec3::splat(192.0)), &tex))).unwrap();
         map.apply(e.finish());
         let scene = build_scene(&map, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &Green, false, None);
-        assert_eq!(scene.translucent.len(), 36);
+        assert_eq!(scene.translucent.len(), 72);
         assert!(scene.translucent.iter().all(|v| v.tint == [0.0, 1.0, 0.0, TOOL_ALPHA]));
+        assert_eq!(scene.zones.len(), 36, "a clip is no trigger");
+        let picked = build_scene(&map, &BTreeSet::from([clip, trigger]), &BTreeSet::new(), &|_| Some([64, 64]), &Green, false, None);
+        assert!(picked.zones.len() == 36 && picked.zones.iter().all(|v| v.tint == [1.0, 0.1, 0.1, TOOL_ALPHA]), "a selected trigger is red");
         assert_eq!(scene.batches[&BatchKey::default()].len(), 36, "an untextured world brush stays solid");
     }
 

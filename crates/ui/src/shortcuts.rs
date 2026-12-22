@@ -172,6 +172,7 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("view.render_lit", "Lit", "Ctrl+Alt+4"),
     ("view.sky", "Show Sky", ""),
     ("view.nodraw", "Show Nodraw", ""),
+    ("view.triggers_in_lit", "Show Triggers in Lit", ""),
     ("view.grid_3d", "Show Grid in 3D", ""),
     ("view.heights_2d", "Heights in 2D Views", ""),
     ("view.colorize", "Color Brushes by Object", "Ctrl+Alt+C"),

@@ -938,7 +938,7 @@ impl MapCraftApp {
         let grid = (self.prefs.get().view.grid_3d || self.panes.get(index).is_some_and(|p| p.camera.is_2d())).then_some(self.view_grid(index));
         let mode = self.render_mode;
         let view = &self.prefs.get().view;
-        let (sky, nodraw, heights) = (view.sky, view.nodraw, view.heights_2d);
+        let (sky, nodraw, triggers, heights) = (view.sky, view.nodraw, view.triggers_in_lit, view.heights_2d);
         let settled = self.grab.is_none() && !ui.input(|i| i.pointer.any_down());
         let weights = self.tool == Tool::Sculpt
             && matches!(self.sculpt.0, mapcraft_engine::SculptMode::Paint | mapcraft_engine::SculptMode::Blur)
@@ -947,6 +947,7 @@ impl MapCraftApp {
             pane.rect = rect;
             gpu.renderer.show_sky = sky;
             gpu.renderer.show_nodraw = nodraw;
+            gpu.renderer.triggers_in_lit = triggers;
             gpu.renderer.heights = heights;
             gpu.renderer.settled = settled;
             gpu.renderer.units_per_meter = self.project.sdk.as_ref().map_or(39.37, |s| s.manifest.units_per_meter);

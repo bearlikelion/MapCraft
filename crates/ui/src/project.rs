@@ -815,6 +815,10 @@ impl EntityStyle for Project {
         self.game.class(classname)?.color()
     }
 
+    fn trigger(&self, classname: &str) -> bool {
+        self.sdk.as_ref().is_some_and(|s| mapcraft_engine::is_trigger(&s.manifest.triggers, classname))
+    }
+
     fn size(&self, classname: &str) -> Option<(DVec3, DVec3)> {
         let (a, b) = self.game.class(classname)?.size()?;
         Some((DVec3::from_array(a), DVec3::from_array(b)))

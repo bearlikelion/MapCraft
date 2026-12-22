@@ -114,6 +114,8 @@ pub struct ViewPrefs {
     pub sky: bool,
     /// 3D views draw nodraw faces; off, the hidden sides of imported maps stop walling off their insides.
     pub nodraw: bool,
+    /// The Lit view keeps triggers and zones in view once its light is baked.
+    pub triggers_in_lit: bool,
     /// 3D views draw the grid on the Z = 0 plane.
     pub grid_3d: bool,
     /// The corner of the views that shows each shortcut pressed; `None` hides them.
@@ -153,6 +155,7 @@ impl Default for ViewPrefs {
             slope_surfable: 72.0,
             sky: true,
             nodraw: true,
+            triggers_in_lit: false,
             grid_3d: false,
             show_keys: None,
             show_fps: false,

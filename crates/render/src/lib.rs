@@ -170,6 +170,7 @@ struct Part {
     selected_edges: Option<(wgpu::Buffer, u32)>,
     decals: Vec<Batch>,
     translucent: Option<(wgpu::Buffer, u32)>,
+    zones: Option<(wgpu::Buffer, u32)>,
     plan: Option<(wgpu::Buffer, u32)>,
     dots: Option<(wgpu::Buffer, u32)>,
     marks: Option<(wgpu::Buffer, u32)>,
@@ -320,6 +321,8 @@ pub struct Renderer {
     pub show_sky: bool,
     /// Off, 3D views skip `tools/toolsnodraw` faces.
     pub show_nodraw: bool,
+    /// On, the Lit mode keeps triggers and zones in view over a bake.
+    pub triggers_in_lit: bool,
     weight_overlay: f32,
     shader: wgpu::ShaderModule,
     globals_only: wgpu::PipelineLayout,
@@ -627,6 +630,7 @@ impl Renderer {
             sky: None,
             show_sky: true,
             show_nodraw: true,
+            triggers_in_lit: false,
             weight_overlay: 0.0,
             shader,
             globals_only: line_layout,
@@ -1043,6 +1047,7 @@ impl Renderer {
             selected_edges: lines(&scene.selected_edges),
             translucent: (!scene.translucent.is_empty())
                 .then(|| (buffer("translucent", bytemuck::cast_slice(&scene.translucent)), scene.translucent.len() as u32)),
+            zones: (!scene.zones.is_empty()).then(|| (buffer("zones", bytemuck::cast_slice(&scene.zones)), scene.zones.len() as u32)),
             plan: (!scene.plan.is_empty()).then(|| (buffer("plan", bytemuck::cast_slice(&scene.plan)), scene.plan.len() as u32)),
             dots: lines(&scene.dots),
             marks: lines(&scene.marks),
@@ -1436,8 +1441,9 @@ impl Renderer {
                 pass.draw(0..batch.count, 0..1);
             }
             draw_batches(&mut pass, true, false);
-            // Triggers and other tool faces do not show in the game a bake stands for.
-            for (b, n) in self.parts.iter().filter_map(|p| p.translucent.as_ref()).filter(|_| !camera.is_2d() && mode != RenderMode::Wireframe && !baked) {
+            // Triggers and other tool faces do not show in the game a bake stands for, unless asked to.
+            let see_through = self.parts.iter().filter_map(|p| if baked { p.zones.as_ref().filter(|_| self.triggers_in_lit) } else { p.translucent.as_ref() });
+            for (b, n) in see_through.filter(|_| solid) {
                 pass.set_pipeline(&self.translucent_pipeline);
                 pass.set_bind_group(1, &self.white, &[]);
                 pass.set_bind_group(3, &self.white, &[]);
@@ -1968,6 +1974,38 @@ mod tests {
         assert!(pixel.iter().all(|c| c.abs_diff(100) <= 1), "200, 100 and 50 lit by 64, 128 and 255 all come to 100: {pixel:?}");
         r.render(&target, &camera, RenderMode::Textured, None, &[]);
         assert_ne!(&r.read_rgba(&target).unwrap()[(2 * 4 + 2) * 4..(2 * 4 + 2) * 4 + 3], pixel, "only the Lit view shows the bake");
+
+        struct Triggers;
+        impl EntityStyle for Triggers {
+            fn color(&self, _: &str) -> Option<[u8; 3]> {
+                Some([0, 0, 255])
+            }
+
+            fn trigger(&self, classname: &str) -> bool {
+                classname == "zone_start"
+            }
+
+            fn size(&self, _: &str) -> Option<(DVec3, DVec3)> {
+                None
+            }
+        }
+        for (class, shows) in [("zone_start", true), ("func_clip", false)] {
+            let mut map = mapcraft_map::Map::new();
+            let mut e = map.edit();
+            let zone = e.insert(ROOT, mapcraft_map::NodeKind::Entity(mapcraft_map::Entity::new(class))).unwrap();
+            let tex = mapcraft_map::TexDefaults { material: "tools/trigger".into(), scale: 1.0 };
+            let bounds = mapcraft_geom::Aabb::new(DVec3::new(-500.0, -500.0, 10.0), DVec3::new(500.0, 500.0, 20.0));
+            e.insert(zone, mapcraft_map::NodeKind::Brush(mapcraft_map::Brush::cuboid(bounds, &tex))).unwrap();
+            map.apply(e.finish());
+            r.set_scene(&build_scene(&map, &Default::default(), &Default::default(), &|_| None, &Triggers, false, None));
+            let mut lit = |on: bool| {
+                r.triggers_in_lit = on;
+                r.render(&target, &camera, RenderMode::Lit, None, &[]);
+                r.read_rgba(&target).unwrap()[(2 * 4 + 2) * 4..(2 * 4 + 2) * 4 + 3].to_vec()
+            };
+            assert_eq!(lit(false), pixel, "{class} is not in the game the bake stands for");
+            assert_eq!(lit(true) != pixel, shows, "{class} over the bake");
+        }
     }
 
     #[test]

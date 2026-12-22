@@ -230,6 +230,8 @@ Lit shows roughly how your lights and materials will look, without waiting for t
 - For games whose light MapCraft [bakes](entities.md#add-light), such as SurfsUp, it shows the baked light with its shadows.
   For other games nothing casts shadows.
 - Fog is not shown.
+- Triggers and zones disappear once the light is baked, as in the game.
+  Turn on **View > Show > Triggers in Lit** to keep them in view.
 - Imported Counter-Strike: Source maps show the light they were made with.
 - Models with an unlit material, or with light baked into them, are drawn as they are.
 

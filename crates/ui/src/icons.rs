@@ -274,6 +274,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "view.render_cycle" => "next",
         "view.sky" => "sky_dome",
         "view.nodraw" => "glass_pane",
+        "view.triggers_in_lit" => "flag_checkered",
         "view.grid_3d" => "grid_perspective",
         "view.show_fps" => "gauge",
         "view.paste_at_pointer" => "clipboard",

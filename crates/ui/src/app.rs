@@ -1602,6 +1602,9 @@ impl MapCraftApp {
             "view.nodraw" => {
                 self.prefs.update(|p| p.view.nodraw = !p.view.nodraw);
             }
+            "view.triggers_in_lit" => {
+                self.prefs.update(|p| p.view.triggers_in_lit = !p.view.triggers_in_lit);
+            }
             "view.maximize" if self.prefs.get().view.single_view => {
                 let next = self.maximized.map_or(0, |m| (m + 1) % self.panes.len().max(1));
                 self.maximized = Some(next);

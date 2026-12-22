@@ -213,6 +213,7 @@ The tables come from the editor itself, so they match the version this page was 
 | Lit | `Ctrl+Alt+4` |
 | Show Sky | *none* |
 | Show Nodraw | *none* |
+| Show Triggers in Lit | *none* |
 | Show Grid in 3D | *none* |
 | Heights in 2D Views | *none* |
 | Color Brushes by Object | `Ctrl+Alt+C` |
