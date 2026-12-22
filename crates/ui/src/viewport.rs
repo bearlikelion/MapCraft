@@ -1143,6 +1143,10 @@ impl MapCraftApp {
         let size = dvec(rect.size());
         let ctx = ui.ctx();
         let hover = response.hover_pos();
+        // A text field only lets go of the keyboard on a click, and holding a button to fly is not one.
+        if hover.is_some() && ctx.input(|i| i.pointer.any_pressed()) {
+            ctx.memory_mut(|m| m.stop_text_input());
+        }
         if let Some(h) = hover {
             self.cursor_world = cam.is_2d().then(|| cam.plane_point(dvec(h - rect.min), size));
             // The paste event is read before this pass runs, and the right click menu covers the spot it is about, so keep where the pointer was.

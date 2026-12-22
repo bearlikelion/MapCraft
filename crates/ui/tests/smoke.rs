@@ -236,6 +236,20 @@ fn losing_focus_lets_go_of_held_buttons() {
 }
 
 #[test]
+fn flying_takes_the_keyboard_from_a_text_field() {
+    let (mut h, _settings) = editor();
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, egui::Key::F);
+    h.run_steps(2);
+    assert!(h.ctx.text_edit_focused(), "the scene search takes the keyboard");
+    let at = Pos2::new(500.0, 300.0);
+    h.hover_at(at);
+    h.run_steps(1);
+    h.event(Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE });
+    h.run_steps(2);
+    assert!(!h.ctx.text_edit_focused(), "holding the right button in a view stops typing");
+}
+
+#[test]
 fn zoom_is_linked_across_2d_views() {
     let (mut h, _settings) = editor();
     let top = Pos2::new(1000.0, 300.0);
