@@ -49,6 +49,9 @@ pub struct ClassRule {
     /// Entities whose targetname contains one of these, ignoring case, are left alone.
     #[serde(default)]
     pub not_names: Vec<String>,
+    /// When set, entities whose `spawnflags` hold none of these bits go, as for a trigger no player can touch.
+    #[serde(default)]
+    pub needs_flags: i64,
 }
 
 impl ClassRule {
@@ -57,6 +60,11 @@ impl ClassRule {
         let name = targetname.to_ascii_lowercase();
         let has = |words: &[String]| words.iter().any(|w| name.contains(&w.to_ascii_lowercase()));
         (self.names.is_empty() || has(&self.names)) && !has(&self.not_names)
+    }
+
+    /// Whether `spawnflags` hold none of the bits the rule needs; an entity that stores no flags has its class's defaults and passes.
+    pub fn lacks_flags(&self, spawnflags: Option<&str>) -> bool {
+        self.needs_flags != 0 && spawnflags.and_then(|f| f.trim().parse::<i64>().ok()).is_some_and(|f| f & self.needs_flags == 0)
     }
 }
 

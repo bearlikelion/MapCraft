@@ -282,6 +282,7 @@ single = true                                 # only the first entity that becom
 to = "bhop_zone"
 names = ["bhop"]                              # only entities whose targetname contains one of these, ignoring case
 not_names = ["nobhop"]                        # and none of these
+needs_flags = 65                              # removed when its spawnflags hold none of these bits
 
 [classes.func_wall]
 world = true                                  # its brushes join the world and the entity goes

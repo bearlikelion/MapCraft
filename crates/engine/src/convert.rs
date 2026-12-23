@@ -32,7 +32,7 @@ impl Session {
                         continue;
                     };
                     let class = rule.to.clone().unwrap_or_else(|| ent.classname.clone());
-                    if rule.drop || (rule.single && !singles.insert(class.clone())) {
+                    if rule.drop || rule.lacks_flags(ent.get("spawnflags")) || (rule.single && !singles.insert(class.clone())) {
                         e.remove(id)?;
                         done.dropped += 1;
                         continue;
@@ -163,5 +163,19 @@ mod tests {
         s.convert(&rules, "Convert", ROOT).unwrap();
         let classes: Vec<&str> = ids.iter().filter_map(|id| s.map.get(*id)?.kind.entity().map(|e| e.classname.as_str())).collect();
         assert_eq!(classes, ["bhop_zone", "trigger_multiple", "trigger_multiple", "trigger_multiple"]);
+    }
+
+    #[test]
+    fn triggers_no_player_can_touch_go() {
+        let rules =
+            Conversion::parse("[classes.trigger_push]\nto = \"zone_booster\"\nneeds_flags = 609\nremove = [\"spawnflags\"]\n", Path::new("x.toml")).unwrap();
+        let mut s = Session::default();
+        // Physics objects and debris, clients, everything, clients on foot.
+        let ids = ["1032", "1", "64", "4608"].map(|f| entity(&mut s, "trigger_push", &[("spawnflags", f)]));
+        let unset = entity(&mut s, "trigger_push", &[]);
+        let done = s.convert(&rules, "Convert", ROOT).unwrap();
+        assert_eq!((done.entities, done.dropped), (4, 1));
+        assert!(s.map.get(ids[0]).is_none(), "a push for physics objects only never moves a player");
+        assert!(ids[1..].iter().chain([&unset]).all(|id| s.map.get(*id).and_then(|n| n.kind.entity()).is_some_and(|e| e.classname == "zone_booster")));
     }
 }

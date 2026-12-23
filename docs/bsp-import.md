@@ -137,6 +137,7 @@ Importing a `.bsp` while the map uses the SurfsUp SDK converts it as it comes in
 - one `info_player_start` stands in for Counter-Strike's spawns;
 - `trigger_teleport` becomes `teleport_zone`, its `target` the zone's destination and its `landmark` the zone's **Offset from**, so a landmark teleport still carries the player's offset over, and `info_teleport_destination` becomes `teleport_destination`;
 - `trigger_push` becomes `zone_booster` and `trigger_hurt` becomes `kill_box`;
+- triggers whose flags never let players in, such as a push for physics objects only, are removed;
 - `func_wall`, `func_brush`, doors and the other solid brush entities keep their class and keys, and the game makes each a static body that follows its `collision` and `visible` keys;
 - buy zones, bomb targets and other Counter-Strike game modes are removed.
 
