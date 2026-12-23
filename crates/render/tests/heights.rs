@@ -46,6 +46,10 @@ fn blue([r, _, b]: [u8; 3]) -> bool {
     b > r && b > 60
 }
 
+fn gray([r, g, b]: [u8; 3]) -> bool {
+    r > 40 && b < 120 && b.abs_diff(r) < 20 && g.abs_diff(r) < 20
+}
+
 fn pale(c: [u8; 3]) -> bool {
     c.iter().all(|c| *c > 200)
 }
@@ -63,17 +67,29 @@ const ROOMS: [([f64; 3], [f64; 3], &str); 7] = [
 ];
 
 #[test]
-fn a_roofed_map_shows_its_floors_and_leaves_walls_black() {
+fn a_roofed_map_shows_its_floors_and_tells_walls_from_the_void() {
     let Some(mut renderer) = headless_renderer() else { return };
     let map = map_of(&ROOMS, &[[-300.0, 100.0, 64.0], [300.0, 100.0, 320.0]]);
     let points = [[-300.0, 0.0, 0.0], [300.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 600.0, 0.0]];
     renderer.heights = true;
     let shown = colors(&mut renderer, &map, View::Top, &points);
     assert!(blue(shown[0]) && pale(shown[1]), "the low floor is blue and the high one pale: {shown:?}");
-    assert_eq!(shown[2..], [BLACK, BLACK], "the wall and the void stay black");
+    assert!(gray(shown[2]), "the wall is gray: {shown:?}");
+    assert_eq!(shown[3], BLACK, "the void stays black");
 
     renderer.heights = false;
     assert_eq!(colors(&mut renderer, &map, View::Top, &points), [BLACK; 4], "a wireframe fills nothing");
+}
+
+#[test]
+fn a_roof_of_many_slices_hides_no_floor() {
+    let Some(mut renderer) = headless_renderer() else { return };
+    renderer.heights = true;
+    let mut blocks = ROOMS.to_vec();
+    blocks.extend((0..14).map(|i| ([-512.0, -256.0, 528.0 + 16.0 * f64::from(i)], [512.0, 256.0, 544.0 + 16.0 * f64::from(i)], "wall")));
+    let map = map_of(&blocks, &[[-300.0, 100.0, 64.0], [300.0, 100.0, 320.0]]);
+    let shown = colors(&mut renderer, &map, View::Top, &[[-300.0, 0.0, 0.0], [300.0, 0.0, 0.0], [0.0, 0.0, 0.0]]);
+    assert!(blue(shown[0]) && pale(shown[1]) && gray(shown[2]), "both floors show under the slices: {shown:?}");
 }
 
 #[test]
@@ -103,7 +119,7 @@ fn a_courtyard_beside_roofed_rooms_shows_its_ground() {
     ];
     let shown = colors(&mut renderer, &map_of(&blocks, &lights), View::Top, &[[0.0, 500.0, 0.0], [-400.0, 50.0, 0.0], [0.0, 0.0, 0.0], [0.0, 740.0, 0.0]]);
     assert!(blue(shown[0]) && shown[0] == shown[1], "the courtyard shows like the room at its height: {shown:?}");
-    assert_eq!(shown[2..], [BLACK, BLACK], "walls stay black, in the open too");
+    assert!(gray(shown[2]) && gray(shown[3]), "walls are gray, in the open too: {shown:?}");
 }
 
 #[test]
@@ -113,5 +129,5 @@ fn a_view_from_the_side_looks_into_the_rooms() {
     let map = map_of(&ROOMS, &[[-300.0, 100.0, 64.0], [300.0, 100.0, 320.0]]);
     let shown = colors(&mut renderer, &map, View::Side, &[[-300.0, 0.0, 300.0], [300.0, 0.0, 400.0], [300.0, 0.0, 100.0], [0.0, 0.0, 300.0]]);
     assert!(shown[0] != BLACK && shown[1] != BLACK, "both rooms show their far wall: {shown:?}");
-    assert_eq!(shown[2..], [BLACK, BLACK], "the solid under the high floor and the wall between stay black");
+    assert!(gray(shown[2]) && gray(shown[3]), "the solid under the high floor and the wall between are gray: {shown:?}");
 }

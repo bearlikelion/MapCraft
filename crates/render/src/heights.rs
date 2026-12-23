@@ -1,4 +1,4 @@
-//! The 2D views' height look: floors filled by how high they lie, walls and the void left black.
+//! The 2D views' height look: floors filled by how high they lie, solids without one gray and the void black.
 //!
 //! Each pixel walks down from the viewer through surfaces facing away (ceilings) and toward it (floors)
 //! until a floor has headroom. A roofed map starts under its roof, an open one at the top; where a
@@ -22,6 +22,8 @@ const REACH: f64 = 4.0;
 const DOT: f64 = 0.4;
 /// How many floors without headroom a pixel looks past, such as a wall's top under a roof.
 const LAYERS: usize = 4;
+/// The same under the thickest roofs, such as a vault built of many slices.
+const MOST_LAYERS: usize = 32;
 /// Pixels across the picture of the whole map that finds its lowest and highest floors.
 const SURVEY: u32 = 256;
 /// The fewest meters the colors span, so a flat map's small steps do not span them all.
@@ -67,6 +69,8 @@ pub(crate) struct Survey {
     high: f64,
     /// Units between the point entities if they were spread evenly.
     spacing: f64,
+    /// How many floors down the deepest one with headroom lies.
+    layers: usize,
 }
 
 pub(crate) type Surveys = Cell<[Option<Survey>; 3]>;
@@ -216,6 +220,12 @@ fn depth_pass<'e>(encoder: &'e mut wgpu::CommandEncoder, depth: &wgpu::TextureVi
     })
 }
 
+/// Starts every pixel at the top with no floor kept.
+fn begin_walk(encoder: &mut wgpu::CommandEncoder, t: &PlanTarget, roofed: bool) {
+    depth_pass(encoder, &t.kept_view, Some(0.0));
+    depth_pass(encoder, if roofed { &t.floors } else { &t.ceilings }, Some(1.0));
+}
+
 /// How high above the origin, toward the viewer, a 2D view's depth lies.
 fn height(depth: f32) -> f64 {
     (f64::from(depth) - 0.5) / FLAT_DEPTH
@@ -236,36 +246,28 @@ impl Renderer {
         }
     }
 
-    /// Leaves each pixel's floor in `t.kept`, 0 where there is none.
-    fn walk_down(&self, encoder: &mut wgpu::CommandEncoder, heights: &Heights, globals: &wgpu::BindGroup, t: &PlanTarget, roofed: bool, models: bool) {
-        depth_pass(encoder, &t.kept_view, Some(0.0));
-        depth_pass(encoder, if roofed { &t.floors } else { &t.ceilings }, Some(1.0));
-        for _ in 0..if roofed { LAYERS } else { 1 } {
-            if roofed {
-                let mut pass = depth_pass(encoder, &t.ceilings, Some(0.0));
-                pass.set_bind_group(0, globals, &[]);
-                pass.set_bind_group(1, &t.reads[0], &[]);
-                self.draw_surfaces(&mut pass, heights, false, models);
-            }
-            {
-                let mut pass = depth_pass(encoder, &t.floors, Some(0.0));
-                pass.set_bind_group(0, globals, &[]);
-                pass.set_bind_group(1, &t.reads[1], &[]);
-                self.draw_surfaces(&mut pass, heights, true, models);
-            }
-            let mut pass = depth_pass(encoder, &t.kept_view, None);
-            pass.set_bind_group(0, globals, &[]);
-            pass.set_bind_group(1, &t.reads[2], &[]);
-            pass.set_pipeline(&heights.keep);
-            pass.draw(0..3, 0..1);
-        }
+    /// Steps each pixel down to its next floor, leaving the topmost one with headroom in `t.kept`, 0 where there is none.
+    fn step_down(&self, encoder: &mut wgpu::CommandEncoder, heights: &Heights, globals: &wgpu::BindGroup, t: &PlanTarget, roofed: bool, models: bool) {
         if roofed {
-            depth_pass(encoder, &t.ceilings, Some(1.0));
-            let mut pass = depth_pass(encoder, &t.floors, Some(0.0));
+            let mut pass = depth_pass(encoder, &t.ceilings, Some(0.0));
             pass.set_bind_group(0, globals, &[]);
-            pass.set_bind_group(1, &t.reads[1], &[]);
-            self.draw_surfaces(&mut pass, heights, true, models);
+            pass.set_bind_group(1, &t.reads[0], &[]);
+            self.draw_surfaces(&mut pass, heights, false, models);
         }
+        self.find_floors(encoder, heights, globals, t, models);
+        let mut pass = depth_pass(encoder, &t.kept_view, None);
+        pass.set_bind_group(0, globals, &[]);
+        pass.set_bind_group(1, &t.reads[2], &[]);
+        pass.set_pipeline(&heights.keep);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Leaves the highest floor under each pixel's ceiling in `t.floors`.
+    fn find_floors(&self, encoder: &mut wgpu::CommandEncoder, heights: &Heights, globals: &wgpu::BindGroup, t: &PlanTarget, models: bool) {
+        let mut pass = depth_pass(encoder, &t.floors, Some(0.0));
+        pass.set_bind_group(0, globals, &[]);
+        pass.set_bind_group(1, &t.reads[1], &[]);
+        self.draw_surfaces(&mut pass, heights, true, models);
     }
 
     fn write_plan(&self, t: &PlanTarget, camera: &Camera, size: [u32; 2], survey: &Survey) {
@@ -288,7 +290,14 @@ impl Renderer {
         let Some(heights) = &self.heights_look else { return false };
         let t = target.plan.get_or_init(|| heights.target(&self.device, target.size));
         self.write_plan(t, camera, target.size, survey);
-        self.walk_down(encoder, heights, &target.globals_bind, t, survey.roofed, true);
+        begin_walk(encoder, t, survey.roofed);
+        for _ in 0..if survey.roofed { survey.layers } else { 1 } {
+            self.step_down(encoder, heights, &target.globals_bind, t, survey.roofed, true);
+        }
+        if survey.roofed {
+            depth_pass(encoder, &t.ceilings, Some(1.0));
+            self.find_floors(encoder, heights, &target.globals_bind, t, true);
+        }
         true
     }
 
@@ -336,6 +345,7 @@ impl Renderer {
             low: 0.0,
             high: span,
             spacing: span,
+            layers: LAYERS,
         };
         let mut survey = self.look_over(heights, view, roofed, blank).unwrap_or(blank);
         let spare = ((span - (survey.high - survey.low)) / 2.0).max(0.0);
@@ -360,18 +370,38 @@ impl Renderer {
         self.queue.write_buffer(&target.globals, 0, bytemuck::bytes_of(&Globals::unlit(&camera, size, 0.0)));
         let t = target.plan.get_or_init(|| heights.target(&self.device, target.size));
         self.write_plan(t, &camera, target.size, &blank);
-        let look = |roofed: bool| -> Option<Vec<f32>> {
-            let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("survey") });
-            // A player's own model would roof the player over.
-            self.walk_down(&mut encoder, heights, &target.globals_bind, t, roofed, false);
-            self.queue.submit([encoder.finish()]);
-            let bytes = self.read_texels(&t.kept, target.size)?;
-            Some(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect())
+        let depths = |texture: &wgpu::Texture| -> Option<Vec<f32>> {
+            Some(self.read_texels(texture, target.size)?.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect())
+        };
+        // The floors, and how many layers down the last of them turned up.
+        let look = |roofed: bool| -> Option<(Vec<f32>, usize)> {
+            let (mut kept, mut layers, mut found) = (Vec::new(), LAYERS, 0);
+            for walked in (LAYERS..=MOST_LAYERS).step_by(LAYERS) {
+                let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("survey") });
+                if walked == LAYERS {
+                    begin_walk(&mut encoder, t, roofed);
+                }
+                for _ in 0..if roofed { LAYERS } else { 1 } {
+                    // A player's own model would roof the player over.
+                    self.step_down(&mut encoder, heights, &target.globals_bind, t, roofed, false);
+                }
+                self.queue.submit([encoder.finish()]);
+                kept = depths(&t.kept)?;
+                let now = kept.iter().filter(|d| **d > 0.0).count();
+                if now > found {
+                    (found, layers) = (now, walked);
+                }
+                if !roofed || !depths(t.floors.texture())?.iter().zip(&kept).any(|(floor, kept)| *floor > 0.0 && *kept <= 0.0) {
+                    break;
+                }
+            }
+            Some((kept, layers))
         };
         let entities: u32 = self.parts.iter().filter_map(|p| p.dots.as_ref()).map(|(_, n)| n).sum();
         let extent = (b - a).abs();
         let mut survey = Survey { spacing: (extent.x * extent.y / f64::from(entities.max(1))).sqrt(), ..blank };
-        let mut floors = look(roofed.unwrap_or(false))?;
+        let (mut floors, layers) = look(roofed.unwrap_or(false))?;
+        survey.layers = layers;
         if roofed.is_none() {
             // Each entity over a surface, with whether that surface lies above it and how high.
             let over = |p: &DVec3| {
@@ -392,7 +422,9 @@ impl Renderer {
                     survey.open = open.get(open.len() * 9 / 10).map_or(survey.open, |top| top + 2.0 * HEADROOM * self.units_per_meter);
                 }
                 let limit = survey.open;
-                floors = look(true)?.into_iter().zip(floors).map(|(kept, top)| if kept > 0.0 || height(top) > limit { kept } else { top }).collect();
+                let (kept, layers) = look(true)?;
+                survey.layers = layers;
+                floors = kept.into_iter().zip(floors).map(|(kept, top)| if kept > 0.0 || height(top) > limit { kept } else { top }).collect();
             }
         }
         let mut found: Vec<f32> = floors.into_iter().filter(|d| *d > 0.0).collect();

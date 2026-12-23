@@ -162,7 +162,8 @@ The scene is rebuilt from the map whenever it changes, and brush faces are batch
 2D views fill floors by height (`render::heights`).
 
 - Each pixel steps down through the surfaces under it until one has headroom.
-- A small picture of the whole map decides whether it has a roof, and which heights the colors span.
+  Brushes with no such floor, such as walls, are gray, and only the void is black.
+- A small picture of the whole map decides whether it has a roof, how many surfaces deep its roofs go, and which heights the colors span.
   It is taken again only once a drag ends, so the colors hold still while something moves.
 
 ### Dark corners in Flat mode

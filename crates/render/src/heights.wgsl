@@ -96,6 +96,26 @@ fn ramp(depth: f32) -> vec3<f32> {
     return mix(colors[i], colors[i + 1u], x - f32(i));
 }
 
+// Brushes with no floor to show, such as walls; the void around them is black.
+const SOLID: vec3<f32> = vec3<f32>(0.07, 0.075, 0.085);
+
+// How much of its color a pixel keeps, less on an outline.
+fn unlined(c: vec2<i32>, solid: bool) -> f32 {
+    let here = select(shown(c), at(ceilings, c), solid);
+    // A slope keeps the same rise on both sides of a pixel; only a step or the end of a surface changes it.
+    var step = 0.0;
+    for (var a = 0; a < 2; a++) {
+        let d = select(vec2<i32>(0, 1), vec2<i32>(1, 0), a == 0);
+        let before = select(shown(c - d), at(ceilings, c - d), solid);
+        let after = select(shown(c + d), at(ceilings, c + d), solid);
+        if before > 0.0 && after > 0.0 {
+            step = max(step, abs(before + after - 2.0 * here));
+        }
+    }
+    let limit = max(plan.screen.w, plan.range.w * 3.0);
+    return mix(1.0, 0.16, smoothstep(limit * 0.6, limit * 1.4, step));
+}
+
 @fragment
 fn fs_fill(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let c = vec2<i32>(p.xy);
@@ -109,24 +129,17 @@ fn fs_fill(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
             near = max(near, h);
         }
     }
-    if here <= 0.0 {
-        if near <= 0.0 {
-            discard;
-        }
-        return vec4<f32>(ramp(near) * 0.16, min(rim / 3.0, 1.0));
+    if here > 0.0 {
+        return vec4<f32>(ramp(here) * unlined(c, false), 1.0);
     }
-    // A slope keeps the same rise on both sides of a pixel; only a step or the end of a surface changes it.
-    var step = 0.0;
-    for (var a = 0; a < 2; a++) {
-        let d = select(vec2<i32>(0, 1), vec2<i32>(1, 0), a == 0);
-        let before = shown(c - d);
-        let after = shown(c + d);
-        if before > 0.0 && after > 0.0 {
-            step = max(step, abs(before + after - 2.0 * here));
-        }
+    let outline = vec4<f32>(ramp(near) * 0.16, min(rim / 3.0, 1.0));
+    if at(ceilings, c) > 0.0 {
+        return vec4<f32>(mix(SOLID * unlined(c, true), outline.rgb, outline.a), 1.0);
     }
-    let limit = max(plan.screen.w, plan.range.w * 3.0);
-    return vec4<f32>(ramp(here) * mix(1.0, 0.16, smoothstep(limit * 0.6, limit * 1.4, step)), 1.0);
+    if near <= 0.0 {
+        discard;
+    }
+    return outline;
 }
 
 struct Dot {
