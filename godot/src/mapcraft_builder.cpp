@@ -578,6 +578,23 @@ bool own(Node *p_node, Node *p_owner, bool p_instanced = false) {
 	return (p_instanced && claimed) || inside;
 }
 
+// The nodes Builder::walk visits.
+int64_t count_nodes(const Dictionary &p_node, int p_depth) {
+	const String type = p_node.get("type", "");
+	if (p_depth > MAX_DEPTH) {
+		return 0;
+	}
+	if (type == "brush" || type == "entity" || type == "prefab" || (type == "layer" && bool(p_node.get("omit_from_export", false)))) {
+		return 1;
+	}
+	int64_t count = 1;
+	const Array children = p_node.get("children", Array());
+	for (int64_t i = 0; i < children.size(); i++) {
+		count += count_nodes(children[i], p_depth + 1);
+	}
+	return count;
+}
+
 // A model's physics hulls from its glTF extras, each a flat list of corners.
 Array hull_shapes(const Variant &p_hulls) {
 	Array shapes;
@@ -1217,6 +1234,20 @@ class Builder {
 	std::shared_ptr<int> prefab_budget;
 	Phong world_phong;
 	const Phong *phong = nullptr;
+	String step;
+	int64_t nodes_done = 0;
+	int64_t nodes_total = 0;
+
+	void report(const String &p_detail = String()) const {
+		if (options.on_progress) {
+			options.on_progress(step, p_detail, nodes_done, nodes_total);
+		}
+	}
+
+	void begin_step(const String &p_step) {
+		step = p_step;
+		report();
+	}
 
 	Vector3 to_godot(const Vector3 &p_map) const {
 		return TO_GODOT.xform(p_map) * scale;
@@ -1309,6 +1340,7 @@ Ref<Material> Builder::material(const String &p_name, Vector2 &r_size) {
 		r_size = sizes[p_name];
 		return materials[p_name];
 	}
+	report(p_name);
 	ResourceLoader *loader = ResourceLoader::get_singleton();
 	String base = options.material_root.path_join(p_name);
 	Ref<Material> mat;
@@ -1455,6 +1487,7 @@ bool Builder::pack_model(const String &p_path, Node3D *&r_node) {
 	}
 	const String stem = ("models/" + p_path.get_basename()).to_lower();
 	if (!models.has(stem)) {
+		report(stem);
 		PackedByteArray bytes;
 		String problem;
 		if (!pack.find(stem, bytes, problem)) {
@@ -2620,6 +2653,8 @@ void Builder::walk(const Dictionary &p_node, int p_depth) {
 	if (p_depth > MAX_DEPTH) {
 		return;
 	}
+	nodes_done++;
+	report();
 	String type = p_node.get("type", "");
 	if (type == "brush") {
 		add_brush(p_node, &world_surfaces, &world_hulls, true, true);
@@ -3067,6 +3102,7 @@ void Builder::add_prefab(const Dictionary &p_prefab) {
 		nested.prefab_budget = prefab_budget;
 		nested.own_nodes = false;
 		nested.on_entity = nullptr;
+		nested.on_progress = nullptr;
 		nested.prefab_frame = options.prefab_frame * Transform3D(turn, origin);
 		instance = memnew(Node3D);
 		instance->set_name(path.get_file().get_basename().validate_node_name());
@@ -3282,6 +3318,7 @@ Error Builder::build(const Dictionary &p_doc, String &r_error) {
 			UtilityFunctions::push_error("MapCraft: ", pack_path, " ", error, ", so the map uses stock materials and models");
 		}
 		if (options.prefabs_above.is_empty()) {
+			begin_step("Reading baked lighting");
 			load_lighting();
 			load_sky();
 		}
@@ -3326,6 +3363,8 @@ Error Builder::build(const Dictionary &p_doc, String &r_error) {
 		find_twins(world_node);
 	}
 	size_chunks(world_node);
+	nodes_total = count_nodes(world_node, 0);
+	begin_step("Building world");
 	walk(world_node, 0);
 	if (!has_environment && options.prefabs_above.is_empty() && options.entity_map.is_valid() && options.entity_map->get_default_environment()) {
 		add_environment(Dictionary());
@@ -3345,6 +3384,7 @@ Error Builder::build(const Dictionary &p_doc, String &r_error) {
 		add(root, world, false);
 		has_environment = true;
 	}
+	begin_step("Building meshes and collision");
 	add_sky();
 
 	finish_brushes(root, "WorldMesh", "WorldCollision", true);
@@ -3410,6 +3450,9 @@ Error mapcraft_pack(const Dictionary &p_doc, const String &p_name, const MapCraf
 	root->set_name(p_name.validate_node_name());
 	Error err = mapcraft_build(p_doc, root, options, r_error);
 	if (err == OK) {
+		if (options.on_progress) {
+			options.on_progress("Packing scene", String(), 0, 0);
+		}
 		r_scene.instantiate();
 		err = r_scene->pack(root);
 	}

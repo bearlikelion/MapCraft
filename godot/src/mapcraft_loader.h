@@ -9,9 +9,12 @@ class MapCraftLoader : public ResourceFormatLoader {
 	GDCLASS(MapCraftLoader, ResourceFormatLoader)
 
 protected:
-	static void _bind_methods() {}
+	static void _bind_methods();
 
 public:
+	// What the load of p_path is on right now, empty when it is not loading. Safe from any thread.
+	static Dictionary get_load_status(const String &p_path);
+
 	PackedStringArray _get_recognized_extensions() const override;
 	bool _handles_type(const StringName &p_type) const override;
 	String _get_resource_type(const String &p_path) const override;

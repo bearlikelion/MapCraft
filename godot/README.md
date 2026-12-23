@@ -64,6 +64,25 @@ More about `MapCraftMap`:
 - It emits `entity_built(node, classname, properties)` for each entity, so a game can finish it off.
 - `build()` first removes the node's children, and `clear()` does only that.
 
+#### Show what a load is doing
+
+Godot's own progress number stays at 0.5 while a map builds, so ask the loader instead.
+`MapCraftLoader.get_load_status(path)` works for any path passed to `load()` or `load_threaded_request()`.
+It returns an empty dictionary when that path is not loading, and otherwise:
+
+| Key | Value |
+|---|---|
+| `step` | `Reading map file`, `Reading baked lighting`, `Building world`, `Building meshes and collision` or `Packing scene` |
+| `detail` | The material or model being read, if any |
+| `done`, `total` | Map nodes built and to build, both 0 before `Building world` and in `Packing scene` |
+| `step_msec`, `elapsed_msec` | Time in this step and in the whole load |
+
+Each load also prints how long every step took.
+
+> [!IMPORTANT]
+> While a threaded load runs, call `ResourceLoader.load_threaded_get_status()` in a loop for a few milliseconds each frame.
+> Some render calls wait for the main thread, so with one call per frame a big map takes several times longer.
+
 ## How maps become nodes
 
 | In MapCraft | In Godot |

@@ -423,6 +423,7 @@ func _check_runtime_load() -> void:
 	var file: FileAccess = FileAccess.open(copy, FileAccess.WRITE)
 	file.store_string(FileAccess.get_file_as_string(MAP))
 	file.close()
+	_check_load_status(copy)
 	var packed: PackedScene = load(copy) as PackedScene
 	_expect(packed != null, "a .mcmap outside the project loads as a scene")
 	var root: Node = packed.instantiate() if packed != null else null
@@ -435,6 +436,18 @@ func _check_runtime_load() -> void:
 		_expect(sun != null and (-sun.basis.z).y < 0.0, "the default sun shines down")
 		root.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(copy))
+
+
+func _check_load_status(path: String) -> void:
+	var steps: PackedStringArray = PackedStringArray()
+	ResourceLoader.load_threaded_request(path, "", false, ResourceLoader.CACHE_MODE_IGNORE)
+	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		var status: Dictionary = MapCraftLoader.get_load_status(path)
+		if not status.is_empty() and not steps.has(status["step"]):
+			steps.append(status["step"])
+	_expect(not steps.is_empty(), "a threaded load reports the step it is on")
+	_expect(ResourceLoader.load_threaded_get(path) is PackedScene, "a polled load finishes")
+	_expect(MapCraftLoader.get_load_status(path).is_empty(), "a finished load has no status")
 
 
 # A downloaded map's prefab could name a scene with a script, or a .remap planted to point at one.

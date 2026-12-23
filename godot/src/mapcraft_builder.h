@@ -28,6 +28,8 @@ struct MapCraftBuildOptions {
 	// Where this build's prefab sits in the outermost map, in map units.
 	Transform3D prefab_frame;
 	std::function<void(Node *, const String &, const Dictionary &)> on_entity;
+	// Told the step the build is on, the file it is reading if any, and how many of the map's nodes are done.
+	std::function<void(const String &p_step, const String &p_detail, int64_t p_done, int64_t p_total)> on_progress;
 };
 
 // MapCraft maps are Z up in inches, Godot is Y up in meters: (x, y, z) -> (x, z, -y) / units_per_meter.
