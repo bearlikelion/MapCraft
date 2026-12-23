@@ -22,18 +22,19 @@ jobs:
           name: appimage
           path: dist/MapCraft-x86_64.AppImage
 
+  # The build server cross-compiles the Windows build with MinGW, so a release never waits for one of GitHub's machines.
   windows:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
+    runs-on: [self-hosted, build]
+    env:
+      CARGO_TARGET_DIR: /build/ci-cache/target-windows
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          targets: x86_64-pc-windows-gnu
       - name: Version
         run: if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "MAPCRAFT_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"; fi
-      - run: packaging/windows-zip.sh x86_64-pc-windows-msvc
+      - run: packaging/windows-zip.sh
       - uses: actions/upload-artifact@v7
         with:
           name: windows
@@ -123,17 +124,20 @@ jobs:
 
   release:
     needs: [appimage, windows, macos, godot-addon]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, build]
     if: startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write
     steps:
+      # The runner's own temp folder, since the workspace still holds what the other jobs left in dist.
       - uses: actions/download-artifact@v8
         with:
-          path: dist
+          path: ${{ runner.temp }}/release
           pattern: '{appimage,windows,macos,godot-addon}'
           merge-multiple: true
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "MapCraft $GITHUB_REF_NAME" --generate-notes
+        run: |
+          curl -sSfL https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gh_2.108.0_linux_amd64/bin/gh" release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --title "MapCraft $GITHUB_REF_NAME" --generate-notes

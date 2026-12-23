@@ -12,7 +12,7 @@ cargo build --release -p mapcraft --target "$target"
 stage=dist/MapCraft
 rm -rf "$stage" dist/MapCraft-windows-x86_64.zip
 mkdir -p "$stage"
-cp "target/$target/release/mapcraft.exe" "$stage/MapCraft.exe"
+cp "${CARGO_TARGET_DIR:-target}/$target/release/mapcraft.exe" "$stage/MapCraft.exe"
 cp LICENSE "$stage/LICENSE.txt"
 
 cd dist

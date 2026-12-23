@@ -83,7 +83,7 @@ The first three build the editor first.
 Pushing a `v*` tag builds and publishes a GitHub release with:
 
 - the AppImage, built on Ubuntu 22.04 to keep the glibc requirement low;
-- the Windows zip, built with MSVC;
+- the Windows zip, cross-compiled on the build server with MinGW;
 - the macOS app, cross-compiled on the build server with osxcross;
 - the Godot addon with its Linux, Windows and macOS libraries.
 
