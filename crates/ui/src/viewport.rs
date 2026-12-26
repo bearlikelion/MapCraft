@@ -1159,9 +1159,9 @@ impl MapCraftApp {
             self.paste_spot = None;
         }
         if matches!(self.drag, Drag::None) {
-            let shift = ctx.input(|i| i.modifiers.shift);
+            let mods = ctx.input(|i| i.modifiers);
             match hover {
-                Some(h) if self.extrude_wanted(shift) => self.extrude_hover = self.extrude_hit(index, rect, h),
+                Some(h) if self.extrude_wanted(mods.shift) => self.extrude_hover = self.extrude_hit(index, rect, h, mods.command && mods.alt),
                 _ if self.extrude_hover.as_ref().is_some_and(|x| x.view == index) => self.extrude_hover = None,
                 _ => {}
             }

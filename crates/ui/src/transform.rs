@@ -193,7 +193,8 @@ impl MapCraftApp {
     }
 
     /// The faces a drag would move: the face hit or the hidden face at an outline edge in 3D, the nearest edge-on face in 2D.
-    pub(crate) fn extrude_hit(&self, index: usize, rect: Rect, pos: Pos2) -> Option<ExtrudeHover> {
+    /// A stamp takes only the faces on its own side, since the other side of a seam is inside a neighbor.
+    pub(crate) fn extrude_hit(&self, index: usize, rect: Rect, pos: Pos2, stamp: bool) -> Option<ExtrudeHover> {
         let cam = self.panes.get(index)?.camera;
         let brushes: Vec<(NodeId, Brush, Solid)> = self
             .session
@@ -208,12 +209,16 @@ impl MapCraftApp {
         let (id, i, anchor, reference) = if cam.is_2d() {
             self.edge_on_face(&cam, rect, pos, &brushes).map(|(id, i)| (id, i, DVec3::ZERO, None))?
         } else {
-            self.face_3d(&cam, rect, pos, &brushes)?
+            self.face_3d(&cam, rect, pos, &brushes, stamp)?
         };
-        let face = brushes.iter().find(|(b, ..)| *b == id)?.1.faces.get(i)?;
-        let group = self.session.extrude_group(id, face.id);
+        let brush = |id: NodeId| brushes.iter().find(|(b, ..)| *b == id).map(|(_, b, _)| b);
+        let face = brush(id)?.faces.get(i)?;
+        let normal = face.plane()?.normal;
+        let along = |b: NodeId, f: FaceId| brush(b).and_then(|b| b.faces.iter().find(|x| x.id == f)?.plane()).is_some_and(|p| p.normal.dot(normal) > 0.0);
+        let mut group = self.session.extrude_group(id, face.id);
+        group.retain(|(b, f, _)| !stamp || along(*b, *f));
         let polygons: Vec<Vec<DVec3>> = group.iter().map(|(.., w)| w.0.clone()).collect();
-        Some(ExtrudeHover { view: index, faces: group.iter().map(|(b, f, _)| (*b, *f)).collect(), polygons, normal: face.plane()?.normal, anchor, reference })
+        Some(ExtrudeHover { view: index, faces: group.iter().map(|(b, f, _)| (*b, *f)).collect(), polygons, normal, anchor, reference })
     }
 
     /// The edge-on face nearest the pointer in a 2D view; off the selection the Extrude tool reaches it from any distance.
@@ -247,7 +252,7 @@ impl MapCraftApp {
     }
 
     /// The face to drag in the 3D view, the grabbed point, and for a grabbed edge the normal of the visible face the pointer moves on.
-    fn face_3d(&self, cam: &Camera, rect: Rect, pos: Pos2, brushes: &[(NodeId, Brush, Solid)]) -> Option<(NodeId, usize, DVec3, Option<DVec3>)> {
+    fn face_3d(&self, cam: &Camera, rect: Rect, pos: Pos2, brushes: &[(NodeId, Brush, Solid)], stamp: bool) -> Option<(NodeId, usize, DVec3, Option<DVec3>)> {
         let (origin, dir) = cam.ray(dvec(pos - rect.min), dvec(rect.size()));
         let hit = brushes.iter().filter_map(|(id, b, _)| b.ray_hit(origin, dir).map(|(t, i)| (t, *id, i))).min_by(|a, b| a.0.total_cmp(&b.0));
         let mut edges: Vec<Silhouette> = Vec::new();
@@ -280,7 +285,7 @@ impl MapCraftApp {
             return nearest(reach, false).map(grab);
         };
         // A seam with another selected brush near the pointer wins, unless a face away from it is in front.
-        let seam = nearest(REACH, true).filter(|e| {
+        let seam = nearest(REACH, true).filter(|_| !stamp).filter(|e| {
             let on_edge = brushes.iter().find(|(b, ..)| *b == id).and_then(|(.., s)| s.faces.get(i)?.as_ref()).is_some_and(|w| share_edge(&e.ends, &w.0));
             on_edge || t >= (e.point - origin).dot(dir)
         });
@@ -307,7 +312,7 @@ impl MapCraftApp {
 
     /// Starts dragging the face under the pointer; Ctrl splits off a new brush, Ctrl+Alt stamps one and Alt slides the face.
     pub(crate) fn begin_extrude(&mut self, index: usize, rect: Rect, pos: Pos2, mods: egui::Modifiers) -> bool {
-        let Some(h) = self.extrude_hit(index, rect, pos) else { return false };
+        let Some(h) = self.extrude_hit(index, rect, pos, mods.command && mods.alt) else { return false };
         let Some(start) = self.extrude_point(index, rect, pos, h.normal, h.anchor, h.reference) else { return false };
         let faces: Vec<(NodeId, Brush, FaceId)> =
             h.faces.iter().filter_map(|(id, f)| Some((*id, self.session.map.get(*id)?.kind.brush()?.clone(), *f))).collect();

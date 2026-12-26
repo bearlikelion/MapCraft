@@ -634,10 +634,6 @@ impl Session {
             }
         }
         let lock = self.texture_lock;
-        let planes: Vec<_> = faces.iter().filter_map(|(_, b, f)| b.faces.iter().find(|x| x.id == *f)?.plane()).collect();
-        if mode == ExtrudeMode::Stamp && planes.iter().any(|p| planes.iter().any(|q| p.approx_eq(&q.flipped(), 1e-3))) {
-            return Err(EngineError::Refused("stamps cannot cross a seam"));
-        }
         let mut out = Vec::new();
         for (id, orig, face_id) in faces {
             let Some(face) = orig.faces.iter().find(|f| f.id == *face_id) else { continue };
@@ -1818,10 +1814,9 @@ mod tests {
         let group = s.extrude_group(left, seam.2);
         assert_eq!(group.iter().map(|g| g.0).collect::<Vec<_>>(), vec![left, right], "the touching face joins, the far one does not");
         let faces: Vec<_> = group.iter().map(|(id, f, _)| (*id, brush(&s, *id), *f)).collect();
-        assert!(matches!(
-            s.extrude(&faces, Push::Offset(DVec3::X * 16.0), ExtrudeMode::Stamp, &[], None),
-            Err(EngineError::Refused("stamps cannot cross a seam"))
-        ));
+        let made = s.extrude(&faces, Push::Distance(16.0), ExtrudeMode::Stamp, &[], None).unwrap();
+        assert_eq!(made.iter().map(|id| brush(&s, *id).bounds().unwrap().max.x).collect::<Vec<_>>(), vec![80.0, 64.0], "each side stamps its own way");
+        s.undo();
         s.extrude(&faces, Push::Offset(DVec3::X * 16.0), ExtrudeMode::Resize, &[], None).unwrap();
         assert_eq!(brush(&s, left).bounds().unwrap().max.x, 80.0);
         assert_eq!(brush(&s, right).bounds().unwrap().min.x, 80.0, "the seam slides");

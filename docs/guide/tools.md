@@ -257,7 +257,7 @@ Good to know:
 - `Ctrl`+drag inward cuts the block in two.
 - `Ctrl+Alt`+drag stamps a block between the side and a moved copy of it.
   Stamps only go outward, and keep the textures of the walls they continue.
-- Across a seam, `Ctrl`+drag just moves the seam, and stamps are refused.
+- Across a seam, `Ctrl`+drag just moves the seam, and a stamp uses the side you point at.
 - Afterwards the new blocks are selected; after a cut, both pieces are.
 - With **Snap** on, the drag stops where a corner of the side meets the grid.
 - `Escape` cancels, and a drag that would leave nothing is refused.

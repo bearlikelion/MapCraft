@@ -576,6 +576,13 @@ fn extrude_grabs_outline_edges_and_seams_in_3d() {
     drag_with(&mut h, from, to, Modifiers::NONE);
     assert_eq!(bounds(&mut h, a).max.x, 96.0, "the seam between two selected brushes wins over the face under the pointer");
     assert_eq!(bounds(&mut h, b).min.x, 96.0, "and both sides move with it");
+    h.state_mut().run_command_for_test("edit.undo");
+
+    let (from, to) = (h.state().screen_for_test(0, DVec3::new(66.0, 0.0, 32.0)), h.state().screen_for_test(0, DVec3::new(66.0, -64.0, 32.0)));
+    drag_with(&mut h, from, to, Modifiers::COMMAND | Modifiers::ALT);
+    assert_eq!(h.state().node_count_for_test(), 5, "beside a seam a stamp still takes the visible sides, one per brush");
+    let made: Vec<_> = h.state_mut().session_for_test().selection.iter().copied().collect();
+    assert!(made.iter().all(|id| bounds(&mut h, *id).max.y == 0.0), "and goes out from them");
 }
 
 #[test]
