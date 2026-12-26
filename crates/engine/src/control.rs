@@ -516,28 +516,25 @@ across brushes and within one, as the Vertex tool's Merge by Distance; returns h
                 return Err(bad("points", "at least two points"));
             }
             let smooth = a.get("smooth").and_then(Value::as_bool).unwrap_or(true);
-            let last = pts.len() - 1;
-            let points = (0..=last)
-                .map(|i| {
-                    let t = if smooth { (pts[(i + 1).min(last)] - pts[i.saturating_sub(1)]) / 6.0 } else { DVec3::ZERO };
-                    PathPoint { pos: pts[i], handle_in: pts[i] - t, handle_out: pts[i] + t }
-                })
-                .collect();
+            let points = if smooth { mapcraft_map::Path::smooth(&pts).points } else { pts.into_iter().map(PathPoint::corner).collect() };
             Ok(json!({"id": s.create_path(points)?}))
         },
     },
     Tool {
         name: "set_curve",
-        description: "Changes a sweep, spin, path array or live array group's settings and rebuilds it: sweep `segments`, `twist`, `scale`; \
-spin `angle`, `steps`, `axis`, `pivot`; path array `count`, `spacing`, `yaw_only`; live array `count`, `offset`, `turn` (degrees about X, Y and Z), `pivot`.",
+        description: "Changes a sweep, spin, path array, live array or tube group's settings and rebuilds it: sweep `segments`, `twist`, `scale`; \
+spin `angle`, `steps`, `axis`, `pivot`; path array `count`, `spacing`, `yaw_only`; live array `count`, `offset`, `turn` (degrees about X, Y and Z), `pivot`; \
+tube `width`, `height`, `sides`, `wall`, `opening` (degrees cut from the top), `floor` (least slope of the floor in degrees), `segments` and the materials `inside` and `outside`.",
         schema: || {
             let (n, i) = (json!({"type": "number"}), json!({"type": "integer", "minimum": 1, "maximum": 4096}));
-            let props = json!({"id": id(), "segments": i, "twist": n, "scale": n, "angle": n, "steps": i, "axis": vec3(), "pivot": vec3(), "count": i, "spacing": n, "yaw_only": {"type": "boolean"}, "offset": vec3(), "turn": vec3()});
+            let props = json!({"id": id(), "segments": i, "twist": n, "scale": n, "angle": n, "steps": i, "axis": vec3(), "pivot": vec3(), "count": i, "spacing": n, "yaw_only": {"type": "boolean"}, "offset": vec3(), "turn": vec3(),
+                "width": n, "height": n, "sides": i, "wall": n, "opening": n, "floor": n, "inside": string(), "outside": string()});
             object(props, &["id"])
         },
         run: |s, a| {
             let group = id_arg(a, "id")?;
-            let mut op = s.map.get(group).and_then(|n| curve_of(&n.kind)).cloned().ok_or(EngineError::Refused("that node is not a sweep, spin or array"))?;
+            let mut op =
+                s.map.get(group).and_then(|n| curve_of(&n.kind)).cloned().ok_or(EngineError::Refused("that node is not a sweep, spin, array or tube"))?;
             match &mut op {
                 CurveOp::Sweep { segments, twist, scale, .. } => {
                     *segments = count_or(a, "segments", *segments, 4096)?;
@@ -564,6 +561,20 @@ spin `angle`, `steps`, `axis`, `pivot`; path array `count`, `spacing`, `yaw_only
                     for (key, v) in [("offset", offset), ("turn", turn), ("pivot", pivot)] {
                         if a.get(key).is_some() {
                             *v = vec_arg(a, key)?;
+                        }
+                    }
+                }
+                CurveOp::Tube(t) => {
+                    for (key, v) in
+                        [("width", &mut t.width), ("height", &mut t.height), ("wall", &mut t.wall), ("opening", &mut t.opening), ("floor", &mut t.floor)]
+                    {
+                        *v = num_or(a, key, *v)?;
+                    }
+                    t.sides = count_or(a, "sides", t.sides, 64)?;
+                    t.segments = count_or(a, "segments", t.segments, 4096)?;
+                    for (key, v) in [("inside", &mut t.inside), ("outside", &mut t.outside)] {
+                        if let Some(name) = a.get(key).and_then(Value::as_str) {
+                            *v = name.into();
                         }
                     }
                 }
@@ -1242,6 +1253,14 @@ mod tests {
         let sweep = s.selection.first().unwrap().0;
         call(&mut s, "set_curve", &json!({"id": sweep, "segments": 4})).unwrap();
         assert!(s.map.get(NodeId(sweep)).unwrap().children.len() > 2);
+
+        call(&mut s, "create_brush", &json!({"min": [0, 0, 1024], "max": [256, 256, 1280], "shape": "sphere", "sides": 16})).unwrap();
+        call(&mut s, "run_command", &json!({"id": "tools.tube"})).unwrap();
+        let tube = s.selection.first().unwrap().0;
+        call(&mut s, "set_curve", &json!({"id": tube, "segments": 2, "floor": 0, "opening": 180, "inside": "water"})).unwrap();
+        let walls: Vec<_> = s.map.subtree(NodeId(tube)).into_iter().filter_map(|b| s.map.get(b)?.kind.brush()).collect();
+        assert_eq!(walls.len(), 9 * 6, "the lower half of 16 sides, its two cut ones too");
+        assert!(walls.iter().all(|b| b.faces.iter().any(|f| f.material == "water")));
 
         let b = call(&mut s, "create_brush", &json!({"min": [0, 0, 0], "max": [64, 64, 64]})).unwrap()["selection"][0].as_u64().unwrap();
         call(&mut s, "move_vertices", &json!({"moves": [[[64, 64, 64], [64, 64, 96]]]})).unwrap();

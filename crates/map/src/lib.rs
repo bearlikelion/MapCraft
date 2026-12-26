@@ -26,7 +26,7 @@ pub use brush::{
     share_edge, wrap_runs,
 };
 pub use cover::{ZFighting, covered_faces, z_fighting};
-pub use curve::{CurveOp, Path, PathPoint};
+pub use curve::{CurveOp, Path, PathPoint, Tube};
 pub use decal::Decal;
 pub use disp::{BlendRole, Displacement};
 pub use entity::{Connection, Entity, parse_vec3};

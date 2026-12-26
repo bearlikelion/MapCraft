@@ -91,7 +91,7 @@ const TOOLS: &[Row] = &[
         ],
     ),
     Sub("Boolean", "box_wireframe", &[Item("tools.boolean_subtract"), Item("tools.boolean_add"), Item("tools.boolean_release"), Item("tools.boolean_apply")]),
-    Sub("Curves", "itinerary", &[Item("tools.sweep"), Item("tools.spin"), Item("tools.array_path"), Item("tools.curve_make_real")]),
+    Sub("Curves", "itinerary", &[Item("tools.sweep"), Item("tools.spin"), Item("tools.tube"), Item("tools.array_path"), Item("tools.curve_make_real")]),
     Separator,
     Sub(
         "Organize",

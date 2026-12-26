@@ -277,6 +277,12 @@ mod tests {
         assert_eq!(given(&s).points[0].pos, DVec3::ZERO, "the path comes in the generator's own space");
         assert!(given(&s).points[1].handle_out != given(&s).points[1].pos, "and with its corners rounded");
         assert!(s.create_along_path(path, "Ramp", g, Vec::new()).is_err(), "one path shapes one generator");
+        let ball = s.create_shape(crate::ops::Shape::Sphere(8), mapcraft_geom::Aabb::new(DVec3::ZERO, DVec3::splat(128.0))).unwrap()[0];
+        s.selection = BTreeSet::from([ball, path]);
+        s.make_tube().unwrap();
+        assert_eq!(s.map.get(path).unwrap().parent, Some(group), "a tube along it leaves the generator its path");
+        s.undo();
+        s.undo();
 
         s.repathed.clear();
         s.selection = BTreeSet::from([group]);

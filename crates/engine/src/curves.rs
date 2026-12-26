@@ -1,13 +1,13 @@
-//! Paths and curve groups: picked faces swept along a path or spun about an axis, and copies
-//! placed along a path or at even steps, rebuilt in the same undo step whenever a source or a setting changes.
+//! Paths and curve groups: picked faces swept along a path or spun about an axis, copies placed
+//! along a path or at even steps, and hollow tubes, rebuilt in the same undo step whenever a source or a setting changes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mapcraft_format::Fragment;
 use mapcraft_geom::{DMat4, DVec3};
 use mapcraft_map::boolean::{group_of, is_boolean_group, source_op};
 use mapcraft_map::curve::{self, Profile};
-use mapcraft_map::{Changes, CurveOp, Edit, EditError, FaceId, Group, Map, NodeId, NodeKind, Operation, Path, PathPoint};
+use mapcraft_map::{Changes, CurveOp, Edit, EditError, FaceId, Group, Map, NodeId, NodeKind, Operation, Path, PathPoint, Tube};
 
 use crate::ops::insert_fragments;
 use crate::{EngineError, Session};
@@ -69,7 +69,7 @@ fn anchor(e: &Edit, op: &CurveOp) -> Result<Option<(Path, DVec3)>, EngineError> 
     Ok(match op {
         CurveOp::Sweep { path: p, faces, .. } => Some((path(e, *p)?, curve::centroid(&profiles(e, faces)?))),
         CurveOp::Array { path: p, nodes, .. } => Some((path(e, *p)?, center(&nodes.iter().filter_map(|n| fragment(e, *n, 0)).collect::<Vec<_>>()))),
-        CurveOp::Spin { .. } | CurveOp::Repeat { .. } => None,
+        CurveOp::Spin { .. } | CurveOp::Repeat { .. } | CurveOp::Tube(_) => None,
     })
 }
 
@@ -141,6 +141,7 @@ fn build(e: &Edit, op: &CurveOp) -> Result<Vec<(DMat4, Vec<Fragment>)>, EngineEr
             }
             copies(copied(e, nodes), std::iter::successors(Some(step), |m| Some(step * *m)).take(*count).collect())?
         }
+        CurveOp::Tube(t) => brushes(t.build(&path(e, t.path)?).map_err(EngineError::Refused)?),
     })
 }
 
@@ -167,6 +168,33 @@ fn rebuild(e: &mut Edit, group: NodeId, op: &CurveOp) -> Result<(), EngineError>
     Ok(())
 }
 
+/// Has the copies `tubes` of tube groups follow the copies of their paths; `ids` pairs what was copied with its copy, moved by `m`.
+pub(crate) fn follow_copies(e: &mut Edit, tubes: Vec<(NodeId, Tube)>, ids: &BTreeMap<NodeId, NodeId>, m: &DMat4) -> Result<(), EngineError> {
+    for (id, tube) in tubes {
+        let (Some(path), Some(NodeKind::Group(g))) = (ids.get(&tube.path), e.node(id).map(|n| n.kind.clone())) else { continue };
+        let mut op = CurveOp::Tube(Tube { path: *path, ..tube });
+        op.carry(m);
+        e.set_kind(id, NodeKind::Group(Group { curve: Some(Box::new(op)), ..g }))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn tube_of(kind: &NodeKind) -> Option<&Tube> {
+    match curve_of(kind) {
+        Some(CurveOp::Tube(t)) => Some(t),
+        _ => None,
+    }
+}
+
+/// How many sides a round brush has: the most corners it has at one height along an axis.
+fn sides_of(b: &mapcraft_map::Brush) -> usize {
+    let corners = b.vertices().unwrap_or_default();
+    let level = |axis: usize, p: &DVec3| corners.iter().filter(|q| (q[axis] - p[axis]).abs() < 1e-3).count();
+    let most = (0..3).flat_map(|axis| corners.iter().map(move |p| (axis, p))).map(|(axis, p)| level(axis, p)).max().unwrap_or(0);
+    // A tilted sphere has no level ring to count.
+    if most < 4 { 12 } else { most.min(64) }
+}
+
 /// Rebuilds the curve groups whose sources are among `touched`, as changes to apply after them;
 /// a group with a source missing keeps what it has.
 pub(crate) fn follow(map: &Map, touched: &BTreeSet<NodeId>) -> Option<Changes> {
@@ -178,7 +206,9 @@ pub(crate) fn follow(map: &Map, touched: &BTreeSet<NodeId>) -> Option<Changes> {
     let mut any = false;
     for (g, op) in groups {
         let sources = op.sources();
-        if touched.contains(&g) || sources.iter().any(|s| map.get(*s).is_none()) {
+        // A tube resized with its path keeps its wall, so it is built again rather than left stretched.
+        let settled = touched.contains(&g) && !matches!(op, CurveOp::Tube(_));
+        if settled || sources.iter().any(|s| map.get(*s).is_none()) {
             continue;
         }
         if sources.iter().any(|s| map.subtree(*s).iter().any(|n| touched.contains(n))) {
@@ -260,6 +290,68 @@ impl Session {
         let beside = nodes.first().and_then(|n| self.map.get(*n)?.parent);
         let parent = beside.filter(|p| self.map.get(*p).is_some_and(|n| !matches!(n.kind, NodeKind::Entity(_)))).unwrap_or(self.active_parent);
         self.create_curve_in(parent, CurveOp::Repeat { nodes, copies, offset, turn, pivot })
+    }
+
+    /// Turns the selected brush, a sphere say, into a hollow tube of its size along the selected path, or along a new winding one that starts in it.
+    /// The tube's group takes the path in, so they move as one.
+    pub fn make_tube(&mut self) -> Result<NodeId, EngineError> {
+        let is_path = |id: &NodeId| self.map.get(*id).is_some_and(|n| matches!(n.kind, NodeKind::Path(_)));
+        let (paths, brushes): (Vec<NodeId>, Vec<NodeId>) = self.selection.iter().copied().partition(is_path);
+        let (&[shape], true) = (brushes.as_slice(), paths.len() <= 1) else {
+            return Err(EngineError::Refused("select one sphere, and the path to follow if you have one"));
+        };
+        let node = self.map.get(shape).ok_or(EditError::Missing(shape))?;
+        let brush = node.kind.brush().ok_or(EngineError::Refused("select one sphere, and the path to follow if you have one"))?;
+        let parent = node.parent.ok_or(EditError::Missing(shape))?;
+        if in_curve_group(&self.map, shape)
+            || !matches!(self.map.get(parent).map(|n| &n.kind), Some(NodeKind::World(_) | NodeKind::Layer(_) | NodeKind::Group(_)))
+        {
+            return Err(EngineError::Refused("the sphere belongs to an entity or a curve; use one of its own"));
+        }
+        let (bounds, sides) = (brush.bounds()?, sides_of(brush));
+        // A sphere's corners stop short of the box it was drawn in, so its size is put back on the grid.
+        let size = mapcraft_geom::snap(bounds.size(), self.grid).max(DVec3::splat(self.grid.max(1.0)));
+        let (start, d) = (mapcraft_geom::snap(bounds.center(), self.grid / 2.0), size.max_element());
+        let winding = [(0.0, 0.0, 0.0), (6.0, 0.9, -1.0), (12.0, -0.9, -2.0), (18.0, 0.0, -3.0)].map(|(x, y, z)| start + DVec3::new(x, y, z) * d);
+
+        let mut e = self.map.edit();
+        let group = e.insert(parent, NodeKind::Group(Group { name: "Tube".into(), operation: brush.operation, ..Group::default() }))?;
+        let id = match paths.first() {
+            Some(p) => {
+                let owned = self.map.get(*p).and_then(|n| n.parent).is_some_and(|g| crate::generator_path(&self.map, g) == Some(*p));
+                if !owned && !in_curve_group(&self.map, *p) {
+                    e.reparent(*p, group, None)?;
+                }
+                *p
+            }
+            None => e.insert(group, NodeKind::Path(Path::smooth(&winding)))?,
+        };
+        let heading = curve::start_frame(&path(&e, id)?).map_err(EngineError::Refused)?.x_axis;
+        let face = brush.faces.first();
+        // A new brush wears the SDK's invisible material, which would hide the tube too.
+        let material = face
+            .map(|f| f.material.clone())
+            .filter(|m| !m.is_empty() && Some(m) != self.new_brush_material.as_ref())
+            .unwrap_or_else(|| self.tex.material.clone());
+        let tube = Tube {
+            path: id,
+            width: if heading.x.abs() >= heading.y.abs() { size.y } else { size.x },
+            height: size.z,
+            sides,
+            wall: (size.min_element() / 8.0).min(16.0),
+            opening: 0.0,
+            floor: 50.0,
+            segments: 16,
+            inside: material.clone(),
+            outside: material,
+            scale: face.map_or(self.tex.scale, |f| f.u.scale),
+        };
+        e.remove(shape)?;
+        rebuild(&mut e, group, &CurveOp::Tube(tube))?;
+        let c = e.finish();
+        self.apply("Tube", c);
+        self.selection = BTreeSet::from([group]);
+        Ok(group)
     }
 
     fn create_curve(&mut self, op: CurveOp) -> Result<NodeId, EngineError> {
@@ -422,6 +514,113 @@ mod tests {
         let dup = *s.selection.first().unwrap();
         assert!(curve_of(&s.map.get(dup).unwrap().kind).is_none(), "a duplicate does not follow");
         assert!(s.map.get(ROOT).unwrap().children.contains(&dup));
+    }
+
+    fn tube(s: &Session, g: NodeId) -> Tube {
+        tube_of(&s.map.get(g).unwrap().kind).unwrap().clone()
+    }
+
+    fn whole(s: &Session, g: NodeId) -> Aabb {
+        kids(s, g).into_iter().reduce(|a, b| a.union(&b)).unwrap()
+    }
+
+    fn sphere(s: &mut Session, at: DVec3) -> NodeId {
+        s.create_shape(crate::ops::Shape::Sphere(8), Aabb::new(at - DVec3::splat(128.0), at + DVec3::splat(128.0))).unwrap()[0]
+    }
+
+    fn lift_end(s: &mut Session, path: NodeId, by: f64) {
+        let NodeKind::Path(mut p) = s.map.get(path).unwrap().kind.clone() else { panic!() };
+        let end = p.points.last_mut().unwrap();
+        *end = PathPoint { pos: end.pos + DVec3::Z * by, handle_in: end.handle_in + DVec3::Z * by, handle_out: end.handle_out + DVec3::Z * by };
+        s.set_kind(path, NodeKind::Path(p), "Edit path", Some("drag-path")).unwrap();
+    }
+
+    #[test]
+    fn a_sphere_becomes_a_tube_that_follows_its_path() {
+        let mut s = Session::default();
+        s.new_brush_material = Some("tools/skip".into());
+        s.tex.material = "slide".into();
+        let ball = sphere(&mut s, DVec3::Z * 1024.0);
+        let before = s.map.clone();
+        let g = s.make_tube().unwrap();
+        assert_eq!(s.selection, BTreeSet::from([g]));
+        let t = tube(&s, g);
+        assert_eq!((t.width, t.height, t.sides, t.wall, t.inside.as_str()), (240.0, 256.0, 8, 16.0, "slide"), "the invisible material is not carried over");
+        assert!(s.map.get(ball).is_none(), "the sphere does not plug the way in");
+        assert_eq!(s.map.get(t.path).unwrap().parent, Some(g));
+        assert_eq!(kids(&s, g).len(), 7 * 48);
+        let NodeKind::Path(p) = s.map.get(t.path).unwrap().kind.clone() else { panic!() };
+        assert!(!t.pinches(&p) && p.points[0].pos == DVec3::Z * 1024.0 && p.points[3].pos.z < p.points[0].pos.z);
+
+        let low = whole(&s, g).min.z;
+        for _ in 0..3 {
+            lift_end(&mut s, t.path, -100.0);
+        }
+        assert!((whole(&s, g).min.z - low + 300.0).abs() < 30.0, "the end of the tube goes with the point");
+        s.undo();
+        assert!((whole(&s, g).min.z - low).abs() < 1e-6, "one undo takes back the drag and what it rebuilt");
+        s.undo();
+        assert!(s.map.nodes().eq(before.nodes()));
+        assert!(s.map.get(ball).is_some() && s.map.get(g).is_none(), "one undo brings the sphere back");
+    }
+
+    #[test]
+    fn a_tube_is_resized_copied_and_saved_with_its_path() {
+        let mut s = Session::default();
+        sphere(&mut s, DVec3::ZERO);
+        let g = s.make_tube().unwrap();
+        s.scale_selection(&DMat4::from_scale(DVec3::splat(2.0)), &[], "Scale", None).unwrap();
+        let t = tube(&s, g);
+        assert!((t.width - 480.0).abs() < 1e-6 && (t.height - 512.0).abs() < 1e-6 && t.wall == 16.0, "{t:?}");
+        let NodeKind::Path(p) = s.map.get(t.path).unwrap().kind.clone() else { panic!() };
+        let built = |t: &Tube, p: &Path| t.build(p).unwrap().iter().map(|b| b.solid().unwrap().volume()).sum::<f64>();
+        let volume =
+            |s: &Session, g: NodeId| s.map.subtree(g).iter().filter_map(|c| s.map.get(*c)?.kind.brush()?.solid().ok()).map(|s| s.volume()).sum::<f64>();
+        assert!((volume(&s, g) - built(&t, &p)).abs() < 1.0, "it is built for its new size, not left stretched");
+        s.rotate_selection(DVec3::Z, 90.0).unwrap();
+        assert!((tube(&s, g).width - 480.0).abs() < 1e-6);
+        assert!((volume(&s, g) / built(&t, &p) - 1.0).abs() < 1e-4);
+
+        s.duplicate_selection(DVec3::Y * 4096.0, None).unwrap();
+        let copy = *s.selection.first().unwrap();
+        let clip = s.copy_selection().unwrap();
+        let own = tube(&s, copy).path;
+        assert!(own != t.path && s.map.get(own).unwrap().parent == Some(copy));
+        let (first, second) = (whole(&s, g), whole(&s, copy));
+        lift_end(&mut s, own, -512.0);
+        assert_eq!(whole(&s, g), first);
+        assert!(whole(&s, copy).min.z < second.min.z - 100.0, "a copy follows its own path");
+        s.paste(&clip, DVec3::X * 64.0).unwrap();
+        let pasted = *s.selection.first().unwrap();
+        assert_eq!(s.map.get(tube(&s, pasted).path).unwrap().parent, Some(pasted));
+
+        let text = mapcraft_format::to_string(&s.map, None, &serde_json::Value::Null).unwrap();
+        assert!(text.contains("\"op\": \"tube\"") && text.contains("\"schema_version\": 7"));
+        assert_eq!(mapcraft_format::from_str(&text).unwrap().map, s.map);
+        s.selection = BTreeSet::from([g]);
+        s.make_curve_real().unwrap();
+        assert_eq!(kids(&s, g).len(), 7 * 48);
+    }
+
+    #[test]
+    fn a_tube_takes_the_selected_path_or_says_what_it_needs() {
+        let (mut s, block, path) = setup();
+        let ball = sphere(&mut s, DVec3::Z * 512.0);
+        s.selection = BTreeSet::from([ball, path]);
+        let start = s.map.get(path).cloned();
+        let g = s.make_tube().unwrap();
+        assert_eq!((tube(&s, g).path, s.map.get(path).unwrap().parent), (path, Some(g)));
+        assert_eq!(s.map.get(path).map(|n| &n.kind), start.as_ref().map(|n| &n.kind), "the path stays where it was drawn");
+
+        let piece = *s.map.get(g).unwrap().children.last().unwrap();
+        for wrong in [vec![], vec![g], vec![path], vec![block, piece], vec![piece]] {
+            s.selection = wrong.iter().copied().collect();
+            assert!(s.make_tube().is_err(), "{wrong:?}");
+        }
+        s.selection = BTreeSet::from([block, path]);
+        let second = s.make_tube().unwrap();
+        assert_eq!((tube(&s, second).sides, s.map.get(path).unwrap().parent), (4, Some(g)), "a path another tube holds stays there");
+        assert!(kids(&s, second).len() > 4);
     }
 
     #[test]

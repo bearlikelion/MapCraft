@@ -43,6 +43,30 @@ Click **Sweep** in the **Scene** tab on the left, and look in the inspector:
 
 ![The inspector of a sweep, with Segments (1), Twist (2) and End scale (3)](img/curves-road-settings.webp)
 
+## Build a slide or a tunnel
+
+<a id="tube-a-tunnel-along-a-path"></a>
+
+Do you want a winding tunnel to surf through, like a water slide?
+
+1. In the top bar, pick **Sphere**, and draw one as wide as your tunnel.
+2. Right click it, and pick **Curves > Tube Along Path**.
+
+   The sphere turns into a tunnel that winds gently downhill.
+3. Drag its square points to bend it, and its round handles to make the bends wider.
+
+![A sphere (1), Tube Along Path in its right click menu (2), and the winding tunnel it turns into, with square points to drag (3)](img/curves-tube.webp)
+
+To follow a path you drew yourself, hold `Ctrl` and click that path before step 2.
+The tunnel rounds its corners for you.
+
+This is called a **tube**.
+To make an open slide, set **Opening** to 180 in the inspector.
+
+**Floor slope** keeps the floor steep enough to surf.
+At 50, the bottom is a V and players slide.
+At 0, the bottom is round and players can stand on it.
+
 ## Build an arch or a ring
 
 <a id="spin-build-around-a-point"></a>
@@ -114,6 +138,28 @@ From then on it no longer follows the path.
 - The road stays upright, even through a loop, and its pieces meet without gaps.
 - Textures come from the block you started with and run on around every bend.
 - The block you started with stays; hide it or put it on a layer that is left out of exports if you do not want it.
+
+### Tubes
+
+| Setting | Does |
+|---|---|
+| **Width**, **Height** | The size of the outside; the V of the floor reaches below it |
+| **Wall** | How thick the walls are, measured inward |
+| **Opening** | How much of the top is cut away, in degrees |
+| **Floor slope** | The flattest the floor gets, in degrees |
+| **Sides** | How round the tube is |
+| **Segments** | Pieces per bend; more make it smoother |
+| **Inside**, **Outside** | The materials |
+
+- The path is part of the tube, so moving, resizing or copying the tube takes it along.
+- To make it longer, select the tube, press `P` and click where it goes next.
+- Keep bends wider than the tube.
+  The inspector warns when its walls run into each other.
+- In SurfsUp, players slide on slopes steeper than 45.6 degrees, so keep **Floor slope** at 46 or more.
+- For a smooth ride, raise **Segments** until each piece turns 5 degrees or less.
+- Any single block works, not only a sphere: a box makes a square tunnel.
+- It takes the material of the sphere, or the current one when the sphere has none yet.
+  Change it with **Inside** and **Outside**, for paint on its blocks is lost when it rebuilds.
 
 ### Spins
 

@@ -453,6 +453,7 @@ You can give any of these a key of your own.
 - Snap Vertices to Integers
 - Extrude to Top Level
 - Make Mirror Real
+- Tube Along Path
 - Make Curve Real
 - Center Origins
 - Merge Faces

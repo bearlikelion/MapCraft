@@ -274,11 +274,13 @@ pub(crate) fn placed_kind(frag: &mapcraft_format::Fragment, m: &DMat4, lock: boo
 pub(crate) fn insert_fragments(e: &mut Edit, parent: NodeId, frags: Vec<mapcraft_format::Fragment>, m: &DMat4, lock: bool) -> Result<Vec<NodeId>, EngineError> {
     let mut roots = Vec::new();
     let mut ids: BTreeMap<NodeId, NodeId> = BTreeMap::new();
+    let mut tubes = Vec::new();
     let mut stack: Vec<(mapcraft_format::Fragment, NodeId, bool)> = frags.into_iter().rev().map(|f| (f, parent, true)).collect();
     while let Some((frag, parent, root)) = stack.pop() {
         if matches!(frag.kind, NodeKind::World(_)) {
             continue;
         }
+        let tube = crate::curves::tube_of(&frag.kind).cloned();
         let kind = placed_kind(&frag, m, lock)?;
         let id = e.insert(parent, kind)?;
         crate::shader::put_shader(e, id, frag.shader)?;
@@ -286,6 +288,7 @@ pub(crate) fn insert_fragments(e: &mut Edit, parent: NodeId, frags: Vec<mapcraft
             e.update(id, |h, _, t, _| (*h, *t) = (frag.hidden, frag.tags))?;
         }
         ids.extend(frag.id.map(|old| (old, id)));
+        tubes.extend(tube.map(|t| (id, t)));
         if root {
             roots.push(id);
         }
@@ -298,6 +301,7 @@ pub(crate) fn insert_fragments(e: &mut Edit, parent: NodeId, frags: Vec<mapcraft
         let link = Some(Box::new(mapcraft_map::Link { source: Some(source), ..link }));
         e.set_kind(*id, NodeKind::Group(Group { link, ..g.clone() }))?;
     }
+    crate::curves::follow_copies(e, tubes, &ids, m)?;
     Ok(roots)
 }
 
@@ -1082,12 +1086,14 @@ impl Session {
         let roots = self.require_selection()?;
         let mut e = self.map.edit();
         let mut copies = BTreeSet::new();
+        let (mut ids, mut tubes) = (BTreeMap::new(), Vec::new());
         for root in roots {
             let Some(parent) = e.node(root).and_then(|n| n.parent) else { continue };
             let mut stack = vec![(root, parent)];
             let mut first = true;
             while let Some((src, dst_parent)) = stack.pop() {
                 let Some(node) = e.node(src).cloned() else { continue };
+                let tube = crate::curves::tube_of(&node.kind).cloned();
                 let kind = match node.kind {
                     NodeKind::Brush(b) => {
                         let mut b = b.translated(delta, self.texture_lock);
@@ -1109,6 +1115,8 @@ impl Session {
                     other => other,
                 };
                 let id = e.insert(dst_parent, kind)?;
+                ids.insert(src, id);
+                tubes.extend(tube.map(|t| (id, t)));
                 crate::shader::put_shader(&mut e, id, node.shader.map(|s| (s, node.shader_params)))?;
                 if std::mem::take(&mut first) {
                     copies.insert(id);
@@ -1116,6 +1124,7 @@ impl Session {
                 stack.extend(node.children.iter().rev().map(|c| (*c, id)));
             }
         }
+        crate::curves::follow_copies(&mut e, tubes, &ids, &DMat4::IDENTITY)?;
         let c = e.finish();
         self.apply_coalesced("Duplicate", c, coalesce);
         self.selection = copies;

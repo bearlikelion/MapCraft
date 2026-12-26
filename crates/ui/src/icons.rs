@@ -205,6 +205,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "tools.flip_z" => "mirror_vertically",
         "tools.sweep" => "road",
         "tools.spin" => "orbit",
+        "tools.tube" => "cylinder",
         "tools.array_path" | "tools.array" => "files",
         "tools.tie_to_entity" => "paperclip",
         "tools.move_to_world" => "globe",

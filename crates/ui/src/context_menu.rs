@@ -219,6 +219,7 @@ impl MapCraftApp {
             self.action_item(ui, "tools.zone_from_selection", "Zone from Selection");
         });
         ui.menu_button((icons::slot(Some("itinerary")), "Curves"), |ui| {
+            self.action_item(ui, "tools.tube", "Tube Along Path");
             self.action_item(ui, "tools.array_path", "Array Along Path");
             let path = self.free_path();
             for (plugin, c) in self.path_generators() {

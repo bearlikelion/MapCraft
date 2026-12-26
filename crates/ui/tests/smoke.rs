@@ -63,6 +63,52 @@ fn select_drag_off_the_selection_in_3d_draws_a_block() {
 }
 
 #[test]
+fn a_sphere_becomes_a_tube_whose_path_points_drag() {
+    use mapcraft_engine::Shape;
+    use mapcraft_geom::{Aabb, DVec3};
+    use mapcraft_map::{CurveOp, NodeId, NodeKind, Path, Tube};
+    let (mut h, _settings) = editor();
+    let s = h.state_mut().session_for_test();
+    s.create_shape(Shape::Sphere(8), Aabb::new(DVec3::splat(-32.0), DVec3::splat(32.0))).unwrap();
+    h.run_steps(2);
+    h.state_mut().run_command_for_test("tools.tube");
+    h.run_steps(2);
+    h.state_mut().run_command_for_test("view.frame_all");
+    h.run_steps(3);
+    let group = *h.state_mut().session_for_test().selection.first().unwrap();
+    let tube = |h: &mut Harness<MapCraftApp>| -> Tube {
+        let NodeKind::Group(g) = h.state_mut().session_for_test().map.get(group).unwrap().kind.clone() else { panic!() };
+        let Some(CurveOp::Tube(t)) = g.curve.as_deref().cloned() else { panic!() };
+        t
+    };
+    let path = |h: &mut Harness<MapCraftApp>, id: NodeId| -> Path {
+        let NodeKind::Path(p) = h.state_mut().session_for_test().map.get(id).unwrap().kind.clone() else { panic!() };
+        p
+    };
+    let t = tube(&mut h);
+    let (from, pieces) = (path(&mut h, t.path).points[2].pos, h.state().node_count_for_test());
+    h.get_by_label("Floor slope");
+
+    let a = h.state().screen_for_test(1, from);
+    drag(&mut h, a, a + egui::vec2(0.0, 40.0));
+    let to = path(&mut h, t.path).points[2].pos;
+    assert!(to.distance(from) > 16.0 && to.z == from.z, "a point of the selected tube's path drags in the Top view: {from} {to}");
+    assert_eq!(h.state_mut().session_for_test().selection.first(), Some(&group), "and the tube stays selected");
+    let s = h.state_mut().session_for_test();
+    let near = |s: &mapcraft_engine::Session| s.map.nodes().filter_map(|(_, n)| n.kind.brush()?.bounds().ok()).any(|b| b.center().distance(to) < 64.0);
+    assert!(near(s), "the tube went with it");
+    s.undo();
+    s.grid = 512.0;
+    assert_eq!(path(&mut h, t.path).points[2].pos, from);
+    assert_eq!(h.state().node_count_for_test(), pieces);
+
+    h.run_steps(2);
+    drag(&mut h, a, a + egui::vec2(0.0, 40.0));
+    let to = path(&mut h, t.path).points[2].pos;
+    assert!(to.x % 512.0 == 0.0 && to.y % 512.0 == 0.0, "it lands on the grid, not on a corner of its own tube: {to}");
+}
+
+#[test]
 fn blocks_in_2d_take_the_depth_of_the_last_selected_brushes() {
     use mapcraft_geom::{Aabb, DVec3};
     let (mut h, _settings) = editor();

@@ -1593,7 +1593,7 @@ impl MapCraftApp {
             "run.unload_pointfile" => self.pointfile = None,
             "run.point_next" => self.step_pointfile(true),
             "run.point_prev" => self.step_pointfile(false),
-            "tools.sweep" | "tools.spin" => self.run_curve(id),
+            "tools.sweep" | "tools.spin" | "tools.tube" => self.run_curve(id),
             "tools.replace_materials" => self.open_replace_materials(),
             "tools.collision_to_brushes" => self.collision_to_brushes(),
             "view.snap_grid" => {

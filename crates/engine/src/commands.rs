@@ -398,6 +398,14 @@ const COMMANDS: &[CommandSpec] = &[
         run: |s| s.array_along_path().map(|_| ()),
     },
     CommandSpec {
+        id: "tools.tube",
+        label: "Tube Along Path",
+        menu: "Tools/Curves/Tube Along Path",
+        shortcut: None,
+        enabled: |s| s.selected_brushes().len() == 1,
+        run: |s| s.make_tube().map(|_| ()),
+    },
+    CommandSpec {
         id: "tools.curve_make_real",
         label: "Make Curve Real",
         menu: "Tools/Curves/Make Real",

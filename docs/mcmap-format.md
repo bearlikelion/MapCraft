@@ -67,6 +67,7 @@ An older build then refuses a map it would damage by saving it.
 | 4 | A node with an embedded `shader` |
 | 5 | A displacement with `offsets` |
 | 6 | A group with `"operation": "subtract"`, or a `repeat` curve |
+| 7 | A `tube` curve |
 
 A map that has several takes the highest number.
 
@@ -414,6 +415,7 @@ Its children are written as ordinary nodes.
 | `spin` | `{faces, axis, pivot, angle, steps}` | Each face turned `angle` degrees about `axis` through `pivot`, one brush per step |
 | `array` | `{path, nodes, count, spacing, yaw_only, bind}` | Copies of `nodes` along `path` |
 | `repeat` | `{nodes, copies, offset, turn, pivot}` | `copies` of `nodes`, each one step on from the one before |
+| `tube` | `{path, width, height, sides, wall, opening, floor, segments, inside, outside, scale}` | A hollow tube along `path` |
 
 - `faces` is a list of `[node id, face id]` pairs, and `nodes` a list of subtrees.
 - **Sweep:** each curved span gets `segments` brushes.
@@ -421,5 +423,10 @@ Its children are written as ordinary nodes.
 - **Array:** there are `count` copies, or one every `spacing` units when that is above zero.
   Each turns with the path or, with `yaw_only`, only about Z.
 - **Repeat:** a step turns by `turn` degrees about X, then Y, then Z through `pivot`, then moves by `offset`.
+- **Tube:** `sides` walls, `wall` thick, stand inside a cross-section `width` by `height`, with `segments` brushes per curved span.
+  `opening` degrees are cut out of the top.
+  Walls flatter than `floor` degrees make way for a V that reaches below `height`.
+  `inside` and `outside` are materials, and `scale` is their texture scale.
+  The `path` is usually a child of the group.
 - `bind` is a 4 by 4 matrix, 16 numbers column by column.
   It places the sources' center in the frame of the path's start, which lets the result follow the path when the path moves.

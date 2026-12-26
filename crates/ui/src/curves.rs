@@ -1,5 +1,5 @@
 //! The Path tool, editing path points and handles in every view, drawing paths, and the inspector
-//! for paths and curve groups (sweep, spin and array along a path).
+//! for paths and curve groups (sweep, spin, array and tube along a path).
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use mapcraft_geom::DVec3;
 use mapcraft_geom::curve::{Measured, bezier};
-use mapcraft_map::{CurveOp, Map, NodeId, NodeKind, Path, PathPoint};
+use mapcraft_map::{CurveOp, Group, Map, NodeId, NodeKind, Path, PathPoint, curve};
 use mapcraft_render::{LineVertex, SELECTED_EDGE};
 
 use crate::app::MapCraftApp;
@@ -55,15 +55,19 @@ fn path_of(kind: &NodeKind) -> Option<&Path> {
     }
 }
 
-/// The path node `id` is, or the one that shapes it when it is a generator group.
+/// The path whose points selecting `id` edits: itself, or the one a tube or a generator group follows.
 fn shaping_path(map: &Map, id: NodeId) -> Option<(NodeId, &Path)> {
-    let id = mapcraft_engine::generator_path(map, id).unwrap_or(id);
+    let tube = match &map.get(id)?.kind {
+        NodeKind::Group(Group { curve: Some(op), .. }) => op.sources().first().copied().filter(|_| matches!(**op, CurveOp::Tube(_))),
+        _ => None,
+    };
+    let id = tube.or_else(|| mapcraft_engine::generator_path(map, id)).unwrap_or(id);
     Some((id, path_of(&map.get(id)?.kind)?))
 }
 
-/// The line path `id` stands for: a generator built along it rounds its corners.
+/// The line path `id` stands for: a tube or a generator built along it rounds its corners.
 fn drawn_line<'a>(map: &Map, id: NodeId, p: &'a Path) -> Cow<'a, Path> {
-    let built = map.get(id).and_then(|n| n.parent).is_some_and(|g| mapcraft_engine::generator_path(map, g) == Some(id));
+    let built = map.get(id).and_then(|n| n.parent).and_then(|g| shaping_path(map, g)).is_some_and(|(shaping, _)| shaping == id);
     if built { Cow::Owned(p.smoothed()) } else { Cow::Borrowed(p) }
 }
 
@@ -72,11 +76,10 @@ impl MapCraftApp {
         matches!(self.tool, Tool::Select | Tool::Move | Tool::Path)
     }
 
-    /// The selected paths' points and handles: path, point index, part and where it is.
+    /// The points and handles of the paths the selection edits: path, point index, part and where it is.
     fn path_handles(&self) -> Vec<(NodeId, usize, Part, DVec3)> {
         let mut out = Vec::new();
-        for id in &self.session.selection {
-            let Some((id, p)) = shaping_path(&self.session.map, *id) else { continue };
+        for (id, p) in self.session.selection.iter().filter_map(|id| shaping_path(&self.session.map, *id)) {
             for (i, q) in p.points.iter().enumerate() {
                 out.push((id, i, Part::Point, q.pos));
                 for (part, at) in [(Part::In, q.handle_in), (Part::Out, q.handle_out)] {
@@ -129,7 +132,7 @@ impl MapCraftApp {
         best.map(|(_, id)| id)
     }
 
-    /// The path the Path tool is drawing: the one selected path, or the one shaping the selected generator.
+    /// The path the Path tool is drawing: the one selected path, or the one shaping the selected tube or generator.
     fn drawing_path(&self) -> Option<(NodeId, Path)> {
         match self.session.selection.iter().collect::<Vec<_>>()[..] {
             [id] => shaping_path(&self.session.map, *id).map(|(id, p)| (id, p.clone())),
@@ -293,10 +296,12 @@ impl MapCraftApp {
         let size = dvec(rect.size());
         let target = if cam.is_2d() {
             let cursor = cam.plane_point(dvec(pos - rect.min), size);
-            // What is built along the path moves with the point, so its corners must not catch it.
             let map = &self.session.map;
-            let group = map.get(g.path).and_then(|n| n.parent).filter(|p| mapcraft_engine::generator_path(map, *p) == Some(g.path));
-            let moving = map.subtree(group.unwrap_or(g.path)).into_iter().collect();
+            let built = map.nodes().filter(|(_, n)| matches!(&n.kind, NodeKind::Group(Group { curve: Some(op), .. }) if op.sources().contains(&g.path)));
+            let generated = map.get(g.path).and_then(|n| n.parent).filter(|p| mapcraft_engine::generator_path(map, *p) == Some(g.path));
+            // Each rebuild replaces the brushes built along the path, so the old ones are skipped too.
+            let gone = self.snap_stale.iter().copied().filter(|id| map.get(*id).is_none());
+            let moving: BTreeSet<NodeId> = built.map(|(id, _)| id).chain(generated).flat_map(|id| map.subtree(id)).chain(gone).chain([g.path]).collect();
             let (snapped, caught) = self.snap_point(index, rect, g.from + (cursor - g.start), &moving, &[]);
             self.snap_mark = Some((index, snapped, caught));
             snapped
@@ -342,7 +347,11 @@ impl MapCraftApp {
             (Part::Out, _) => (q.handle_out, q.handle_in) = (target, other(q.handle_in, q.pos, target)),
             (Part::In, _) => (q.handle_in, q.handle_out) = (target, other(q.handle_out, q.pos, target)),
         }
-        if let Err(e) = self.session.set_kind(g.path, NodeKind::Path(p), "Edit path", Some("drag-path")) {
+        let kind = NodeKind::Path(p);
+        if self.session.map.get(g.path).is_some_and(|n| n.kind == kind) {
+            return;
+        }
+        if let Err(e) = self.session.set_kind(g.path, kind, "Edit path", Some("drag-path")) {
             self.status = e.to_string();
         }
         self.mark_changed();
@@ -400,7 +409,7 @@ impl MapCraftApp {
         }
     }
 
-    /// Runs Sweep or Spin, spinning about the point under the pointer in a 2D view, then shows
+    /// Runs Sweep, Spin or Tube, spinning about the point under the pointer in a 2D view, then shows
     /// the result's settings.
     pub(crate) fn run_curve(&mut self, id: &str) {
         let hover = self.hovered_pane.and_then(|i| self.panes.get(i)).filter(|p| p.camera.is_2d()).and(self.cursor_world);
@@ -409,12 +418,17 @@ impl MapCraftApp {
                 let pivot = hover.map(|p| mapcraft_geom::snap(p, self.session.grid)).or_else(|| self.session.selection_center()).unwrap_or_default();
                 self.session.spin_faces(pivot)
             }
+            "tools.tube" => self.session.make_tube(),
             _ => self.session.sweep_faces(),
         };
         match result {
             Ok(_) => {
                 self.run_action("tool.select");
-                self.status = "Its settings are in the inspector; edit the path or faces and it follows".into();
+                self.status = match id {
+                    "tools.tube" => "Drag the path's points to bend it; its settings are in the inspector",
+                    _ => "Its settings are in the inspector; edit the path or faces and it follows",
+                }
+                .into();
             }
             Err(e) => self.status = e.to_string(),
         }
@@ -465,6 +479,7 @@ impl MapCraftApp {
             CurveOp::Spin { .. } => ("orbit", "Spin"),
             CurveOp::Array { .. } => ("files", "Array along path"),
             CurveOp::Repeat { .. } => ("duplicate", "Array"),
+            CurveOp::Tube(_) => ("cylinder", "Tube"),
         };
         if !self.section(ui, &Section { key: "curve", title, icon: Some((icon, PATH_COLOR)), ..Default::default() }) {
             return;
@@ -476,10 +491,15 @@ impl MapCraftApp {
             CurveOp::Spin { faces, .. } => format!("Spins {}", plural(faces.len(), "face")),
             CurveOp::Array { path, nodes, .. } => format!("Copies {} along {}", plural(nodes.len(), "object"), label(path)),
             CurveOp::Repeat { nodes, .. } => format!("Copies {}", plural(nodes.len(), "object")),
+            CurveOp::Tube(t) => format!("Follows {}", label(&t.path)),
         };
         let gone = op.sources().iter().filter(|s| map.get(**s).is_none()).count();
         inspect::row(ui, &Prop { label: "Source", key: "source", readonly: Some(""), ..Default::default() }, |ui| inspect::text(ui, &mut source, "", false));
+        let pinches = matches!(&op, CurveOp::Tube(t) if map.get(t.path).and_then(|n| path_of(&n.kind)).is_some_and(|p| t.pinches(p)));
         let mut edited = op.clone();
+        let current = self.session.tex.material.clone();
+        let ctx = ui.ctx().clone();
+        let (project, thumbs) = (&self.project, &mut self.thumbs);
         let row = |ui: &mut egui::Ui, label: &str, tip: &str, value: &mut dyn FnMut(&mut egui::Ui) -> egui::Response| {
             inspect::row(ui, &Prop { label, key: label, tip, ..Default::default() }, |ui| value(ui));
         };
@@ -548,6 +568,46 @@ impl MapCraftApp {
                     });
                 }
             }
+            CurveOp::Tube(t) => {
+                let sizes = [
+                    ("Width", "Across the outside", &mut t.width, 8.0..=65536.0, 8.0, ""),
+                    ("Height", "Up the outside, not counting the V of a sloped floor", &mut t.height, 8.0..=65536.0, 8.0, ""),
+                    ("Wall", "How thick the walls are", &mut t.wall, 1.0..=4096.0, 1.0, ""),
+                    ("Opening", "How much of the top is cut away; 0 is a tunnel, 180 an open slide", &mut t.opening, 0.0..=curve::MAX_OPENING, 15.0, "°"),
+                    (
+                        "Floor slope",
+                        "The flattest the floor gets, making a V to surf in; 0 is round, with a bottom to walk on",
+                        &mut t.floor,
+                        0.0..=curve::MAX_FLOOR,
+                        1.0,
+                        "°",
+                    ),
+                ];
+                for (label, tip, value, range, step, unit) in sizes {
+                    row(ui, label, tip, &mut |ui: &mut egui::Ui| inspect::num(ui, value, range.clone(), step, unit, None));
+                }
+                row(ui, "Sides", "Walls around the tube", &mut |ui: &mut egui::Ui| inspect::num(ui, &mut t.sides, 3..=64, 1.0, "", None));
+                row(ui, "Segments", "Pieces per bend; more make it smoother", &mut |ui: &mut egui::Ui| {
+                    inspect::num(ui, &mut t.segments, 1..=64, 1.0, "", None)
+                });
+                for (label, name) in [("Inside", &mut t.inside), ("Outside", &mut t.outside)] {
+                    let thumb = inspect::material_thumb(project, thumbs, &ctx, name);
+                    inspect::row(ui, &Prop { label, key: label, tip: "Its material", ..Default::default() }, |ui| {
+                        let slot = inspect::material_field(ui, thumb, name, "material", false);
+                        if let Some(picked) = slot.dropped.or(slot.bucket.then(|| current.clone())) {
+                            *name = picked;
+                        }
+                        slot.response
+                    });
+                }
+            }
+        }
+        if pinches {
+            inspect::note(
+                ui,
+                Note::Warn,
+                "A bend is tighter than the tube is wide, so its walls run into each other. Move the points apart or make it narrower.",
+            );
         }
         if gone > 0 {
             inspect::note(ui, Note::Warn, &format!("{gone} of its sources are gone, so it no longer follows them."));

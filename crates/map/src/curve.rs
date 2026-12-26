@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use mapcraft_geom::curve::{self, Measured, Sample, Span};
-use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec2, DVec3, EPSILON, EulerRot, Plane, convex_hull};
+use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec2, DVec3, EPSILON, EulerRot, Plane, Winding, convex_hull};
 use serde::{Deserialize, Serialize};
 
 use crate::{Brush, Face, FaceId, NodeId, TexAxis, TexDefaults};
@@ -39,6 +39,16 @@ pub struct Path {
 }
 
 impl Path {
+    /// An open path that curves smoothly through `points`.
+    pub fn smooth(points: &[DVec3]) -> Self {
+        let at = |i: usize| points.get(i).or(points.last()).copied().unwrap_or_default();
+        let point = |(i, pos): (usize, &DVec3)| {
+            let t = (at(i + 1) - at(i.saturating_sub(1))) / 6.0;
+            PathPoint { pos: *pos, handle_in: *pos - t, handle_out: *pos + t }
+        };
+        Self { points: points.iter().enumerate().map(point).collect(), closed: false }
+    }
+
     pub fn spans(&self) -> Vec<Span> {
         let n = self.points.len();
         let count = if self.closed && n > 1 { n } else { n.saturating_sub(1) };
@@ -144,6 +154,26 @@ impl Path {
     }
 }
 
+/// A tunnel along `path`, or an open flume with `opening` degrees cut out of its top; `wall` is counted inside `width` and `height`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tube {
+    pub path: NodeId,
+    pub width: f64,
+    pub height: f64,
+    pub sides: usize,
+    pub wall: f64,
+    #[serde(default)]
+    pub opening: f64,
+    /// Least slope of the floor in degrees: walls lying flatter give way to a V that reaches below `height`; 0 keeps the floor round.
+    #[serde(default)]
+    pub floor: f64,
+    pub segments: usize,
+    pub inside: String,
+    pub outside: String,
+    #[serde(default = "one")]
+    pub scale: f64,
+}
+
 /// What a curve group builds from other nodes; its children are rebuilt when they or these settings change.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -162,7 +192,13 @@ pub enum CurveOp {
         bind: DMat4,
     },
     /// Each face turned `angle` degrees about `axis` through `pivot`, one brush per step.
-    Spin { faces: Vec<(NodeId, FaceId)>, axis: DVec3, pivot: DVec3, angle: f64, steps: usize },
+    Spin {
+        faces: Vec<(NodeId, FaceId)>,
+        axis: DVec3,
+        pivot: DVec3,
+        angle: f64,
+        steps: usize,
+    },
     /// Copies of `nodes` along `path`: `count` of them, or one every `spacing` units when that is
     /// above zero, each turned with the path (about Z only with `yaw_only`); `bind` is as for a sweep.
     Array {
@@ -185,6 +221,7 @@ pub enum CurveOp {
         #[serde(default)]
         pivot: DVec3,
     },
+    Tube(Tube),
 }
 
 /// Turns by `turn` degrees about X, then Y, then Z through `pivot`, then moves by `offset`.
@@ -205,6 +242,7 @@ impl CurveOp {
             Self::Spin { faces, .. } => faces.iter().map(|f| f.0).collect(),
             Self::Array { path, nodes, .. } => std::iter::once(*path).chain(nodes.iter().copied()).collect(),
             Self::Repeat { nodes, .. } => nodes.clone(),
+            Self::Tube(t) => vec![t.path],
         }
     }
 
@@ -214,11 +252,21 @@ impl CurveOp {
             Self::Spin { .. } => "Spin",
             Self::Array { .. } => "Path Array",
             Self::Repeat { .. } => "Array",
+            Self::Tube(_) => "Tube",
         }
     }
 
-    /// Keeps an array's steps true to its copies when `m` moves them and what they copy together.
+    /// Keeps an array's steps true to its copies, and a tube's size to its path, when `m` moves them together.
     pub fn carry(&mut self, m: &DMat4) {
+        if let Self::Tube(t) = self {
+            let grown = |axis: DVec3| m.transform_vector3(axis).length();
+            // A stretch along one level axis lengthens a tube, it does not widen it.
+            for (size, factor) in [(&mut t.width, grown(DVec3::X).min(grown(DVec3::Y))), (&mut t.height, grown(DVec3::Z))] {
+                if factor.is_finite() && (factor - 1.0).abs() > 1e-9 {
+                    *size *= factor;
+                }
+            }
+        }
         let Self::Repeat { offset, turn, pivot, .. } = self else { return };
         let before = DMat3::from_mat4(step(DVec3::ZERO, *turn, DVec3::ZERO));
         let after = DMat3::from_mat4(*m) * before * DMat3::from_mat4(*m).inverse();
@@ -295,6 +343,117 @@ pub fn sweep(path: &Path, profiles: &[Profile], segments: usize, twist: f64, sca
     // Side textures unroll from the faces where they sit, so the start direction is taken back there.
     let t0 = place.inverse().transform_vector3(samples.first().map_or(DVec3::X, |s| s.tangent));
     loft_all(profiles, &rings, &|_| t0)
+}
+
+/// Most degrees of a tube its opening may take away.
+pub const MAX_OPENING: f64 = 270.0;
+/// Steepest floor a tube can ask for; past this its V gets needlessly deep.
+pub const MAX_FLOOR: f64 = 75.0;
+
+impl Tube {
+    /// The outer and inner outline across the path, counter-clockwise from the top: Y runs left of the path and Z up.
+    /// Edge `i` of one is parallel to edge `i` of the other.
+    fn outlines(&self) -> Result<[Vec<DVec3>; 2], &'static str> {
+        if ![self.width, self.height, self.wall].iter().all(|v| v.is_finite() && *v > 0.01 && *v < 1e6) {
+            return Err("a tube needs a width, a height and a wall above zero");
+        }
+        let n = self.sides.clamp(3, 64);
+        let round: Vec<DVec3> = (0..n).map(|k| std::f64::consts::TAU * (k as f64 + 0.5) / n as f64).map(|a| DVec3::new(0.0, a.sin(), -a.cos())).collect();
+        let b = Aabb::from_points(round.iter().copied()).ok_or("a tube needs at least three sides")?;
+        let size = DVec3::new(0.0, self.width, self.height);
+        let mut outer: Vec<DVec3> = round.iter().map(|p| (*p - b.center()) * size / b.size().with_x(1.0)).collect();
+        let slope = if self.floor.is_finite() { self.floor.clamp(0.0, MAX_FLOOR).to_radians().tan() } else { 0.0 };
+        if slope > 0.0 {
+            let steep = |k: &usize| outer.get(*k).zip(outer.get(k + 1)).is_some_and(|(a, b)| b.z - a.z >= slope * (b.y - a.y));
+            let first = (0..n / 2).find(steep).unwrap_or(0);
+            let foot = outer.get(first).copied().unwrap_or_default();
+            outer = outer.get(first..n - first).unwrap_or_default().to_vec();
+            outer.push(DVec3::new(0.0, 0.0, foot.z - foot.y * slope));
+        }
+        let top = outer.iter().position(|p| p.y <= 1e-9 && p.z > 0.0).unwrap_or(0);
+        outer.rotate_left(top);
+        let m = outer.len();
+        let along: Vec<DVec3> = (0..m).map(|i| (outer[(i + 1) % m] - outer[i]).normalize_or_zero()).collect();
+        let inward = |d: DVec3| DVec3::new(0.0, -d.z, d.y);
+        let inner: Vec<DVec3> = (0..m)
+            .map(|i| {
+                let (a, b) = (inward(along[(i + m - 1) % m]), inward(along[i]));
+                outer[i] + (a + b) * (self.wall / (1.0 + a.dot(b)))
+            })
+            .collect();
+        if (0..m).any(|i| (inner[(i + 1) % m] - inner[i]).dot(along[i]) < 0.01) {
+            return Err("the wall is too thick for a tube this size");
+        }
+        Ok([outer, inner])
+    }
+
+    /// The walls across the path: one between each pair of parallel edges, less the opening.
+    fn profiles(&self) -> Result<Vec<Profile>, &'static str> {
+        let [outer, inner] = self.outlines()?;
+        let half = if self.opening.is_finite() { (self.opening / 2.0).clamp(0.0, MAX_OPENING / 2.0).to_radians() } else { 0.0 };
+        // The half of the tube on `side` of the middle that is turned at least `half` from the top.
+        let kept = |w: &Winding, side: f64| {
+            let through = |normal: DVec3| Plane { normal, dist: 0.0 };
+            w.clip_back(&through(DVec3::Y * -side))?.clip_back(&through(DVec3::new(0.0, -side * half.cos(), half.sin())))
+        };
+        let scale = if self.scale.is_finite() && self.scale.abs() > 1e-6 { self.scale } else { 1.0 };
+        let plain = |points: [DVec3; 3]| Face::new(points, &TexDefaults { material: self.outside.clone(), scale });
+        let m = outer.len();
+        let mut out = Vec::new();
+        let mut run = [0.0; 2];
+        for i in 0..m {
+            let j = (i + 1) % m;
+            let whole = Winding(vec![outer[i], outer[j], inner[j], inner[i]]);
+            let parts: Vec<Winding> = [1.0, -1.0].iter().filter_map(|s| kept(&whole, *s)).filter(|w| w.area() > 1.0).collect();
+            let uncut = half == 0.0 || (parts.iter().map(Winding::area).sum::<f64>() - whole.area()).abs() < 1e-6;
+            let along = (outer[j] - outer[i]).normalize_or_zero();
+            let normal = DVec3::new(0.0, along.z, -along.y);
+            // The texture runs along the path and, unbroken, around the tube.
+            let skins = [(outer[i], &self.outside, run[0]), (inner[i], &self.inside, run[1])].map(|(start, material, run)| {
+                let u = TexAxis { axis: DVec3::X, offset: 0.0, scale };
+                let v = TexAxis { axis: along, offset: (run - start.dot(along)) / scale, scale };
+                (start, Face { material: material.clone(), u, v, ..plain([start, start + along, start + DVec3::X]) })
+            });
+            for w in if uncut { vec![whole] } else { parts } {
+                let [a, b, c, ..] = w.0[..] else { continue };
+                let sides = (0..w.0.len()).map(|k| {
+                    let on = |start: DVec3| [w.0[k], w.0[(k + 1) % w.0.len()]].iter().all(|p| (*p - start).dot(normal).abs() < 1e-6);
+                    Some(skins.iter().find(|(start, _)| on(*start)).map_or_else(|| plain([a, b, c]), |(_, f)| f.clone()))
+                });
+                out.push(Profile { sides: sides.collect(), face: plain([a, b, c]), polygon: w.0.clone() });
+            }
+            run = [run[0] + outer[i].distance(outer[j]), run[1] + inner[i].distance(inner[j])];
+        }
+        Ok(out)
+    }
+
+    /// The frames the walls are joined at: plumb where the path is gentle, so no floor is flatter than `floor`, and square to a steep path.
+    fn rings(&self, path: &Path) -> Result<Vec<DMat4>, &'static str> {
+        let path = path.smoothed();
+        let (samples, _) = path.measured_samples(self.segments.clamp(1, 64))?;
+        let plumb = |(f, s): (DMat4, &Sample)| {
+            let pitch = s.tangent.z.clamp(-1.0, 1.0).asin();
+            f * DMat4::from_rotation_y(pitch.abs().min(std::f64::consts::FRAC_PI_2 - pitch.abs()).copysign(pitch))
+        };
+        Ok(curve::frames(&samples, path.closed).into_iter().zip(&samples).map(plumb).collect())
+    }
+
+    pub fn build(&self, path: &Path) -> Result<Vec<Brush>, &'static str> {
+        let (profiles, rings) = (self.profiles()?, self.rings(path)?);
+        if rings.len().saturating_mul(profiles.len()) > MAX_BRUSHES {
+            return Err("that would make too many brushes; use fewer segments or sides");
+        }
+        loft_all(&profiles, &rings, &|_| DVec3::X)
+    }
+
+    /// Whether `path`, its corners rounded, bends tighter than the tube is wide somewhere, so that its walls run into each other.
+    pub fn pinches(&self, path: &Path) -> bool {
+        let (Ok([outer, _]), Ok(rings)) = (self.outlines(), self.rings(path)) else { return false };
+        rings.windows(2).any(|w| {
+            let ahead = w[0].x_axis.truncate() + w[1].x_axis.truncate();
+            outer.iter().any(|p| (w[1].transform_point3(*p) - w[0].transform_point3(*p)).dot(ahead) <= 0.0)
+        })
+    }
 }
 
 /// Each profile turned `angle` degrees about `axis` through `pivot` in `steps` brushes.
@@ -663,6 +822,113 @@ mod tests {
         let flat = Profile::of(&b, face_toward(&b, DVec3::Z)).unwrap();
         assert!(spin(&[flat], DVec3::Z, DVec3::ZERO, 90.0, 4).is_err(), "a face turning in its own plane makes nothing");
         assert!(spin(&[profile], DVec3::ZERO, DVec3::ZERO, 90.0, 4).is_err());
+    }
+
+    fn tube() -> Tube {
+        Tube {
+            path: NodeId(1),
+            width: 256.0,
+            height: 256.0,
+            sides: 8,
+            wall: 16.0,
+            opening: 0.0,
+            floor: 50.0,
+            segments: 12,
+            inside: "in".into(),
+            outside: "out".into(),
+            scale: 1.0,
+        }
+    }
+
+    fn winding(drop: f64) -> Path {
+        Path::smooth(&[(0.0, 0.0, 0.0), (1024.0, 512.0, -1.0), (2048.0, -512.0, -2.0), (3072.0, 0.0, -3.0)].map(|(x, y, z)| DVec3::new(x, y, z * drop)))
+    }
+
+    /// Slopes in degrees of the inside faces a player could stand on.
+    fn floors(brushes: &[Brush]) -> Vec<f64> {
+        let faces = brushes.iter().flat_map(|b| b.faces.iter().zip(b.solid().unwrap().faces)).filter(|(f, w)| f.material == "in" && w.is_some());
+        faces.map(|(f, _)| f.plane().unwrap().normal.z).filter(|z| *z > 1e-3).map(|z| z.acos().to_degrees()).collect()
+    }
+
+    #[test]
+    fn a_tube_is_hollow_joined_and_too_steep_to_stand_in() {
+        for drop in [0.0, 100.0, 256.0, 700.0] {
+            let path = winding(drop);
+            let t = tube();
+            assert!(!t.pinches(&path));
+            let brushes = t.build(&path).unwrap();
+            let walls = t.profiles().unwrap().len();
+            assert_eq!((walls, brushes.len()), (7, 7 * 36));
+            for run in brushes.chunks(36) {
+                for b in run {
+                    let s = b.solid().unwrap();
+                    let open: DVec3 = s.faces.iter().flatten().map(|w| w.area_vector()).sum();
+                    let skin: f64 = s.faces.iter().flatten().map(|w| w.area()).sum();
+                    assert!(open.length() < 1e-4 * skin && s.volume() > 1.0, "closed: {open}");
+                    let planes = b.planes().unwrap();
+                    assert!(s.vertices().all(|p| planes.iter().all(|q| q.distance(p) < 2.0 * EPSILON)), "convex");
+                }
+                for w in run.windows(2) {
+                    let (a, b) = (w[0].vertices().unwrap(), w[1].vertices().unwrap());
+                    let met = a.iter().filter(|p| b.iter().any(|q| q.distance(**p) < 0.02)).count();
+                    assert!(met >= 4, "drop {drop}: {met} corners meet the next piece");
+                }
+            }
+            let inside = |p: DVec3| brushes.iter().any(|b| b.planes().unwrap().iter().all(|q| q.distance(p) < -1e-6));
+            assert!(path.polyline(8).into_iter().all(|p| !inside(p)), "nothing stands in the way along the path");
+
+            let volume = |b: &Brush| b.solid().unwrap().volume();
+            let shared: f64 = (0..walls)
+                .flat_map(|w| (0..36).map(move |s| (w * 36 + s, (w + 1) % walls * 36 + s)))
+                .filter_map(|(a, b)| brushes[a].intersect(&brushes[b]))
+                .map(|b| volume(&b))
+                .sum();
+            assert!(shared < 1e-3 * brushes.iter().map(volume).sum::<f64>(), "walls overlap by no more than the bow of a twisted joint: {shared}");
+
+            let slopes = floors(&brushes);
+            let least = slopes.iter().copied().fold(90.0, f64::min);
+            println!("drop {drop}: floor {least:.2} degrees or more, overlap {shared:.1}");
+            assert!(least > 49.8 && least.to_radians().cos() < 0.7, "drop {drop}: {least}");
+        }
+        let corners = [(0.0, 0.0), (1024.0, 0.0), (1024.0, 1024.0)].map(|(x, y)| PathPoint::corner(DVec3::new(x, y, 0.0)));
+        let drawn = Path { points: corners.to_vec(), closed: false };
+        assert!(!tube().pinches(&drawn) && tube().build(&drawn).unwrap().len() == 7 * 24, "a drawn corner becomes a bend");
+        let round = floors(&Tube { floor: 0.0, ..tube() }.build(&winding(100.0)).unwrap());
+        assert!(round.iter().any(|a| *a < 20.0), "a round floor has a bottom to stand on");
+    }
+
+    #[test]
+    fn a_tube_keeps_its_size_and_opens_at_the_top() {
+        let line = Path { points: [DVec3::ZERO, DVec3::X * 512.0].map(PathPoint::corner).to_vec(), closed: false };
+        let bounds = |t: &Tube| t.build(&line).unwrap().iter().map(|b| b.bounds().unwrap()).reduce(|a, b| a.union(&b)).unwrap();
+        for sides in 3..=33 {
+            let b = bounds(&Tube { sides, floor: 0.0, width: 200.0, wall: 4.0, ..tube() });
+            assert!(b.min.distance(DVec3::new(0.0, -100.0, -128.0)) < 1e-6 && b.max.distance(DVec3::new(512.0, 100.0, 128.0)) < 1e-6, "{sides}: {b:?}");
+            let v = Tube { sides, wall: 4.0, ..tube() };
+            assert!(floors(&v.build(&line).unwrap()).iter().all(|a| *a > 50.0 - 1e-6), "{sides} sides");
+        }
+        let area = |o: &[DVec3]| Winding(o.to_vec()).area();
+        let [outer, inner] = tube().outlines().unwrap();
+        let volume = |t: &Tube| t.build(&line).unwrap().iter().map(|b| b.solid().unwrap().volume()).sum::<f64>();
+        assert!((volume(&tube()) - (area(&outer) - area(&inner)) * 512.0).abs() < 1e-3, "straight walls neither overlap nor leave gaps");
+
+        for opening in [10.0, 60.0, 90.0, 180.0, 250.0] {
+            for floor in [0.0, 50.0] {
+                let made = Tube { opening, floor, ..tube() }.build(&line).unwrap();
+                let turned = |p: DVec3| p.y.abs().atan2(p.z).to_degrees();
+                let least = made.iter().flat_map(|b| b.vertices().unwrap()).map(turned).fold(180.0, f64::min);
+                assert!((least - opening / 2.0).abs() < 1e-6, "{opening} degrees open: {least}");
+                check_solids(&made[..1], 0);
+            }
+        }
+        assert_eq!(bounds(&Tube { opening: 180.0, ..tube() }).max.z, 0.0, "half a turn leaves the lower half");
+
+        for bad in [Tube { wall: 200.0, ..tube() }, Tube { width: f64::NAN, ..tube() }, Tube { height: 0.0, ..tube() }] {
+            assert!(bad.build(&line).is_err());
+        }
+        let odd = Tube { sides: usize::MAX, segments: usize::MAX, opening: f64::NAN, floor: f64::INFINITY, scale: 0.0, ..tube() };
+        assert!(odd.build(&line).is_ok(), "a damaged file's settings are kept in range");
+        assert!(tube().pinches(&Path::smooth(&[DVec3::ZERO, DVec3::X * 200.0, DVec3::new(200.0, 60.0, 0.0), DVec3::Y * 60.0])), "a hairpin is too tight");
     }
 
     #[test]

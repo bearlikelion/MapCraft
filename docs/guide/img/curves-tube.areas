@@ -1,0 +1,4 @@
+# Each step's spots, split by ;, as x,y,width,height,pin x,pin y in the picture's pixels; - for a step with none.
+19,15,311,359,69,55
+339,699,632,33,339,715
+526,1072,28,28,540,1050; 839,1019,28,28,853,997; 931,949,28,28,945,927

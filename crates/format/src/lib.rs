@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const FORMAT: &str = "mapcraft.map";
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 pub const EXTENSION: &str = "mcmap";
 
 #[derive(Debug, thiserror::Error)]
@@ -266,10 +266,11 @@ pub fn to_string_with(map: &Map, sdk: Option<&str>, view: &Value, see_through: &
     let shaded = map.nodes().any(|(_, n)| n.shader.is_some());
     let moved = map.nodes().filter_map(|(_, n)| n.kind.brush()).flat_map(|b| &b.faces).any(|f| f.disp.as_ref().is_some_and(|d| !d.offsets.is_empty()));
     let live = |g: &Group| !g.operation.is_add() || matches!(g.curve.as_deref(), Some(CurveOp::Repeat { .. }));
+    let tubed = map.nodes().any(|(_, n)| matches!(&n.kind, NodeKind::Group(g) if matches!(g.curve.as_deref(), Some(CurveOp::Tube(_)))));
     let stacked = map.nodes().any(|(_, n)| matches!(&n.kind, NodeKind::Group(g) if live(g)));
     let mut doc = json!({
         "format": FORMAT,
-        "schema_version": if stacked { 6 } else if moved { 5 } else if shaded { 4 } else if boolean { 3 } else if blended { 2 } else { 1 },
+        "schema_version": if tubed { 7 } else if stacked { 6 } else if moved { 5 } else if shaded { 4 } else if boolean { 3 } else if blended { 2 } else { 1 },
         "generator": concat!("MapCraft ", env!("CARGO_PKG_VERSION")),
     });
     if let Some(obj) = doc.as_object_mut() {
