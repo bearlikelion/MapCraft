@@ -289,6 +289,18 @@ impl Material {
         number(self.param(key))
     }
 
+    /// A color: `[r g b]` in floats, `{r g b}` in bytes or one number for all three; white when unset.
+    pub fn color(&self, key: &str) -> [f64; 3] {
+        let value = self.param(key);
+        let scale = if value.contains('{') { 1.0 / 255.0 } else { 1.0 };
+        let mut parts = value.split(|c: char| c.is_whitespace() || "[]{}".contains(c)).filter(|p| !p.is_empty()).map(number);
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(r), Some(g), Some(b)) => [r * scale, g * scale, b * scale],
+            (Some(all), ..) => [all; 3],
+            _ => [1.0; 3],
+        }
+    }
+
     /// Whether a flag is set: material ints and floats both read through `atof`, so `1` and `1.0` are.
     pub fn flag(&self, key: &str) -> bool {
         self.number(key) != 0.0

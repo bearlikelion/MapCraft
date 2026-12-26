@@ -387,12 +387,30 @@ impl<'a> Library<'a> {
     /// The material's picture, no wider or taller than `max`, where its texture was found, and
     /// the texture's full size.
     pub fn picture(&self, material: &str, max: usize) -> Option<Found> {
-        let mut found = self.texture_picture(material, max).or_else(|| self.envmap_face(material, max))?;
+        let mut found = self.tinted_picture(material, max).or_else(|| self.envmap_face(material, max))?;
         let alpha = found.0.2.iter_mut().skip(3).step_by(4);
         match self.alpha_test(material) {
             Some(reference) => alpha.for_each(|a| *a = if f64::from(*a) >= reference * 255.0 { 255 } else { 0 }),
             None if !self.see_through(material) => alpha.for_each(|a| *a = 255),
             None => {}
+        }
+        Some(found)
+    }
+
+    /// The material's texture times its `$color` and `$color2`, as SourceGD's `_albedo_tint`.
+    fn tinted_picture(&self, material: &str, max: usize) -> Option<Found> {
+        let mut found = self.texture_picture(material, max)?;
+        let Some(m) = self.material(material) else { return Some(found) };
+        // Source multiplies lightmapped surfaces in linear light and everything else in sRGB.
+        let power = if matches!(m.shader.as_str(), "lightmappedgeneric" | "worldvertextransition") { 1.0 / 2.2 } else { 1.0 };
+        let (a, b) = (m.color("$color"), m.color("$color2"));
+        let tint: [f64; 3] = std::array::from_fn(|i| (a[i] * b[i]).max(0.0).powf(power));
+        if tint != [1.0; 3] {
+            for pixel in found.0.2.as_chunks_mut::<4>().0 {
+                for (c, t) in pixel.iter_mut().zip(tint) {
+                    *c = (f64::from(*c) * t).round() as u8;
+                }
+            }
         }
         Some(found)
     }
@@ -790,6 +808,26 @@ mod tests {
         assert_eq!(alpha("nature/glow"), Some(vec![0, 100, 179, 255]), "an additive material is not alpha tested");
         assert_eq!(alpha("nature/glass"), Some(vec![0, 100, 179, 255]), "a translucent one keeps its soft edge");
         assert_eq!(alpha("nature/wall"), Some(vec![255; 4]), "any other draws solid whatever alpha its texture carries");
+    }
+
+    #[test]
+    fn pictures_carry_their_materials_color() {
+        let vmt = |shader: &str, body: &str| format!("{shader} {{ $basetexture dev/grid {body} }}").into_bytes();
+        let files = Loose(HashMap::from([
+            ("materials/dev/grid.vtf".to_string(), animated(&[[200, 200, 200, 255]])),
+            ("materials/dev/grid.vmt".to_string(), vmt("LightmappedGeneric", "")),
+            ("materials/dev/orange.vmt".to_string(), b"patch { include materials/dev/grid.vmt insert { \"$color2\" \"[1 0.5 0]\" } }".to_vec()),
+            ("materials/dev/prop.vmt".to_string(), vmt("VertexLitGeneric", "\"$color\" \"{255 51 0}\" \"$color2\" \".5\"")),
+            ("materials/dev/bright.vmt".to_string(), vmt("UnlitGeneric", "\"$color\" \"[2 -1 1]\"")),
+            ("materials/dev/broken.vmt".to_string(), vmt("UnlitGeneric", "\"$color\" \"[\"")),
+        ]));
+        let library = Library::new(&[], &files);
+        let pixel = |material: &str| library.picture(material, 64).and_then(|((_, _, rgba), ..)| rgba.get(..4).map(<[u8]>::to_vec));
+        assert_eq!(pixel("dev/orange"), Some(vec![200, 146, 0, 255]), "a brush multiplies in linear light");
+        assert_eq!(pixel("dev/grid"), Some(vec![200, 200, 200, 255]), "materials sharing a texture keep their own color");
+        assert_eq!(pixel("dev/prop"), Some(vec![100, 20, 0, 255]), "a prop multiplies in sRGB, by both colors");
+        assert_eq!(pixel("dev/bright"), Some(vec![255, 0, 200, 255]), "colors past the range clamp");
+        assert_eq!(pixel("dev/broken"), Some(vec![200, 200, 200, 255]));
     }
 
     #[test]
