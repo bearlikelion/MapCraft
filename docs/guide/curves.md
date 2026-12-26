@@ -98,7 +98,7 @@ Set **Turn** to **Yaw only**.
 
 <a id="array-at-even-steps"></a>
 
-You do not need a path for that: see [Make stairs or a row of pillars](brush-commands.md#the-array-dialog).
+You do not need a path for that: see [Make a row of the same thing](brush-commands.md#the-array-dialog).
 
 ## Edit the blocks yourself
 

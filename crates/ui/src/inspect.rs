@@ -17,7 +17,7 @@ use crate::chrome::{ACCENT, AXIS, BG, CARD, ERROR, HEADER, HOVER, LINE, PANEL, T
 use crate::icons;
 use crate::prefs::Prefs;
 
-const ROW_H: f32 = 22.0;
+pub(crate) const ROW_H: f32 = 22.0;
 pub(crate) const ROW_GAP: f32 = 2.0;
 const SECTION_H: f32 = 24.0;
 const SECTION_GAP: f32 = 6.0;

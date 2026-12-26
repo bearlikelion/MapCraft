@@ -7,8 +7,9 @@ use mapcraft_geom::{DMat4, DQuat, DVec3};
 use mapcraft_map::NodeId;
 
 use crate::app::MapCraftApp;
-use crate::chrome::TEXT_WEAK;
+use crate::chrome::{ACCENT_DIM, TEXT_WEAK};
 use crate::icons;
+use crate::inspect;
 use crate::project::Material;
 use crate::shortcuts::Preset;
 
@@ -43,11 +44,50 @@ impl Default for ArrayDialog {
     }
 }
 
+impl ArrayDialog {
+    /// How many copies the open window would make, and the step from each to the next.
+    pub fn steps(&self) -> Option<(usize, DMat4)> {
+        let [offset, turn, pivot] = [self.offset, self.rotation, self.pivot].map(DVec3::from_array);
+        self.open.then(|| (self.copies, mapcraft_map::curve::step(offset, turn, pivot)))
+    }
+
+    /// The axis the copies run along and which way, unless they run at an angle.
+    fn heading(&self) -> Option<(usize, f64)> {
+        let axis = self.offset.iter().position(|v| *v != 0.0)?;
+        (self.offset.iter().filter(|v| **v != 0.0).count() == 1).then(|| (axis, self.offset[axis].signum()))
+    }
+
+    /// The space between copies of something `size` big.
+    fn gap(&self, size: DVec3) -> Option<f64> {
+        self.heading().map(|(axis, _)| self.offset[axis].abs() - size[axis])
+    }
+
+    /// Lines the copies up along `axis`, `gap` apart.
+    fn aim(&mut self, (axis, way): (usize, f64), gap: f64, size: DVec3) {
+        self.offset = [0.0; 3];
+        // Copies on top of each other would lose the direction, so they stay a unit apart at least.
+        self.offset[axis] = way * (size[axis] + gap).max(1.0);
+    }
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum MaterialSort {
     #[default]
     Name,
     Usage,
+}
+
+fn labeled(ui: &mut egui::Ui, label: &str, fields: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(egui::vec2(64.0, inspect::ROW_H), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_min_width(64.0);
+            ui.label(label);
+        });
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width());
+            fields(ui);
+        });
+    });
 }
 
 /// One of the Replace Materials window's two browsers.
@@ -544,11 +584,14 @@ impl MapCraftApp {
                     }
                 }
             });
-            ui.horizontal(|ui| {
-                for (v, axis) in d.values.iter_mut().zip(["X", "Y", "Z"]) {
-                    ui.label(axis);
-                    crate::inspect::number(ui, egui::DragValue::new(v).speed(if d.mode == TransformMode::Scale { 0.01 } else { 1.0 }));
-                }
+            let (speed, unit) = match d.mode {
+                TransformMode::Move => (1.0, ""),
+                TransformMode::Rotate => (1.0, "°"),
+                TransformMode::Scale => (0.01, "×"),
+            };
+            ui.vertical(|ui| {
+                ui.set_width(240.0);
+                inspect::vec(ui, &mut d.values, inspect::XYZ, -inspect::LIMIT..=inspect::LIMIT, speed, unit, [false; 3]);
             });
             ui.label(match d.mode {
                 TransformMode::Move => "Units along each axis.",
@@ -581,42 +624,86 @@ impl MapCraftApp {
 
     pub(crate) fn open_array(&mut self) {
         self.dialogs.array.open = true;
-        if let Some(c) = self.session.selection_center() {
-            self.dialogs.array.pivot = c.to_array();
+        if let Some(b) = self.selection_bounds() {
+            let d = &mut self.dialogs.array;
+            d.pivot = b.center().to_array();
+            if let (Some(heading), Some(gap)) = (d.heading(), d.gap(b.size())) {
+                d.aim(heading, gap.max(0.0), b.size());
+            }
         }
     }
 
     fn array_dialog(&mut self, ctx: &egui::Context) {
         let mut open = self.dialogs.array.open;
         let mut apply = false;
-        let center = open.then(|| self.session.selection_center()).flatten();
-        egui::Window::new("Array").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+        let bounds = if open { self.selection_bounds() } else { None };
+        let center = bounds.map(|b| b.center());
+        let window = egui::Window::new("Array").open(&mut open).resizable(false).collapsible(false);
+        let corner = self.panes.iter().map(|p| p.rect.min).find(|p| p.is_finite()).unwrap_or_default() + egui::vec2(12.0, 36.0);
+        window.default_pos(corner).show(ctx, |ui| {
             let d = &mut self.dialogs.array;
-            egui::Grid::new("array-grid").num_columns(4).show(ui, |ui| {
-                ui.label("Copies");
-                crate::inspect::number(ui, egui::DragValue::new(&mut d.copies).range(1..=256));
-                ui.end_row();
-                for (label, values, speed) in [("Offset", &mut d.offset, 1.0), ("Turn", &mut d.rotation, 1.0), ("Pivot", &mut d.pivot, 1.0)] {
-                    ui.label(label);
-                    for (v, axis) in values.iter_mut().zip(["X", "Y", "Z"]) {
-                        crate::inspect::number(ui, egui::DragValue::new(v).speed(speed).prefix(format!("{axis} ")));
+            let size = bounds.map(|b| b.size()).unwrap_or_default();
+            let (heading, gap) = (d.heading(), d.gap(size));
+            labeled(ui, "Direction", |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 1.0;
+                    let width = (ui.available_width() - 5.0) / 6.0;
+                    for (axis, (letter, color)) in inspect::XYZ.into_iter().enumerate() {
+                        for (sign, way) in [("-", -1.0), ("+", 1.0)] {
+                            let on = heading == Some((axis, way));
+                            let name = format!("{sign}{letter}");
+                            let button = egui::Button::selectable(on, RichText::new(&name).color(color)).frame_when_inactive(true);
+                            if ui.add_sized([width, inspect::ROW_H], button).clicked() {
+                                d.aim((axis, way), gap.unwrap_or(0.0), size);
+                            }
+                        }
                     }
-                    ui.end_row();
-                }
+                });
             });
-            ui.label("Each copy moves by the offset and turns by the degrees about the pivot, from the copy before it.");
+            labeled(ui, "Copies", |ui| {
+                inspect::num(ui, &mut d.copies, 1..=mapcraft_map::curve::MAX_COPIES, 0.1, "", None).on_hover_text("Not counting the original");
+            });
+            labeled(ui, "Gap", |ui| {
+                ui.add_enabled_ui(heading.is_some(), |ui| {
+                    let mut between = gap.unwrap_or(0.0);
+                    let field = inspect::num(ui, &mut between, -inspect::LIMIT..=inspect::LIMIT, 1.0, "", None);
+                    if let (true, Some(heading)) = (field.changed(), heading) {
+                        d.aim(heading, between, size);
+                    }
+                    field.on_hover_text("Empty space between one and the next").on_disabled_hover_text("Pick a direction first");
+                });
+            });
+            egui::CollapsingHeader::new("Offset, turn and pivot").show_unindented(ui, |ui| {
+                let rows = [
+                    ("Offset", &mut d.offset, inspect::LIMIT, "", "How far each copy moves from the one before it"),
+                    ("Turn", &mut d.rotation, inspect::ANGLE_LIMIT, "°", "Degrees each copy turns from the one before it"),
+                    ("Pivot", &mut d.pivot, inspect::LIMIT, "", "The point the turns go through"),
+                ];
+                for (label, values, limit, unit, tip) in rows {
+                    labeled(ui, label, |ui| {
+                        inspect::vec(ui, values, inspect::XYZ, -limit..=limit, 1.0, unit, [false; 3]).0.on_hover_text(tip);
+                    });
+                }
+                labeled(ui, "", |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(center.is_some(), egui::Button::new("Pivot at selection")).clicked()
+                            && let Some(c) = center
+                        {
+                            d.pivot = c.to_array();
+                        }
+                        if ui.button("Pivot at origin").clicked() {
+                            d.pivot = [0.0; 3];
+                        }
+                    });
+                });
+            });
             ui.horizontal(|ui| {
-                if ui.add_enabled(center.is_some(), egui::Button::new("Pivot at selection")).clicked()
-                    && let Some(c) = center
-                {
-                    d.pivot = c.to_array();
-                }
-                if ui.button("Pivot at origin").clicked() {
-                    d.pivot = [0.0; 3];
-                }
+                ui.checkbox(&mut d.live, "Live").on_hover_text("Keep the copies in a group that follows the originals, with these settings in the inspector");
+                ui.label(RichText::new("copies follow the original").color(TEXT_WEAK));
             });
-            ui.checkbox(&mut d.live, "Live").on_hover_text("Keep the copies in a group that follows the originals, with these settings in the inspector");
-            apply = ui.add_enabled(center.is_some(), egui::Button::new("Make copies")).clicked();
+            let make = egui::Button::new(RichText::new("Make copies").color(egui::Color32::WHITE)).fill(ACCENT_DIM);
+            let wide = [ui.available_width(), 26.0];
+            apply = ui.add_enabled_ui(center.is_some(), |ui| ui.add_sized(wide, make)).inner.clicked();
         });
         self.dialogs.array.open = open;
         if !apply {
@@ -629,8 +716,10 @@ impl MapCraftApp {
         } else {
             self.session.array_selection(d.copies, &mapcraft_map::curve::step(offset, turn, pivot))
         };
-        if let Err(e) = made {
-            self.status = e.to_string();
+        match made {
+            // Left open, it would show copies of the copies.
+            Ok(()) => self.dialogs.array.open = false,
+            Err(e) => self.status = e.to_string(),
         }
         self.mark_changed();
     }

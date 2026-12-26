@@ -723,25 +723,51 @@ impl MapCraftApp {
         if applied.abs() < 1e-9 {
             return;
         }
+        out.extend(self.selection_edges().into_iter().map(|p| LineVertex::new(turn_about(axis, center, -applied, p), color)));
+    }
+
+    /// Where the open Array window would put its copies.
+    pub(crate) fn array_ghost(&self, out: &mut Vec<LineVertex>, color: [f32; 4]) {
+        const MOST: usize = 100_000;
+        let Some((copies, step)) = self.dialogs.array.steps() else { return };
+        let mut edges = self.selection_edges();
+        if edges.len().saturating_mul(copies) > MOST
+            && let Some(b) = self.selection_bounds()
+        {
+            let mut lines = Vec::new();
+            box_lines(&mut lines, b.min, b.max, color);
+            edges = lines.iter().map(|v| DVec3::from(v.pos.map(f64::from))).collect();
+        }
+        let mut m = DMat4::IDENTITY;
+        for _ in 0..copies {
+            m = step * m;
+            out.extend(edges.iter().map(|p| LineVertex::new(m.transform_point3(*p), color)));
+        }
+    }
+
+    /// The selection's brush edges and point entity boxes, as pairs of points.
+    fn selection_edges(&self) -> Vec<DVec3> {
         let map = &self.session.map;
-        let mut lines = Vec::new();
+        let mut out = Vec::new();
         for id in self.session.selection.iter().flat_map(|id| map.subtree(*id)).take(256) {
             match map.get(id).map(|n| &n.kind) {
                 Some(mapcraft_map::NodeKind::Brush(brush)) => {
                     let Ok(solid) = brush.solid() else { continue };
                     for w in solid.faces.iter().flatten() {
-                        lines.extend(w.0.iter().zip(w.0.iter().cycle().skip(1)).flat_map(|(a, b)| [LineVertex::new(*a, color), LineVertex::new(*b, color)]));
+                        out.extend(w.0.iter().zip(w.0.iter().cycle().skip(1)).flat_map(|(a, b)| [*a, *b]));
                     }
                 }
                 Some(mapcraft_map::NodeKind::Entity(_)) => {
                     if let Some(b) = self.leaf_bounds(id) {
-                        box_lines(&mut lines, b.min, b.max, color);
+                        let mut lines = Vec::new();
+                        box_lines(&mut lines, b.min, b.max, [0.0; 4]);
+                        out.extend(lines.iter().map(|v| DVec3::from(v.pos.map(f64::from))));
                     }
                 }
                 _ => {}
             }
         }
-        out.extend(lines.into_iter().map(|v| LineVertex::new(turn_about(axis, center, -applied, DVec3::from(v.pos.map(f64::from))), v.color)));
+        out
     }
 }
 

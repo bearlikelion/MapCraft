@@ -141,6 +141,31 @@ fn editor() -> (Harness<'static, MapCraftApp>, tempfile::TempDir) {
 }
 
 #[test]
+fn an_array_runs_in_a_picked_direction_with_a_gap() {
+    use mapcraft_geom::{Aabb, DVec3};
+    let (mut h, _settings) = editor();
+    let s = h.state_mut().session_for_test();
+    s.create_brush(Aabb::new(DVec3::ZERO, DVec3::new(256.0, 32.0, 512.0))).unwrap();
+    h.state_mut().run_command_for_test("tools.array");
+    h.run_steps(2);
+    h.get_by_label("-Y").click();
+    h.run_steps(2);
+    let field = Pos2::new(h.get_by_label("Direction").rect().right() + 24.0, h.get_by_label("Gap").rect().center().y);
+    click(&mut h, field);
+    h.run_steps(2);
+    h.event(egui::Event::Text("96".into()));
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    h.get_by_label("Make copies").click();
+    h.run_steps(2);
+    let map = &h.state_mut().session_for_test().map;
+    let mut at: Vec<DVec3> = map.nodes().filter_map(|(_, n)| Some(n.kind.brush()?.bounds().ok()?.min)).collect();
+    at.sort_by(|a, b| b.y.total_cmp(&a.y));
+    assert_eq!(at, [0.0, -128.0, -256.0, -384.0, -512.0].map(|y| DVec3::new(0.0, y, 0.0)), "32 deep and 96 apart");
+    assert!(h.query_by_label("Make copies").is_none(), "the window closes, or it would offer copies of the copies");
+}
+
+#[test]
 fn dragging_the_selection_rebuilds_only_its_share_of_the_scene() {
     use mapcraft_geom::{Aabb, DVec3};
     let (mut h, _settings) = editor();

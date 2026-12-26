@@ -20,23 +20,34 @@ To look inside, as in the picture, click the ceiling and press `H`.
 `U` brings it back.
 Next, [cut a door](boolean-groups.md).
 
-## Make stairs or a row of pillars
+## Make a row of the same thing
 
 <a id="the-array-dialog"></a>
+<a id="tile-a-block"></a>
 
-**Array** makes many copies at an even distance.
+Beams on a wall, pillars, windows, fence posts: build the first one, and **Array** makes the rest at an even distance.
+
+1. Select the first one, and press `Ctrl+Shift+D`.
+2. Pick a **Direction**, and set how many **Copies** you want.
+3. Set the **Gap**: the empty space between one and the next.
+   Outlines show where the copies will go.
+4. Click **Make copies**.
+
+![The Array window over a wall with one beam: the copies and the direction (2), the gap (3), Make copies (4), and yellow outlines where the copies will go](img/brush-tile.webp)
+
+## Make stairs or a ring
+
+Stairs go two ways at once, so they use the **Offset** instead of a direction.
 
 1. Select the first step, and press `Ctrl+Shift+D`.
-2. Set how many **Copies** you want, and the **Offset**: how far each one moves from the one before.
+2. Set how many **Copies** you want.
+3. Open **Offset, turn and pivot**, and set the **Offset**: how far each one moves from the one before.
    For stairs, that is the depth of a step in X or Y and its height in Z.
-3. Click **Make copies**.
+4. Click **Make copies**.
 
-![The Array window set to 7 copies, 32 along X and 16 up (2), and the stairs it makes (3)](img/brush-array.webp)
+![The Array window set to 7 copies, 32 along X and 16 up (2 and 3), and the stairs it makes (4)](img/brush-array.webp)
 
-Other things it makes:
-
-- **A row of pillars:** set only X or Y, and leave Z at 0.
-- **A ring of eight:** 7 copies, 45 in the Z field of **Turn**, and the **Pivot** in the middle of the ring.
+For **a ring of eight**, set 7 copies, 45 in the Z field of **Turn**, and the **Pivot** in the middle of the ring.
 
 Tick **Live** if you may want to change the numbers later.
 The copies then also change when you change the original.
@@ -133,6 +144,7 @@ While **texture lock** is on, textures move along with the blocks; see [Paint wi
 ### Array
 
 - **Copies** counts the ones besides the original, up to 256.
+- Drag a number to change it, or click it to type one.
 - For a spiral stair, set both **Offset** and **Turn**.
 - With **Live** on, the copies follow the original, and selecting them shows the numbers in the inspector.
   Click **Make real** there when you are done; see [Roads, pipes and arches](curves.md#array-at-even-steps).

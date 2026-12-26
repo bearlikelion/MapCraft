@@ -34,10 +34,10 @@ A round window works the same way: use a **Cylinder** instead of a box.
 ## Make a row of windows
 
 1. Cut one window, and keep its orange block selected.
-2. Press `Ctrl+Shift+D`, and set how many more you want and how far apart.
+2. Press `Ctrl+Shift+D`, pick a **Direction**, and set how many **Copies** you want and the **Gap** between them.
 3. Tick **Live**, then click **Make copies**.
 
-![The Array window with 3 copies, 128 apart and Live ticked (2 and 3), and a wall with four windows](img/boolean-windows.webp)
+![The Array window with 3 copies along X, 80 apart and Live ticked (2 and 3), and a wall with four windows](img/boolean-windows.webp)
 
 Move the first window now, and the others follow.
 

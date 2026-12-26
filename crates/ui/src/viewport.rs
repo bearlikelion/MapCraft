@@ -763,6 +763,7 @@ impl MapCraftApp {
             box_lines(&mut out, b.min, b.max, [SELECTED_EDGE[0], SELECTED_EDGE[1], SELECTED_EDGE[2], 0.35]);
         }
         self.rotate_ghost(&mut out, [PREVIEW[0], PREVIEW[1], PREVIEW[2], 0.4]);
+        self.array_ghost(&mut out, PREVIEW);
         out
     }
 
