@@ -9,6 +9,7 @@ use mapcraft_map::{FaceId, Map, NodeId, NodeKind};
 
 use crate::bvh::{Bvh, Triangle};
 use crate::charts::{self, Chart};
+use crate::emit::{self, Emitter};
 use crate::lights::{self, Kind, Light, Lights};
 use crate::vrad::Vrad;
 use crate::{BakeError, Dirt, FaceMap, Lightmap, Progress, Settings, Slice, Surface, rgbe};
@@ -138,11 +139,20 @@ fn pick(r: u32, count: usize) -> usize {
     ((u64::from(r.wrapping_mul(2_654_435_761)) * count as u64) >> 32) as usize
 }
 
-/// `s` bouncing its albedo's color only as far as `keep`, 0 to 1, at the same brightness.
-fn tinted(mut s: Surface, keep: f64) -> Surface {
+/// The largest share of the light on it a surface may bounce; at all of it, bounces would never fade.
+const MOST: f32 = 0.95;
+
+/// `s` bouncing its albedo's color only as far as `keep`, 0 to 1, at the same brightness, then `scale` times as much light, up to [`MOST`] of it.
+fn tinted(mut s: Surface, keep: f64, scale: f64) -> Surface {
     if keep < 1.0 {
         let gray = 0.2126 * s.albedo[0] + 0.7152 * s.albedo[1] + 0.0722 * s.albedo[2];
         s.albedo = s.albedo.map(|v| gray + (v - gray) * keep as f32);
+    }
+    if scale != 1.0 {
+        // The brightest channel sets the limit for all three, so a color stays itself.
+        let brightest = s.albedo.iter().copied().fold(1e-6, f32::max);
+        let scale = (scale as f32).min((MOST / brightest).max(1.0));
+        s.albedo = s.albedo.map(|v| v * scale);
     }
     s
 }
@@ -198,9 +208,23 @@ fn add_direct(sh: &mut Sh, light: DVec3, dir: DVec3, ndl: f64) {
     sh[3] += light * (c1 * g.x);
 }
 
+/// Adds light arriving from `dir` as Godot gathers it.
+fn add_gathered(sh: &mut Sh, light: DVec3, dir: DVec3) {
+    sh[0] += light * 0.25;
+    let g = godot_axes(dir);
+    sh[1] += light * g.y;
+    sh[2] += light * g.z;
+    sh[3] += light * g.x;
+}
+
 impl Scene<'_> {
     fn surface(&self, chart: usize) -> Surface {
         self.surfaces.get(chart).copied().unwrap_or_default()
+    }
+
+    /// The light a chart's material gives off.
+    fn glow(&self, chart: usize) -> DVec3 {
+        DVec3::from_array(self.surface(chart).emission.map(f64::from))
     }
 
     /// Whether the luxel at `p` facing `n` lies inside a solid, not merely on its side: every way up from it meets the back of a face first.
@@ -312,8 +336,51 @@ impl Scene<'_> {
         (light.max_element() >= DIM).then_some((light, dir, ndl))
     }
 
-    /// Light gathered over the hemispheres at a luxel's sample `points`: what the previous pass left on faces the rays hit, plus the sky on the first pass.
-    fn gather(&self, points: &[(DVec3, DVec3)], prev: &[Luxels], sky: bool, seed: DVec2) -> (Sh, DVec3) {
+    /// Light from the glowing faces in `near` at a luxel's sample `points`: what each would shine there with nothing in the way, less the share the rays toward it find blocked.
+    fn emitted(&self, points: &[(DVec3, DVec3)], near: &[&Emitter], seed: DVec2) -> (Sh, DVec3) {
+        let mut sh = [DVec3::ZERO; 4];
+        let mut total = DVec3::ZERO;
+        let Some((p, n)) = points.get(points.len() / 2) else { return (sh, total) };
+        let mut sum = 0.0;
+        // Each emitter's stretch of the unit line is as long as its light here.
+        let ends: Vec<f64> = near
+            .iter()
+            .map(|e| {
+                sum += e.share(*p, *n) * e.power;
+                sum
+            })
+            .collect();
+        if sum < DIM * DIM {
+            return (sh, total);
+        }
+        let rays = self.settings.rays.max(1);
+        let mut weights = 0.0;
+        for r in 0..rays {
+            let u = hammersley(r, rays, seed);
+            let at = u.x * sum;
+            let k = ends.partition_point(|end| *end <= at);
+            let (Some(e), Some(end), Some((p, n))) = (near.get(k), ends.get(k), points.get(pick(r, points.len()))) else { continue };
+            let start = k.checked_sub(1).and_then(|k| ends.get(k)).copied().unwrap_or(0.0);
+            let origin = *p + *n * self.settings.bias;
+            let to = e.point((at - start) / (end - start).max(1e-12), u.y) - origin;
+            let d = to.length();
+            let dir = to / d.max(1e-9);
+            let weight = e.weight(dir, d, *n) * e.power / (end - start).max(1e-12);
+            weights += weight;
+            if weight <= 0.0 || self.bvh.occluded(origin, dir, d - self.settings.bias) {
+                continue;
+            }
+            let light = e.light * (weight / e.power);
+            add_gathered(&mut sh, light, dir);
+            total += light;
+        }
+        let k = if weights > 0.0 { sum / weights } else { 0.0 };
+        (sh.map(|c| c * k), total * k)
+    }
+
+    /// Light gathered over the hemispheres at a luxel's sample `points`: what the previous pass left on the faces the rays hit.
+    /// With `sampled`, it is the sky and the faces' own glow instead, less that of the faces listed, which [`Scene::emitted`] adds.
+    fn gather(&self, points: &[(DVec3, DVec3)], prev: &[Luxels], sampled: Option<&[&Emitter]>, seed: DVec2) -> (Sh, DVec3) {
         let rays = self.settings.rays.max(1);
         let mut sh = [DVec3::ZERO; 4];
         let mut total = DVec3::ZERO;
@@ -328,18 +395,20 @@ impl Scene<'_> {
                     if c.surface_at(at).1.dot(dir) >= 0.0 {
                         continue;
                     }
-                    let (i, j) = c.luxel(at);
-                    lux.exitant.get((j * c.w + i) as usize).copied().unwrap_or_default()
+                    match sampled {
+                        Some(s) if lux.prelit || s.binary_search_by_key(&owner, |e| e.chart).is_ok() => continue,
+                        Some(_) => self.glow(owner as usize),
+                        None => {
+                            let (i, j) = c.luxel(at);
+                            lux.exitant.get((j * c.w + i) as usize).copied().unwrap_or_default()
+                        }
+                    }
                 }
                 Some(_) => continue,
-                None if sky => self.lights.sky.as_ref().map_or(DVec3::ZERO, |s| s.radiance(dir)),
+                None if sampled.is_some() => self.lights.sky.as_ref().map_or(DVec3::ZERO, |s| s.radiance(dir)),
                 None => continue,
             };
-            sh[0] += light * 0.25;
-            let g = godot_axes(dir);
-            sh[1] += light * g.y;
-            sh[2] += light * g.z;
-            sh[3] += light * g.x;
+            add_gathered(&mut sh, light, dir);
             total += light;
         }
         let k = 1.0 / f64::from(rays);
@@ -409,9 +478,11 @@ pub fn bake(
 ) -> Result<(Lightmap, Vec<String>), BakeError> {
     let mut charts = charts::build(map, skip, settings.luxel);
     let (lights, warnings) = lights::read(map);
-    let surfaces = charts.iter().map(|c| tinted(surface(&c.material), settings.bounce_color)).collect::<Vec<_>>();
+    let surfaces = charts.iter().map(|c| tinted(surface(&c.material), settings.bounce_color, settings.bounce_scale)).collect::<Vec<_>>();
     let emissive = surfaces.iter().any(|s| s.emission.iter().any(|v| *v > 0.0));
-    let gathers = if settings.bounces > 0 { settings.bounces } else { u32::from(lights.sky.is_some() || emissive) };
+    // The sky's and glowing faces' light arrives in a gather of its own, before any of the bounces.
+    let arriving = u32::from(lights.sky.is_some() || emissive);
+    let gathers = arriving + settings.bounces;
     let luxels: u64 = charts.iter().map(|c| u64::from(c.w) * u64::from(c.h)).sum();
     progress.total.store(luxels * (1 + u64::from(gathers)), Ordering::Relaxed);
     progress.done.store(0, Ordering::Relaxed);
@@ -426,9 +497,7 @@ pub fn bake(
 
     let mut totals = scene.each_chart(|ci, c| {
         let near: Vec<&Light> = scene.lights.lights.iter().filter(|l| l.range.is_infinite() || chart_distance(c, l.pos) <= l.range).collect();
-        let s = scene.surface(ci);
-        let (albedo, emission) = (DVec3::from_array(s.albedo.map(f64::from)), DVec3::from_array(s.emission.map(f64::from)));
-        let reflect = if settings.bounces > 0 { albedo } else { DVec3::ZERO };
+        let reflect = if settings.bounces > 0 { DVec3::from_array(scene.surface(ci).albedo.map(f64::from)) } else { DVec3::ZERO };
         if let Some(prelit) = scene.prelit(c, reflect, full) {
             return prelit;
         }
@@ -457,7 +526,7 @@ pub fn bake(
                 }
                 let k = 1.0 / open.len().max(1) as f64;
                 out.sh.push(sh.map(|v| v * k));
-                out.exitant.push(if open.is_empty() { DVec3::ZERO } else { total * k * reflect + emission });
+                out.exitant.push(total * k * reflect);
                 out.buried.push(mask);
                 if let Some(d) = &settings.dirt {
                     out.dirt.push(scene.dirt(d, &open, seed(ci, index + 15_485_863)));
@@ -467,11 +536,19 @@ pub fn bake(
         out
     })?;
 
+    let blocks: BTreeSet<u32> = scene.bvh.owners().collect();
+    let glowing = |(i, c): (usize, &Chart)| {
+        let seen = blocks.contains(&(i as u32)) && totals.get(i).is_some_and(|t| !t.prelit);
+        seen.then(|| Emitter::new(i, c, scene.glow(i))).flatten()
+    };
+    let emitters: Vec<Emitter> = charts.iter().enumerate().filter_map(glowing).collect();
+
     let mut prev = totals.clone();
     for pass in 0..gathers {
-        let next = scene.each_chart(|ci, c| {
-            let s = scene.surface(ci);
-            let albedo = DVec3::from_array(s.albedo.map(f64::from));
+        let first = pass < arriving;
+        let mut next = scene.each_chart(|ci, c| {
+            let near = if first { emit::near(&emitters, c) } else { Vec::new() };
+            let albedo = DVec3::from_array(scene.surface(ci).albedo.map(f64::from));
             let n = (c.w * c.h) as usize;
             let mut out = Luxels { sh: Vec::with_capacity(n), exitant: Vec::with_capacity(n), buried: Vec::new(), dirt: Vec::new(), prelit: false };
             if totals.get(ci).is_some_and(|t| t.prelit) {
@@ -487,14 +564,26 @@ pub fn bake(
                     let mask = buried.get(index).copied().unwrap_or(0);
                     open.clear();
                     open.extend(sub_points(i, j, side).enumerate().filter(|(s, _)| mask & (1 << s) == 0).map(|(_, at)| c.sample_at(at)));
-                    let (sh, total) =
-                        if open.is_empty() { Default::default() } else { scene.gather(&open, &prev, pass == 0, seed(ci, index + 7919 * (pass as usize + 1))) };
+                    let aim = seed(ci, index + 7919 * (pass as usize + 1));
+                    let (mut sh, mut total) =
+                        if open.is_empty() { Default::default() } else { scene.gather(&open, &prev, first.then_some(near.as_slice()), aim) };
+                    if !near.is_empty() {
+                        let (light, sum) = scene.emitted(&open, &near, aim);
+                        (0..4).for_each(|k| sh[k] += light[k]);
+                        total += sum;
+                    }
                     out.sh.push(sh);
                     out.exitant.push(total * albedo);
                 }
             }
             out
         })?;
+        if first {
+            // What the lamps' light left on the faces waits for the first bounce.
+            for (n, p) in next.iter_mut().zip(&prev) {
+                n.exitant.iter_mut().zip(&p.exitant).for_each(|(a, b)| *a += *b);
+            }
+        }
         for (t, g) in totals.iter_mut().zip(&next) {
             for (a, b) in t.sh.iter_mut().zip(&g.sh) {
                 for k in 0..4 {
@@ -628,7 +717,7 @@ fn soften(sh: &mut [Sh], w: usize, h: usize, n: usize) {
 }
 
 /// The closest distance from `p` to any point of the chart's rectangle.
-fn chart_distance(c: &Chart, p: DVec3) -> f64 {
+pub(crate) fn chart_distance(c: &Chart, p: DVec3) -> f64 {
     let local = c.to_chart(p);
     let clamped = local.clamp(DVec2::ZERO, DVec2::new(f64::from(c.w), f64::from(c.h)));
     let plane = (p - c.origin).dot(c.normal);
@@ -722,8 +811,8 @@ mod tests {
     #[test]
     fn bounce_color_scale_grays_the_albedo_at_the_same_brightness() {
         let red = Surface { albedo: [0.8, 0.1, 0.1], emission: [0.0; 3] };
-        assert_eq!(tinted(red, 1.0), red);
-        let gray = tinted(red, 0.0).albedo;
+        assert_eq!(tinted(red, 1.0, 1.0), red);
+        let gray = tinted(red, 0.0, 1.0).albedo;
         assert!(gray[0] == gray[1] && gray[1] == gray[2], "{gray:?}");
         assert!((gray[0] - (0.2126 * 0.8 + 0.7152 * 0.1 + 0.0722 * 0.1)).abs() < 1e-6, "{gray:?}");
     }

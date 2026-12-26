@@ -6,6 +6,7 @@
 mod bake;
 mod bvh;
 pub mod charts;
+mod emit;
 mod file;
 pub mod lights;
 pub mod rgbe;
@@ -52,6 +53,8 @@ pub struct Settings {
     pub soft: u32,
     /// How much of a material's color tints the light it bounces, 0 to 1.
     pub bounce_color: f64,
+    /// How many times as much light as its material does each surface bounces, up to nearly all of it.
+    pub bounce_scale: f64,
     pub dirt: Option<Dirt>,
     /// Worker threads; 0 uses every core.
     pub threads: usize,
@@ -59,7 +62,20 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { luxel: 32.0, slice: 2048, bounces: 1, rays: 32, sun_samples: 8, bias: 0.5, extra: 1, soft: 0, bounce_color: 1.0, dirt: None, threads: 0 }
+        Self {
+            luxel: 32.0,
+            slice: 2048,
+            bounces: 1,
+            rays: 32,
+            sun_samples: 8,
+            bias: 0.5,
+            extra: 1,
+            soft: 0,
+            bounce_color: 1.0,
+            bounce_scale: 1.0,
+            dirt: None,
+            threads: 0,
+        }
     }
 }
 
@@ -103,6 +119,9 @@ impl Settings {
         }
         if let Some(v) = num("_bouncecolorscale") {
             self.bounce_color = v.clamp(0.0, 1.0);
+        }
+        if let Some(v) = num("_bouncescale").filter(|v| *v >= 0.0) {
+            self.bounce_scale = v.min(100.0);
         }
         if let Some(on) = num("_dirt") {
             let d = Dirt::default();
@@ -283,6 +302,10 @@ pub fn bake_fingerprint(map: &Map, settings: &Settings, surface: &dyn Fn(&str) -
     h.bytes(&settings.extra.to_le_bytes());
     h.bytes(&settings.soft.to_le_bytes());
     h.f64(settings.bounce_color);
+    if settings.bounce_scale != 1.0 {
+        h.bytes(b"bounce scale");
+        h.f64(settings.bounce_scale);
+    }
     if let Some(d) = settings.dirt {
         h.bytes(b"dirt");
         [d.depth, d.scale, d.gain, d.angle].into_iter().for_each(|v| h.f64(v));

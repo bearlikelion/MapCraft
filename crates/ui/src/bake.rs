@@ -66,7 +66,8 @@ fn glowing(glow: &Glow, material: &str) -> mapcraft_light::Surface {
 
 /// A picture's average color, linear.
 fn average(p: &mapcraft_render::Picture) -> [f32; 3] {
-    let px: Vec<&[u8; 4]> = p.rgba.as_chunks::<4>().0.iter().step_by((p.rgba.len() / 4 / 4096).max(1)).collect();
+    // An odd step, as an even one lands on the same few columns of every row.
+    let px: Vec<&[u8; 4]> = p.rgba.as_chunks::<4>().0.iter().step_by((p.rgba.len() / 4 / 4096).max(1) | 1).collect();
     let n = px.len().max(1) as f32;
     [0, 1, 2].map(|k| px.iter().map(|c| (f32::from(c[k]) / 255.0).powf(2.2)).sum::<f32>() / n)
 }
@@ -732,6 +733,14 @@ fn prelit_gain(map: &Map) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_s_average_counts_every_column() {
+        // White, with a black line down every 256th column, as grid and brick textures have.
+        let rgba = (0..1024 * 1024).flat_map(|i| [if i % 256 == 0 { 0 } else { 255 }; 4]).collect();
+        let [r, ..] = average(&Picture { width: 1024, height: 1024, rgba });
+        assert!((r - 255.0 / 256.0).abs() < 0.01, "{r}");
+    }
 
     #[test]
     fn an_unshaded_map_draws_its_bake_at_its_gain() {

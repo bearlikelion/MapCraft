@@ -156,8 +156,15 @@ These worldspawn keys set the bake:
 |---|---|---|
 | `_bounce` | 1 | How many times light bounces, 0 to 16 |
 | `_bouncecolorscale` | 1 | How much of a surface's color tints the light it bounces, 0 to 1 |
+| `_bouncescale` | 1 | How many times as much light every surface bounces, 0 to 100 |
+
+A surface bounces as much light as its texture is bright: a dark brick that reflects 5% of its light gains about 5% from any number of bounces.
+Raise `_bouncescale` to brighten closed rooms with dark walls.
+No surface bounces more than 95% of the light on it, so the light always fades.
+Strong bounces also spread the walls' color through the room; lower `_bouncecolorscale` to keep the light white.
 
 A material's emission lights the room around it, and changing its strength marks the bake out of date.
+Glow, on the `light_environment`, only blurs what is already bright on screen and adds nothing to the bake.
 
 ### Dark corners
 

@@ -36,7 +36,7 @@ The fingerprint is FNV-1a over:
 
 - every brush's node id, face points, material, the light that material gives off, and `lightmapscale`;
 - the keys of worldspawn and every `light*` entity;
-- the settings it was baked at: luxel size, slice size, bounces, rays, sun samples, ray bias, extra samples, softening, bounce color and dirt.
+- the settings it was baked at: luxel size, slice size, bounces, rays, sun samples, ray bias, extra samples, softening, bounce color, bounce scale when it is not 1, and dirt when it is on.
 
 ## Face table
 

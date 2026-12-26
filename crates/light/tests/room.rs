@@ -283,6 +283,53 @@ fn bounce_color_scale_takes_the_floor_s_color_out_of_the_bounce() {
     assert!(gray.x > 0.005 && (gray.x - gray.y).abs() < gray.x * 0.1, "and gray with no color kept: {gray}");
 }
 
+/// The mean light on the floor of a sealed room whose surfaces reflect `albedo` of it and all glow at 1.
+fn glowing_room(albedo: f32, settings: &Settings) -> f64 {
+    let mut map = Map::new();
+    let walls = room(&mut map, DVec3::splat(-128.0), DVec3::splat(128.0));
+    let lm = run_with(&map, settings, &|_| Surface { albedo: [albedo; 3], emission: [1.0; 3] });
+    let at = |i: i32| f64::from(i) * 32.0 - 112.0;
+    (0..64).map(|i| seen(&lm, &map, walls[0], DVec3::Z, DVec3::new(at(i % 8), at(i / 8), -128.0))).sum::<f64>() / 64.0
+}
+
+#[test]
+fn each_bounce_adds_the_share_the_room_reflects() {
+    for albedo in [0.1f32, 0.5] {
+        let lit = |bounces: u32| glowing_room(albedo, &Settings { bounces, rays: 32, ..direct_only() });
+        let direct = lit(0);
+        for bounces in [1u32, 2, 4, 8, 16] {
+            let series: f64 = (0..=bounces).map(|k| f64::from(albedo).powi(k as i32)).sum();
+            let gain = lit(bounces) / direct;
+            assert!((gain / series - 1.0).abs() < 0.01, "{bounces} bounces at {albedo}: {gain} vs {series}");
+        }
+    }
+}
+
+#[test]
+fn bounce_scale_brightens_bounces_and_stays_bounded() {
+    let lit = |albedo: f32, bounce_scale: f64| glowing_room(albedo, &Settings { bounces: 16, rays: 16, bounce_scale, ..direct_only() });
+    assert_eq!(lit(0.1, 0.0), glowing_room(0.1, &Settings { rays: 16, ..direct_only() }), "none leaves the direct light");
+    assert!((lit(0.1, 5.0) / lit(0.5, 1.0) - 1.0).abs() < 0.01, "a dark room bounces like a lighter one");
+    let most = lit(0.1, 100.0);
+    assert!((most / lit(0.95, 1.0) - 1.0).abs() < 0.01 && most < 20.0, "no surface bounces all of its light: {most}");
+    assert_eq!(lit(0.95, 100.0), lit(0.95, 1.0));
+    let print = |bounce_scale: f64| mapcraft_light::bake_fingerprint(&Map::new(), &Settings { bounce_scale, ..direct_only() }, &|_| Surface::default(), None);
+    assert_ne!(print(1.0), print(2.0), "a bake at another scale is out of date");
+}
+
+#[test]
+fn a_thin_glowing_strip_lights_the_room_evenly() {
+    let mut map = Map::new();
+    let walls = room(&mut map, DVec3::new(-256.0, -256.0, 0.0), DVec3::new(256.0, 256.0, 256.0));
+    let strip = TexDefaults { material: "strip".into(), scale: 1.0 };
+    add(&mut map, NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::new(-256.0, -200.0, 128.0), DVec3::new(-252.0, 200.0, 132.0)), &strip)));
+    let glow = |m: &str| Surface { emission: [if m == "strip" { 10.0 } else { 0.0 }; 3], ..Surface::default() };
+    let lm = run_with(&map, &Settings { rays: 32, ..direct_only() }, &glow);
+    let row: Vec<f64> = (0..16).map(|i| seen(&lm, &map, walls[0], DVec3::Z, DVec3::new(0.0, f64::from(i) * 8.0 - 60.0, 0.0))).collect();
+    let (low, high) = row.iter().fold((f64::MAX, 0.0f64), |(l, h), v| (l.min(*v), h.max(*v)));
+    assert!(low > 0.0 && high < low * 1.2, "speckled: {low} to {high}");
+}
+
 #[test]
 fn minlight_skips_excluded_materials() {
     let mut map = Map::new();
@@ -329,13 +376,21 @@ fn worldspawn_sets_the_bake_options() {
     let mut map = Map::new();
     world(
         &mut map,
-        &[("_lightmap_extra", "4"), ("_lightmap_soft", "2"), ("_bouncecolorscale", "0.25"), ("_dirt", "1"), ("_dirtdepth", "64"), ("_dirtangle", "200")],
+        &[
+            ("_lightmap_extra", "4"),
+            ("_lightmap_soft", "2"),
+            ("_bouncecolorscale", "0.25"),
+            ("_bouncescale", "4"),
+            ("_dirt", "1"),
+            ("_dirtdepth", "64"),
+            ("_dirtangle", "200"),
+        ],
     );
     let s = Settings::default().for_map(&map);
-    assert_eq!((s.extra, s.soft, s.bounce_color), (4, 2, 0.25));
+    assert_eq!((s.extra, s.soft, s.bounce_color, s.bounce_scale), (4, 2, 0.25, 4.0));
     assert_eq!(s.dirt, Some(mapcraft_light::Dirt { depth: 64.0, scale: 1.0, gain: 1.0, angle: 90.0 }));
     let plain = Settings::default().for_map(&Map::new());
-    assert_eq!((plain.extra, plain.soft, plain.bounce_color, plain.dirt), (1, 0, 1.0, None));
+    assert_eq!((plain.extra, plain.soft, plain.bounce_color, plain.bounce_scale, plain.dirt), (1, 0, 1.0, 1.0, None));
 }
 
 /// VRAD's layout for one face: its plane, luxels 64 units apart from the corner, outline and one luxel color.

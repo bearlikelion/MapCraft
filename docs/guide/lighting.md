@@ -89,6 +89,8 @@ A smaller number is sharper, but it takes longer and makes the map file bigger.
 
 - Raise **Ambient light** on the sun first.
 - Add a weak lamp in the dark corner.
+- In a closed room with dark walls, select nothing, set **Light bounces** to **8** and raise **Bounce scale** until it looks right.
+  If the room takes on the color of its walls, lower **Bounce color**.
 - For the whole map, select nothing and make **Minimum light** a little brighter.
 
 ## More detail

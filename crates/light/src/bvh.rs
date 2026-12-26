@@ -207,6 +207,11 @@ impl Bvh {
         self.walk(origin, dir, t_max, false).map(|(t, owner, _)| (t, owner))
     }
 
+    /// What each triangle belongs to.
+    pub fn owners(&self) -> impl Iterator<Item = u32> + '_ {
+        self.tris.iter().map(|t| t.owner)
+    }
+
     /// Whether the nearest triangle along the ray shows its back, as it does from inside a solid.
     pub fn inside(&self, origin: DVec3, dir: DVec3) -> bool {
         self.walk(origin, dir, 1e9, false).is_some_and(|hit| !hit.2)
