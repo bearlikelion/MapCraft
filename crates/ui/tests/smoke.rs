@@ -141,6 +141,48 @@ fn editor() -> (Harness<'static, MapCraftApp>, tempfile::TempDir) {
 }
 
 #[test]
+fn the_measure_tool_reads_between_corners_edges_and_faces() {
+    use mapcraft_geom::{Aabb, DVec3};
+    let (mut h, _settings) = editor();
+    let s = h.state_mut().session_for_test();
+    s.create_brush(Aabb::new(DVec3::ZERO, DVec3::new(64.0, 64.0, 64.0))).unwrap();
+    s.create_brush(Aabb::new(DVec3::new(160.0, 0.0, 0.0), DVec3::new(224.0, 64.0, 32.0))).unwrap();
+    s.select_all();
+    h.state_mut().run_command_for_test("view.frame_selection");
+    h.state_mut().run_command_for_test("tool.measure");
+    h.run_steps(3);
+    let before = h.state_mut().session_for_test().map.clone();
+    let at = |h: &Harness<MapCraftApp>, view: usize, x: f64, y: f64, z: f64| h.state().screen_for_test(view, DVec3::new(x, y, z));
+
+    // Edges facing each other in the Top view, both on the ground or both on top of their blocks.
+    let (a, b) = (at(&h, 1, 64.0, 20.0, 0.0), at(&h, 1, 160.0, 40.0, 0.0));
+    click(&mut h, a);
+    h.hover_at(b);
+    h.run_steps(2);
+    assert_eq!(h.state().measured_for_test().as_deref(), Some("Distance: 101.19\nX 96  Z 32\nParallel"), "it reads before the second click");
+    click(&mut h, b);
+    let (corner, far) = (at(&h, 1, 0.0, 64.0, 0.0), at(&h, 1, 224.0, 64.0, 0.0));
+    h.hover_at(far);
+    h.run_steps(2);
+    assert!(h.state().measured_for_test().is_some_and(|t| t.contains("X 96")), "a kept measurement stays while the pointer moves on");
+    click(&mut h, corner);
+    h.hover_at(far);
+    h.run_steps(2);
+    assert_eq!(h.state().measured_for_test().as_deref(), Some("Distance: 226.27\nX 224  Z 32\nSlope: 8.13°"), "a third click starts over");
+
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().measured_for_test(), None);
+    assert_eq!(h.state().tool_for_test(), "Measure", "the first Escape only clears the measurement");
+    let (top, lower) = (at(&h, 0, 32.0, 32.0, 64.0), at(&h, 0, 192.0, 32.0, 32.0));
+    click(&mut h, top);
+    h.hover_at(lower);
+    h.run_steps(2);
+    assert_eq!(h.state().measured_for_test().as_deref(), Some("Distance: 101.19\nX 96  Z 32\nParallel"), "two faces in the 3D view");
+    assert_eq!(h.state_mut().session_for_test().map, before, "measuring changes nothing");
+}
+
+#[test]
 fn an_array_runs_in_a_picked_direction_with_a_gap() {
     use mapcraft_geom::{Aabb, DVec3};
     let (mut h, _settings) = editor();

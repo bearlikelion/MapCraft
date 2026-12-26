@@ -229,6 +229,7 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("tool.face", "Face Tool", "Shift+F"),
     ("tool.sculpt", "Sculpt Tool", "D"),
     ("tool.path", "Path Tool", "P"),
+    ("tool.measure", "Measure Tool", "Shift+M"),
     ("sculpt.raise", "Sculpt: Raise", "1"),
     ("sculpt.lower", "Sculpt: Lower", "2"),
     ("sculpt.smooth", "Sculpt: Smooth", "3"),

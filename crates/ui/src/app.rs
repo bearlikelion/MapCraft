@@ -281,6 +281,7 @@ pub struct MapCraftApp {
     pub(crate) used_materials: std::cell::OnceCell<std::rc::Rc<BTreeMap<String, usize>>>,
     /// The view and point a drag or a placing tool would snap to, and whether a corner caught it.
     pub(crate) snap_mark: Option<(usize, DVec3, bool)>,
+    pub(crate) ruler: crate::ruler::Ruler,
     /// The brush a view's right click menu was opened on.
     pub(crate) menu_brush: Option<NodeId>,
     /// The viewport under the pointer, which Space maximizes.
@@ -494,6 +495,7 @@ impl MapCraftApp {
             selected: Default::default(),
             used_materials: Default::default(),
             snap_mark: None,
+            ruler: Default::default(),
             menu_brush: None,
             hovered_pane: None,
             extrude_hover: None,
@@ -833,6 +835,7 @@ impl MapCraftApp {
 
     pub(crate) fn mark_changed(&mut self) {
         self.follow_paths();
+        self.ruler.clear();
         let touched = self.session.take_touched();
         let reshaped = self.session.take_reshaped();
         let (map, selection) = (&self.session.map, &self.session.selection);
@@ -1137,6 +1140,12 @@ impl MapCraftApp {
         format!("{:?}", self.tool)
     }
 
+    /// What the Measure tool says about the two things it measures, for the GUI tests.
+    #[doc(hidden)]
+    pub fn measured_for_test(&self) -> Option<String> {
+        self.ruler.reading()
+    }
+
     #[doc(hidden)]
     pub fn rotate_step_for_test(&self) -> f64 {
         self.prefs.get().view.rotate_step
@@ -1379,6 +1388,8 @@ impl MapCraftApp {
         } else if escape && !ctx.egui_wants_keyboard_input() {
             if self.tool == Tool::Clip && !self.clip_points.is_empty() {
                 self.pop_clip_point();
+            } else if self.tool == Tool::Measure && self.ruler.clear() {
+                // The next Escape leaves the tool.
             } else if self.tool != Tool::Select {
                 self.set_tool(Tool::Select);
             } else {
@@ -1397,6 +1408,7 @@ impl MapCraftApp {
     /// Switches tools; the Face tool takes over the selected brushes as picked faces, as in Hammer.
     pub(crate) fn set_tool(&mut self, t: Tool) {
         self.clip_points.clear();
+        self.ruler = Default::default();
         self.block_class = None;
         self.drag = Drag::None;
         if t == Tool::Face && self.tool != Tool::Face {
@@ -1443,6 +1455,7 @@ impl MapCraftApp {
             "tool.face" => Some(Tool::Face),
             "tool.sculpt" => Some(Tool::Sculpt),
             "tool.path" => Some(Tool::Path),
+            "tool.measure" => Some(Tool::Measure),
             _ => None,
         };
         if let Some(t) = tool {

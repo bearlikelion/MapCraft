@@ -12,7 +12,7 @@ const SELECTED: Color32 = Color32::from_rgb(255, 26, 26);
 
 /// A length in map units, without decimals when it is whole.
 pub(crate) fn units(v: f64) -> String {
-    if (v - v.round()).abs() < 1e-6 { format!("{}", v.round()) } else { format!("{v:.2}").trim_end_matches('0').to_string() }
+    if (v - v.round()).abs() < 1e-6 { format!("{}", v.round()) } else { format!("{v:.2}").trim_end_matches('0').trim_end_matches('.').to_string() }
 }
 
 /// The face of `b` on the high or low side of `axis`.
@@ -156,6 +156,7 @@ mod tests {
         assert_eq!(units(128.0), "128");
         assert_eq!(units(12.5), "12.5");
         assert_eq!(units(0.25), "0.25");
+        assert_eq!(units(89.999), "90");
     }
 
     #[test]

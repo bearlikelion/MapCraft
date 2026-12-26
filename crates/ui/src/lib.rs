@@ -28,6 +28,7 @@ mod panels;
 mod plugins;
 mod prefs;
 mod project;
+mod ruler;
 mod sdk_manager;
 mod shader_canvas;
 mod shader_editor;

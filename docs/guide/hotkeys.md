@@ -57,8 +57,9 @@ The keys sit under your left hand, so your right hand can stay on the mouse.
 11. **Face** (`Shift+F`): select one side of a block.
 12. **Sculpt** (`D`): shape hills.
 13. **Path** (`P`): draw a curve.
+14. **Measure** (`Shift+M`): read distances and angles.
 
-![The tool column beside the 3D view, from Select at the top to Path at the bottom](img/tools-column.webp)
+![The tool column beside the 3D view, from Select at the top to Measure at the bottom](img/tools-column.webp)
 
 `Escape` goes back to Select.
 In the Select tool, it deselects everything.

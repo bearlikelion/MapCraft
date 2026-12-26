@@ -241,12 +241,13 @@ impl MapCraftApp {
                 "Click to add path points, drag to pull out handles; click the first point to close, Enter starts a new path; pick faces and {} sweeps them along it",
                 self.chord("tools.sweep")
             ),
+            Tool::Measure => "Point at a corner, edge or face to read its size; click one and point at another for the distance and angle between them, click again to keep it; Escape clears it".into(),
         }
     }
 
     pub(crate) fn tool_palette(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
-        let tools: [(Tool, &str, &str); 13] = [
+        let tools: [(Tool, &str, &str); 14] = [
             (Tool::Select, "Select", "tool.select"),
             (Tool::Move, "Move", "tool.move"),
             (Tool::Extrude, "Extrude", "tool.extrude"),
@@ -260,6 +261,7 @@ impl MapCraftApp {
             (Tool::Face, "Face", "tool.face"),
             (Tool::Sculpt, "Sculpt", "tool.sculpt"),
             (Tool::Path, "Path", "tool.path"),
+            (Tool::Measure, "Measure", "tool.measure"),
         ];
         ui.vertical_centered(|ui| {
             for (tool, label, id) in tools {

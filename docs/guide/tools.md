@@ -107,6 +107,26 @@ Not everything has to start as a box.
 A puzzle piece marks shapes that your game adds, such as **Surf Ramp** and **Bhop Platforms** for SurfsUp.
 [Surf ramps and bhop](surf.md) shows how they work.
 
+## Measure a distance or an angle
+
+<a id="measure"></a>
+
+Will the jump fit, and how steep is that ramp?
+The Measure tool tells you, and changes nothing.
+
+1. Press `Shift+M`.
+2. Click a corner, an edge or a side of a block.
+3. Point at another one.
+   The white line is the shortest way between them, with its length and the angle beside it.
+
+![The Measure tool (1): the top of a crate clicked (2), the pointer on a ramp (3), and the distance and angle between them](img/tools-measure.webp)
+
+- Click the second one to keep the line, and click again to start a new one.
+  `Escape` clears it.
+- Point without clicking first, and it reads the length of an edge, how steep a side is, or where a corner is.
+- Two sides have two angles, as in `31° (149°)`: one seen from the inside, one from the outside.
+- In a flat view, an empty spot counts as a point on the grid.
+
 ## Find a command you forgot
 
 <a id="the-right-click-menu"></a>

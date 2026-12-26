@@ -192,10 +192,22 @@ impl Map {
         self.shown(true)
     }
 
-    fn shown(&self, skip_locked: bool) -> BTreeSet<NodeId> {
+    /// Whether `id` is one of [`Self::visible_nodes`], without listing them all.
+    pub fn is_visible(&self, id: NodeId) -> bool {
+        let barred = self.barred(false);
+        let up = self.ancestors(id);
+        let rooted = id == ROOT || up.last() == Some(&ROOT);
+        rooted && std::iter::once(id).chain(up).all(|i| self.nodes.get(&i).is_some_and(|n| !barred(n)))
+    }
+
+    /// Whether a node hides itself and everything below it.
+    fn barred(&self, skip_locked: bool) -> impl Fn(&Node) -> bool + use<> {
         let hidden_tags: BTreeSet<TagId> = self.tags.iter().filter(|t| t.hidden).map(|t| t.id).collect();
         let cordons: Vec<Aabb> = self.cordons.iter().filter(|c| c.active).map(|c| c.bounds).collect();
-        let outside = |n: &Node| {
+        let outside = move |n: &Node| {
+            if cordons.is_empty() {
+                return false;
+            }
             let inside = |b: &Aabb| cordons.iter().any(|c| c.intersects(b));
             match &n.kind {
                 NodeKind::Brush(b) => b.bounds().is_ok_and(|b| !inside(&b)),
@@ -204,12 +216,16 @@ impl Map {
                 _ => false,
             }
         };
+        move |n| n.hidden || (skip_locked && n.locked) || n.tags.iter().any(|t| hidden_tags.contains(t)) || outside(n)
+    }
+
+    fn shown(&self, skip_locked: bool) -> BTreeSet<NodeId> {
+        let barred = self.barred(skip_locked);
         let mut out = BTreeSet::new();
         let mut stack = vec![ROOT];
         while let Some(id) = stack.pop() {
             let Some(n) = self.nodes.get(&id) else { continue };
-            let locked = skip_locked && n.locked;
-            if n.hidden || locked || n.tags.iter().any(|t| hidden_tags.contains(t)) || (!cordons.is_empty() && outside(n)) || !out.insert(id) {
+            if barred(n) || !out.insert(id) {
                 continue;
             }
             stack.extend(n.children.iter().copied());
@@ -502,6 +518,11 @@ mod tests {
 
     #[test]
     fn visibility_tags_and_cordons() {
+        let visible = |map: &Map| {
+            let v = map.visible_nodes();
+            assert!(map.nodes().all(|(id, _)| map.is_visible(id) == v.contains(&id)), "asked one at a time they are the same");
+            v
+        };
         let mut map = Map::new();
         let mut e = map.edit();
         let g = e.insert(ROOT, NodeKind::Group(Group::default())).unwrap();
@@ -511,7 +532,7 @@ mod tests {
         e.update(b, |_, _, tags, _| tags.push(TagId(1))).unwrap();
         e.set_tags(vec![Tag { id: TagId(1), name: "Far".into(), color: None, parent: None, hidden: true }]);
         map.apply(e.finish());
-        let v = map.visible_nodes();
+        let v = visible(&map);
         assert!(v.contains(&a) && !v.contains(&b));
 
         let mut e = map.edit();
@@ -519,7 +540,7 @@ mod tests {
         e.set_tags(vec![]);
         e.set_cordons(vec![Cordon { name: "Far".into(), bounds: Aabb::new(DVec3::splat(900.0), DVec3::splat(1100.0)), active: true }]);
         let undo = map.apply(e.finish());
-        let v = map.visible_nodes();
+        let v = visible(&map);
         assert!(!v.contains(&a) && v.contains(&b));
         map.apply(undo);
         assert!(map.cordons.is_empty() && map.tags.len() == 1);

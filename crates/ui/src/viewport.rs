@@ -31,6 +31,8 @@ pub enum Tool {
     Vertex,
     /// Click to add path points, drag to pull their handles.
     Path,
+    /// Click corners, edges or faces to read the distance and angle between them.
+    Measure,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -214,7 +216,7 @@ pub(crate) fn closest_on_axis(center: DVec3, axis: DVec3, origin: DVec3, dir: DV
     (denom.abs() > 1e-9).then(|| (b * e - c * d) / denom)
 }
 
-const PREVIEW: [f32; 4] = [1.0, 1.0, 0.2, 1.0];
+pub(crate) const PREVIEW: [f32; 4] = [1.0, 1.0, 0.2, 1.0];
 /// Units a brush's bounds grow by before a pick tests them, so rounding never hides a face a ray grazes.
 const BOX_SLACK: f64 = 0.01;
 const LEAK: [f32; 4] = [1.0, 0.1, 0.1, 1.0];
@@ -249,17 +251,16 @@ impl MapCraftApp {
     }
 
     /// Bounds of what the views show, for passing by what a ray misses.
-    fn boxes(&self) -> &std::collections::BTreeMap<NodeId, Aabb> {
+    pub(crate) fn boxes(&self) -> &std::collections::BTreeMap<NodeId, Aabb> {
         self.boxes.get_or_init(|| self.view_map().nodes().filter_map(|(id, _)| Some((id, self.leaf_bounds(id)?))).collect())
     }
 
     /// Nearest visible, unlocked brush face on the ray, brushes `skip` names left out: its brush, face index and distance.
     pub(crate) fn face_on_ray(&self, origin: DVec3, dir: DVec3, skip: &dyn Fn(NodeId) -> bool) -> Option<(NodeId, usize, f64)> {
         let (map, boxes) = (self.view_map(), self.boxes());
-        let visible = map.visible_nodes();
         map.nodes()
             .filter(|(id, n)| n.kind.brush().is_some() && boxes.get(id).is_none_or(|b| b.expanded(BOX_SLACK).ray_hit(origin, dir).is_some()))
-            .filter(|(id, n)| visible.contains(id) && !n.locked && mapcraft_map::boolean::source_op(map, *id).is_none() && !skip(*id))
+            .filter(|(id, n)| !n.locked && map.is_visible(*id) && mapcraft_map::boolean::source_op(map, *id).is_none() && !skip(*id))
             .filter_map(|(id, n)| n.kind.brush()?.ray_hit(origin, dir).map(|(t, i)| (id, i, t)))
             .min_by(|a, b| a.2.total_cmp(&b.2))
     }
@@ -744,6 +745,7 @@ impl MapCraftApp {
         self.link_lines(&mut out);
         self.mirror_lines(&mut out);
         self.path_lines(&mut out);
+        self.ruler_lines(&mut out);
         for c in self.session.map.cordons.iter().filter(|c| c.active) {
             box_lines(&mut out, c.bounds.min, c.bounds.max, [0.3, 0.6, 1.0, 1.0]);
         }
@@ -1010,6 +1012,7 @@ impl MapCraftApp {
         self.draw_grab(ui, index, rect);
         self.draw_measurements(ui, index, rect);
         self.draw_clip_points(ui, index, rect);
+        self.draw_ruler(ui, index, rect);
         self.draw_snap_mark(ui, index, rect);
         self.draw_fps(ui, index, rect);
         self.draw_fly_speed(ui, index, rect);
@@ -1173,6 +1176,9 @@ impl MapCraftApp {
                     None if self.sculpt_at.is_some_and(|(v, ..)| v == index) => (self.sculpt_at, self.blend_readout) = (None, None),
                     None => {}
                 }
+            }
+            if self.tool == Tool::Measure {
+                self.hover_ruler(index, rect, hover);
             }
             // The ghost stays where the pointer left it, so inspector edits show on it.
             if self.tool == Tool::Block
@@ -1647,6 +1653,7 @@ impl MapCraftApp {
                 }
             }
             Tool::Path => {}
+            Tool::Measure => self.ruler_click(index, rect, pos),
         }
     }
 
@@ -1788,7 +1795,7 @@ impl MapCraftApp {
                     self.drag = Drag::Block { view: index, start: p, end: p };
                 }
             }
-            Tool::Entity | Tool::Clip | Tool::Face | Tool::Extrude | Tool::Rotate | Tool::Sculpt | Tool::Vertex | Tool::Path => {}
+            Tool::Entity | Tool::Clip | Tool::Face | Tool::Extrude | Tool::Rotate | Tool::Sculpt | Tool::Vertex | Tool::Path | Tool::Measure => {}
         }
     }
 

@@ -152,6 +152,7 @@ impl MapCraftApp {
         self.tree_revealed.clear();
         (self.tree_anchor, self.tree_rename, self.picked_mesh, self.reposition) = (None, None, None, None);
         self.clip_points.clear();
+        self.ruler = Default::default();
         (self.clip_view_axis, self.clip_view, self.last_click, self.transfer_step) = (None, None, None, None);
         (self.snap_mark, self.extrude_hover, self.sculpt_at, self.ghost_at, self.orbit) = (None, None, None, None, None);
         (self.cursor_world, self.paste_spot, self.blend_readout) = (None, None, None);

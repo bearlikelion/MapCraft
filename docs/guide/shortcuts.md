@@ -27,6 +27,7 @@ Start with the [ten keys to learn first](hotkeys.md).
 | Face Tool | `Shift+F` |
 | Sculpt Tool | `D` |
 | Path Tool | `P` |
+| Measure Tool | `Shift+M` |
 
 ### Look around
 
