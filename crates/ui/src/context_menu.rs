@@ -1,11 +1,22 @@
 //! The right click menu in the views: the tools that fit what is selected, as in Blender.
 
 use egui::RichText;
+use mapcraft_map::NodeId;
 
 use crate::app::MapCraftApp;
 use crate::chrome::TEXT_WEAK;
 use crate::icons;
 use crate::viewport::Tool;
+
+/// `zone_start` as `Start` and `trigger_push` as `Push`.
+fn zone_label(class: &str) -> String {
+    let short = ["zone_", "trigger_", "func_"].iter().find_map(|p| class.strip_prefix(p)).or_else(|| class.strip_suffix("_zone")).unwrap_or(class);
+    let mut label = short.replace('_', " ");
+    if let Some(first) = label.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    label
+}
 
 impl MapCraftApp {
     /// Runs a UV command, first picking the selected brushes' faces when none are picked.
@@ -130,6 +141,38 @@ impl MapCraftApp {
         }
     }
 
+    /// The SDK's zone classes, each making a zone over `brush`, or over every selected brush when it is one of them.
+    pub(crate) fn zone_menu(&mut self, ui: &mut egui::Ui, brush: Option<NodeId>) {
+        let Some(brush) = brush.filter(|b| self.session.takes_zone(*b)) else { return };
+        let game = &self.project.game;
+        let classes: Vec<_> = game
+            .class_names()
+            .filter(|n| mapcraft_engine::is_trigger(&self.session.triggers, n))
+            .filter_map(|n| game.class(n))
+            .filter(|c| c.kind.is_solid())
+            .collect();
+        if classes.is_empty() {
+            return;
+        }
+        let mut pick = None;
+        ui.menu_button((icons::slot(Some("flag_checkered")), "Generate Zone"), |ui| {
+            for c in &classes {
+                let (icon, tint) = icons::class_icon(true, c.color().map(|[r, g, b]| egui::Color32::from_rgb(r, g, b)));
+                if ui.button((icons::icon(icon).tint(tint), zone_label(&c.name))).on_hover_text(format!("{} ({})", c.description, c.name)).clicked() {
+                    pick = Some(c);
+                }
+            }
+        });
+        let Some(class) = pick else { return };
+        let selected = &self.session.selection;
+        let brushes = if selected.contains(&brush) { selected.iter().copied().filter(|b| self.session.takes_zone(*b)).collect() } else { vec![brush] };
+        match self.session.generate_zone(&brushes, &class.name, mapcraft_engine::class_defaults(class), mapcraft_engine::ZONE_HEIGHT) {
+            Ok(_) => self.status = format!("{} made: Zone Shape in the inspector sets its height and sides", class.name),
+            Err(e) => self.status = e.to_string(),
+        }
+        self.mark_changed();
+    }
+
     fn selection_menu(&mut self, ui: &mut egui::Ui, index: usize) {
         ui.label(RichText::new(format!("{} selected", self.session.selection.len())).color(TEXT_WEAK));
         self.action_item(ui, "edit.duplicate", "Duplicate");
@@ -150,6 +193,7 @@ impl MapCraftApp {
         self.action_item(ui, "tools.merge", "Merge Brushes");
         self.action_item(ui, "tool.clip", "Clip");
         self.brush_type_menu(ui);
+        self.zone_menu(ui, self.menu_brush);
         ui.menu_button((icons::slot(Some("arrow_axes")), "Transform"), |ui| {
             self.action_item(ui, "tools.rotate_cw", "Rotate 90° Clockwise");
             self.action_item(ui, "tools.rotate_ccw", "Rotate 90° Counter-Clockwise");
@@ -202,6 +246,7 @@ impl MapCraftApp {
                 self.pick_block_shape(shape, generator);
             }
         });
+        self.zone_menu(ui, self.menu_brush);
         ui.separator();
         self.action_item(ui, "edit.select_all", "Select All");
         self.action_item(ui, "view.show_all", "Show All");

@@ -1317,6 +1317,16 @@ impl MapCraftApp {
         }
         // Alt+right click applies materials and right click cancels a bevel being sized.
         if !alt && self.vertex.bevel.is_none() && hammer.is_none() {
+            if response.secondary_clicked()
+                && let Some(p) = primary_pos
+            {
+                let (origin, dir) = cam.ray(dvec(p - rect.min), dvec(rect.size()));
+                let hits: Vec<NodeId> = self.view_hits(index, rect, origin, dir).into_iter().map(|(id, _)| id).collect();
+                let selected = hits.iter().find(|id| self.session.selection.contains(id) && self.session.takes_zone(**id));
+                // Zones are seen through, anything else in front hides the brush behind it.
+                let front = hits.iter().find(|id| !self.session.is_zone_brush(**id)).filter(|id| self.session.takes_zone(**id));
+                self.menu_brush = selected.or(front).copied();
+            }
             response.context_menu(|ui| self.viewport_menu(ui, index));
         }
     }

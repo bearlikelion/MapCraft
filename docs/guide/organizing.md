@@ -160,7 +160,7 @@ To undo the last change to one wall, click the wall and press `Ctrl+Alt+Z`.
 
 <a id="more-about-the-scene-panel"></a>
 
-- Right click a row for copy, paste, duplicate and delete.
+- Right click a row for copy, paste, duplicate and delete, and a brush for [Generate Zone](entities.md#make-a-zone).
 - `Ctrl+Shift+F` jumps to the search box from anywhere, `Enter` goes to the next match, and `Escape` brings the whole list back.
 - `Shift`+click selects a range of rows, and `Ctrl+Shift`+click adds one.
 - **Paste** in the right click menu puts things inside that row, or beside it when it cannot hold them.

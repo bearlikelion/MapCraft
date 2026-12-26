@@ -267,7 +267,7 @@ Good to know:
 
 ### What the right click menu holds
 
-- **Objects:** copy, delete, materials, hollow, carve, boolean, merge, clip, brush type, transform, UV, organize, curves, focus, hide, isolate and lock.
+- **Objects:** copy, delete, materials, hollow, carve, boolean, merge, clip, brush type, generate zone, transform, UV, organize, curves, focus, hide, isolate and lock.
 - **Faces** (Face tool): materials, copy and paste a face, UV commands, sweep and spin.
 - **Corners** (Vertex tool): merge, bevel and delete come first.
 - **Rows in the Scene tab** have their own menu; see [Keep a big map tidy](organizing.md#the-scene-panel).

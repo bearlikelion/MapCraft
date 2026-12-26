@@ -1366,8 +1366,7 @@ impl Session {
             .reduce(|a, b| a.union(&b))
             .ok_or(EngineError::NothingSelected)?;
         let zone = Aabb::new(DVec3::new(b.min.x, b.min.y, b.max.z), DVec3::new(b.max.x, b.max.y, b.max.z + height));
-        let material = if is_trigger(&self.triggers, classname) { "" } else { "tools/trigger" };
-        let tex = TexDefaults { material: material.into(), scale: self.tex.scale };
+        let tex = self.zone_tex(classname);
         let mut e = self.map.edit();
         let ent = e.insert(self.active_parent, NodeKind::Entity(Entity::new(classname)))?;
         e.insert(ent, NodeKind::Brush(Brush::cuboid(zone, &tex)))?;

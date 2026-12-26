@@ -20,6 +20,7 @@ mod shader;
 mod terrain;
 mod uv;
 mod vertex;
+mod zones;
 pub use vertex::MAX_MERGE_DISTANCE;
 
 pub use commands::{CommandSpec, commands, execute, find};
@@ -38,6 +39,7 @@ pub use session::{HistoryStep, MeshFrame, SelectMode, Session, pick_target, whol
 pub use shader::{SKY_TEMPLATE, SPATIAL_TEMPLATE};
 pub use terrain::{BlendFill, Falloff, Sculpt, SculptMode};
 pub use uv::{FacePick, FaceTransfer, face_polygons, uv_islands};
+pub use zones::{MIN_ZONE_HEIGHT, ZONE_HEIGHT, ZONE_KEYS, ZoneShape};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {

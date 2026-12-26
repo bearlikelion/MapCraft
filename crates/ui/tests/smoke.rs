@@ -2995,3 +2995,67 @@ fn z_switches_the_look_of_the_2d_view_under_the_pointer() {
     h.run_steps(2);
     assert_eq!(heights(&mut h), (false, false), "over the 3D view it steps the render mode");
 }
+
+#[test]
+fn a_right_click_on_a_brush_makes_a_zone_over_it() {
+    use mapcraft_geom::{Aabb, DVec3};
+    use mapcraft_map::NodeId;
+    fn menu(h: &mut Harness<MapCraftApp>, at: Pos2, item: &str) {
+        h.hover_at(at);
+        h.run_steps(1);
+        for pressed in [true, false] {
+            h.event(Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+        }
+        h.run_steps(2);
+        h.get_by_label("Generate Zone ⏵").click();
+        h.run_steps(2);
+        h.get_by_label(item).click();
+        h.run_steps(2);
+    }
+    fn made(h: &mut Harness<MapCraftApp>) -> (NodeId, mapcraft_map::Entity, Vec<Aabb>) {
+        let s = h.state_mut().session_for_test();
+        let id = *s.selection.first().unwrap();
+        let node = s.map.get(id).unwrap();
+        let boxes = node.children.iter().map(|c| s.map.get(*c).unwrap().kind.brush().unwrap().bounds().unwrap()).collect();
+        (id, node.kind.entity().unwrap().clone(), boxes)
+    }
+    let settings = tempfile::tempdir().unwrap();
+    let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdks/surfsup/samples/surf_mapcraft.mcmap");
+    let options = Options { settings_dir: Some(settings.path().to_path_buf()), open: Some(sample.into()), ..Options::default() };
+    let mut h = Harness::builder().with_size(egui::Vec2::new(1600.0, 1000.0)).wgpu().build_eframe(|cc| MapCraftApp::new(cc, options));
+    h.run_steps(3);
+    h.state_mut().run_command_for_test("edit.select_all");
+    h.state_mut().run_command_for_test("edit.delete");
+    let s = h.state_mut().session_for_test();
+    let a = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::new(128.0, 64.0, 16.0))).unwrap();
+    let b = s.create_brush(Aabb::new(DVec3::new(256.0, 0.0, 0.0), DVec3::new(320.0, 64.0, 32.0))).unwrap();
+    s.selection.clear();
+    h.state_mut().look_for_test(0, DVec3::new(160.0, -400.0, 400.0), DVec3::new(160.0, 32.0, 0.0));
+    h.run_steps(3);
+
+    let at = h.state().screen_for_test(0, DVec3::new(64.0, 32.0, 16.0));
+    menu(&mut h, at, "Start");
+    let (_, entity, boxes) = made(&mut h);
+    assert_eq!(entity.classname, "zone_start");
+    assert!(entity.get("course_id").is_some(), "the class's settings start at their defaults");
+    let over_a = Aabb::new(DVec3::new(0.0, 0.0, 16.0), DVec3::new(128.0, 64.0, 96.0));
+    assert_eq!(boxes, [over_a], "over the brush under the pointer, nothing being selected");
+
+    h.state_mut().session_for_test().selection = [a, b].into();
+    h.run_steps(2);
+    menu(&mut h, at, "Bhop");
+    let (id, entity, boxes) = made(&mut h);
+    assert_eq!((entity.classname.as_str(), boxes.len()), ("bhop_zone", 2), "through the start zone, one over every selected brush");
+    h.get_by_label("Zone Shape");
+
+    h.state_mut().session_for_test().selection.clear();
+    h.run_steps(2);
+    let row = h.get_all_by_label("Brush").map(|n| n.rect().center()).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    let before = h.state().node_count_for_test();
+    h.hover_at(row);
+    h.run_steps(1);
+    menu(&mut h, row, "Booster");
+    let (last, entity, _) = made(&mut h);
+    assert_eq!(entity.classname, "zone_booster", "a row of the scene tree has the menu too");
+    assert!(last != id && h.state().node_count_for_test() == before + 2);
+}

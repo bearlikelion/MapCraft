@@ -19,12 +19,14 @@ For a sun, lamps and spotlights, see [Light your map](lighting.md).
 <a id="make-a-zone"></a>
 
 In a surf or bhop map, players race the clock, so the map needs a start and a finish.
-You make both the way you [made the start zone](../tutorial/README.md#8-add-the-start-zone) in the tutorial:
 
-- On the first platform, use `zone_start`.
-  The timer starts when a player leaves it.
-- On the last platform, use `zone_finish`.
-  The timer stops there.
+1. Right click the first platform, and choose **Generate Zone > Start**.
+   The timer starts when a player leaves it.
+2. Do the same on the last platform with **Finish**.
+   The timer stops there.
+3. Set the zone's **Height** in the inspector to 256, so nobody jumps over it.
+
+![Generate Zone open in the right click menu of a many sided platform, with Start in its list (1), and the zone it makes, which follows the platform's corners, with Height under Zone Shape in the inspector (3)](img/ent-generate-zone.webp)
 
 ### Which zone do I need?
 
@@ -158,6 +160,15 @@ A door turns around its **origin**, shown as a small cross.
 - Drag the round handle in a flat view to move it; the blocks stay put.
 - **Tools > Organize > Center Origins** puts it in the middle.
 - In the Vertex tool, select corners and choose **Set Origin to Selected Corners** in the right click menu, for a hinge.
+
+### Generate Zone
+
+- It works in every view and on a brush's row in the Scene tab.
+- When the brush you click is one of several selected ones, you get one zone entity that covers them all.
+- The zone has the corners of the brush's top, so it fits round platforms and slopes too.
+- **Height** counts from the highest point under the zone, and is at least 2 meters (78.74 units).
+- **Grow sides** moves every side out, and a number below 0 pulls them in.
+- To move one corner by hand, use the [Vertex tool](vertex.md).
 
 ### Zone from Selection
 

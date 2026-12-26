@@ -718,10 +718,9 @@ impl MapCraftApp {
                     let on_name = matches!(n.kind, NodeKind::Layer(_)) && resp.interact_pointer_pos().is_some_and(|p| text_area.contains(p));
                     action = Some((id, if on_name { "rename" } else { "frame" }));
                 }
+                let container = matches!(n.kind, NodeKind::World(_) | NodeKind::Layer(_) | NodeKind::Group(_));
                 resp.context_menu(|ui| {
-                    if matches!(n.kind, NodeKind::World(_) | NodeKind::Layer(_) | NodeKind::Group(_))
-                        && ui.add(icons::button(Some("thumbtack"), "New objects go here")).clicked()
-                    {
+                    if container && ui.add(icons::button(Some("thumbtack"), "New objects go here")).clicked() {
                         action = Some((id, "activate"));
                     }
                     if self.prop_model(id).is_some() {
@@ -730,6 +729,7 @@ impl MapCraftApp {
                             action = Some((id, "editable"));
                         }
                     }
+                    self.zone_menu(ui, Some(id));
                     ui.separator();
                     let items = [
                         ("cut", "edit.cut", "Cut"),
@@ -1748,6 +1748,7 @@ impl MapCraftApp {
                 || (named && k.eq_ignore_ascii_case("targetname"))
                 || (animations.is_some() && (k.eq_ignore_ascii_case(ANIMATION_KEY) || k.eq_ignore_ascii_case(ANIMATION_LOOP_KEY)))
                 || k.starts_with(mapcraft_map::mesh_edit::MESH_KEY)
+                || k.starts_with(mapcraft_engine::ZONE_KEYS)
         };
         let targets = self.target_names();
         let mut edits = EntityEdits::default();
@@ -1762,6 +1763,8 @@ impl MapCraftApp {
                 self.fgd_row(ui, &ents, &Property { ty: "angle".into(), ..p }, Some("Angles"), &targets, &mut edits);
             }
         }
+
+        self.zone_section(ui, ids);
 
         if self.section(ui, &Section { key: "entity.properties", title: "Properties", icon: Some(("list_unordered", TEXT_WEAK)), ..Default::default() }) {
             let mut items = Vec::new();
@@ -1867,6 +1870,34 @@ impl MapCraftApp {
         }
         if solid && !world {
             self.brushes_section(ui, false);
+        }
+    }
+
+    /// Height and side growth of zones, which move the corners of their brushes.
+    fn zone_section(&mut self, ui: &mut egui::Ui, ids: &[NodeId]) {
+        let measure = || {
+            let shapes = ids.iter().map(|id| self.session.zone_shape(*id)).collect::<Option<Vec<_>>>()?;
+            let first = *shapes.first()?;
+            let mixed = |f: fn(&mapcraft_engine::ZoneShape) -> f64| shapes.iter().any(|s| (f(s) - f(&first)).abs() > 1e-6);
+            Some((first, mixed(|s| s.height), mixed(|s| s.grow)))
+        };
+        let Some((first, mixed_height, mixed_grow)) = self.selected(|s| &mut s.zones, measure) else { return };
+        if !self.section(ui, &Section { key: "entity.zone", title: "Zone Shape", icon: Some(("flag_checkered", TEXT_WEAK)), ..Default::default() }) {
+            return;
+        }
+        let (mut height, mut grow) = (first.height, first.grow);
+        let least = mapcraft_engine::MIN_ZONE_HEIGHT;
+        let tip = "How far the zone rises above the highest point it stands on, 2 m at least";
+        let prop = Prop { label: "Height", key: "zone_height", tip, val: mixed_val(mixed_height), ..Default::default() };
+        let raised = inspect::row(ui, &prop, |ui| inspect::num(ui, &mut height, least..=inspect::LIMIT, 1.0, "", mixed_height.then_some("mixed"))).changed;
+        let tip = "How far every side stands out from the brush the zone was made over; less than 0 pulls them in";
+        let prop = Prop { label: "Grow sides", key: "zone_grow", tip, val: mixed_val(mixed_grow), ..Default::default() };
+        let range = -inspect::LIMIT..=inspect::LIMIT;
+        let grown = inspect::row(ui, &prop, |ui| inspect::num(ui, &mut grow, range, 1.0, "", mixed_grow.then_some("mixed"))).changed;
+        if raised || grown {
+            let key = format!("zone-shape:{}", ids.first().map_or(0, |id| id.0));
+            let result = self.session.set_zone_shape(ids, raised.then_some(height), grown.then_some(grow), Some(&key));
+            self.after_edit(result);
         }
     }
 

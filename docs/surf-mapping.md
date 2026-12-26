@@ -70,10 +70,10 @@ Curves are built from straight pieces, and a seam between two can catch a player
 
 To make a zone over a platform:
 
-1. Click the zone class, such as `zone_start`, in the Entities tab.
-2. Select the platform.
-3. Use **Tools > Organize > Zone from Selection**.
-   The zone covers the platform's top and stands 256 units tall.
+1. Right click the platform, in a view or in the Scene tab.
+2. Pick the zone under **Generate Zone**, such as **Start**.
+   The zone has the shape of the platform's top and stands 80 units tall.
+3. Set **Height** and **Grow sides** under **Zone Shape** in the inspector.
 
 Then check these:
 

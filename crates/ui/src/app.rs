@@ -279,6 +279,8 @@ pub struct MapCraftApp {
     pub(crate) used_materials: std::cell::OnceCell<std::rc::Rc<BTreeMap<String, usize>>>,
     /// The view and point a drag or a placing tool would snap to, and whether a corner caught it.
     pub(crate) snap_mark: Option<(usize, DVec3, bool)>,
+    /// The brush a view's right click menu was opened on.
+    pub(crate) menu_brush: Option<NodeId>,
     /// The viewport under the pointer, which Space maximizes.
     pub(crate) hovered_pane: Option<usize>,
     /// The face an extrude drag would take, shown highlighted.
@@ -346,6 +348,8 @@ pub(crate) struct Selected {
     pub(crate) brushes: Option<std::rc::Rc<Vec<NodeId>>>,
     pub(crate) brush_entities: Option<std::rc::Rc<Vec<NodeId>>>,
     pub(crate) faces: Option<std::rc::Rc<crate::panels::FaceSummary>>,
+    /// The first zone's shape, and whether the others differ in height or growth; `None` unless all are zones.
+    pub(crate) zones: Option<Option<(mapcraft_engine::ZoneShape, bool, bool)>>,
 }
 
 impl MapCraftApp {
@@ -487,6 +491,7 @@ impl MapCraftApp {
             selected: Default::default(),
             used_materials: Default::default(),
             snap_mark: None,
+            menu_brush: None,
             hovered_pane: None,
             extrude_hover: None,
             vertex: crate::vertex::VertexState { merge_distance: 1.0, ..Default::default() },
