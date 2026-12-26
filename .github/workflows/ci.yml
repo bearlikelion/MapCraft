@@ -40,8 +40,33 @@ jobs:
         run: echo -e "CARGO_TARGET_DIR=/build/ci-cache/target-ci\nRUST_TEST_THREADS=1" >> "$GITHUB_ENV"
       - run: cargo xtask ci
 
-  # macOS runners have no GPU for the offscreen editor tests, so this checks the build, lints and the other tests.
+  # The build server cross-compiles for macOS, so pushes never wait for one of GitHub's Macs; it cannot run the tests.
   macos:
+    if: github.event_name != 'pull_request'
+    runs-on: build
+    env:
+      OSXCROSS: /build/osxcross/target
+      CARGO_TARGET_DIR: /build/ci-cache/target-macos
+      CCACHE_DIR: /build/ci-cache/ccache-macos
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-apple-darwin
+      - name: Lint and link
+        run: |
+          source packaging/osxcross-env.sh
+          cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings
+          cargo build -p mapcraft --target aarch64-apple-darwin
+      - name: Godot extension
+        run: godot/build.sh macos template_debug
+
+  # Pull requests run on GitHub's Macs, which have no GPU for the offscreen editor tests.
+  macos-pull-request:
+    if: github.event_name == 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7

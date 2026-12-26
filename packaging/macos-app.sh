@@ -8,20 +8,7 @@ cd "$root"
 version="${MAPCRAFT_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)}"
 
 target_dir="${CARGO_TARGET_DIR:-target}"
-if [[ "$(uname)" != Darwin ]]; then
-	osxcross="${OSXCROSS:-$root/../osxcross/target}"
-	if [[ ! -x "$osxcross/bin/osxcross-conf" ]]; then
-		echo "macOS builds off a Mac need osxcross; set OSXCROSS to its target folder" >&2
-		exit 2
-	fi
-	eval "$("$osxcross/bin/osxcross-conf")"
-	export PATH="$osxcross/bin:$PATH"
-	for arch in aarch64 x86_64; do
-		tool="$arch-apple-$OSXCROSS_TARGET"
-		export "CC_${arch}_apple_darwin=$tool-clang" "AR_${arch}_apple_darwin=$tool-ar"
-		export "CARGO_TARGET_${arch^^}_APPLE_DARWIN_LINKER=$tool-clang"
-	done
-fi
+source packaging/osxcross-env.sh
 
 cargo build --release -p mapcraft --target aarch64-apple-darwin --target x86_64-apple-darwin
 
