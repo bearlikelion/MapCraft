@@ -396,6 +396,12 @@ impl MapCraftApp {
                 p.insert(k.clone(), v.clone());
             }
         }
+        let along = spec.params.iter().any(|p| p.id == mapcraft_engine::PATH_PARAM).then(|| self.free_path());
+        if let Some(path) = along {
+            let path = path.ok_or("select one path that nothing is built along yet; create_path makes one")?;
+            self.build_along_path(plugin, &spec, params, path)?;
+            return Ok(self.info());
+        }
         let origin = if a.get("origin").is_some() { vec_arg(a, "origin").map_err(msg)? } else { DVec3::ZERO };
         let yaw = num_or(a, "yaw", 0.0).map_err(msg)?;
         let frags = self.run_plugin(plugin, command, &params)?;

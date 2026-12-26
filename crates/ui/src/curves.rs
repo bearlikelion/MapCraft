@@ -1,12 +1,13 @@
 //! The Path tool, editing path points and handles in every view, drawing paths, and the inspector
 //! for paths and curve groups (sweep, spin and array along a path).
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use mapcraft_geom::DVec3;
-use mapcraft_geom::curve::Measured;
-use mapcraft_map::{CurveOp, NodeId, NodeKind, Path, PathPoint};
+use mapcraft_geom::curve::{Measured, bezier};
+use mapcraft_map::{CurveOp, Map, NodeId, NodeKind, Path, PathPoint};
 use mapcraft_render::{LineVertex, SELECTED_EDGE};
 
 use crate::app::MapCraftApp;
@@ -54,6 +55,18 @@ fn path_of(kind: &NodeKind) -> Option<&Path> {
     }
 }
 
+/// The path node `id` is, or the one that shapes it when it is a generator group.
+fn shaping_path(map: &Map, id: NodeId) -> Option<(NodeId, &Path)> {
+    let id = mapcraft_engine::generator_path(map, id).unwrap_or(id);
+    Some((id, path_of(&map.get(id)?.kind)?))
+}
+
+/// The line path `id` stands for: a generator built along it rounds its corners.
+fn drawn_line<'a>(map: &Map, id: NodeId, p: &'a Path) -> Cow<'a, Path> {
+    let built = map.get(id).and_then(|n| n.parent).is_some_and(|g| mapcraft_engine::generator_path(map, g) == Some(id));
+    if built { Cow::Owned(p.smoothed()) } else { Cow::Borrowed(p) }
+}
+
 impl MapCraftApp {
     fn shows_handles(&self) -> bool {
         matches!(self.tool, Tool::Select | Tool::Move | Tool::Path)
@@ -63,12 +76,12 @@ impl MapCraftApp {
     fn path_handles(&self) -> Vec<(NodeId, usize, Part, DVec3)> {
         let mut out = Vec::new();
         for id in &self.session.selection {
-            let Some(p) = self.session.map.get(*id).and_then(|n| path_of(&n.kind)) else { continue };
+            let Some((id, p)) = shaping_path(&self.session.map, *id) else { continue };
             for (i, q) in p.points.iter().enumerate() {
-                out.push((*id, i, Part::Point, q.pos));
+                out.push((id, i, Part::Point, q.pos));
                 for (part, at) in [(Part::In, q.handle_in), (Part::Out, q.handle_out)] {
                     if at.distance_squared(q.pos) > 1e-9 {
-                        out.push((*id, i, part, at));
+                        out.push((id, i, part, at));
                     }
                 }
             }
@@ -103,7 +116,7 @@ impl MapCraftApp {
         let mut best: Option<(f32, NodeId)> = None;
         for (id, n) in map.nodes() {
             let (Some(p), true) = (path_of(&n.kind), editable.contains(&id)) else { continue };
-            let pts: Vec<Option<Pos2>> = p.polyline(24).into_iter().map(|q| self.screen(index, rect, q)).collect();
+            let pts: Vec<Option<Pos2>> = drawn_line(map, id, p).polyline(24).into_iter().map(|q| self.screen(index, rect, q)).collect();
             for w in pts.windows(2) {
                 if let [Some(a), Some(b)] = w {
                     let d = segment_distance(pos, *a, *b);
@@ -116,12 +129,41 @@ impl MapCraftApp {
         best.map(|(_, id)| id)
     }
 
-    /// The path the Path tool is drawing: the one selected path.
+    /// The path the Path tool is drawing: the one selected path, or the one shaping the selected generator.
     fn drawing_path(&self) -> Option<(NodeId, Path)> {
         match self.session.selection.iter().collect::<Vec<_>>()[..] {
-            [id] => Some((*id, path_of(&self.session.map.get(*id)?.kind)?.clone())),
+            [id] => shaping_path(&self.session.map, *id).map(|(id, p)| (id, p.clone())),
             _ => None,
         }
+    }
+
+    /// Adds a point to the path being drawn where its line passes under the pointer; returns the path, the point's index and where it is.
+    fn split_path_at(&mut self, index: usize, rect: Rect, pos: Pos2) -> Option<(NodeId, usize, DVec3)> {
+        const STEPS: usize = 32;
+        let (id, mut p) = self.drawing_path()?;
+        let line = drawn_line(&self.session.map, id, &p).into_owned();
+        let mut best: Option<(f32, usize, f64)> = None;
+        for (i, s) in line.spans().iter().enumerate() {
+            let at = |k: usize| self.screen(index, rect, bezier(s, k as f64 / STEPS as f64));
+            for k in 0..STEPS {
+                let (Some(a), Some(b)) = (at(k), at(k + 1)) else { continue };
+                let d = segment_distance(pos, a, b);
+                if d < REACH && best.is_none_or(|(bd, ..)| d < bd) {
+                    let along = ((pos - a).dot(b - a) / (b - a).length_sq().max(1e-6)).clamp(0.0, 1.0);
+                    best = Some((d, i, (k as f64 + f64::from(along)) / STEPS as f64));
+                }
+            }
+        }
+        let (_, span, t) = best?;
+        let i = p.split(span, t, bezier(line.spans().get(span)?, t))?;
+        let at = p.points.get(i)?.pos;
+        self.session.end_coalesce();
+        if let Err(e) = self.session.set_kind(id, NodeKind::Path(p), "Add path point", Some("drag-path")) {
+            self.status = e.to_string();
+            return None;
+        }
+        self.mark_changed();
+        Some((id, i, at))
     }
 
     /// Adds a point at `at` to the path being drawn, or starts a new path; returns the path and the point's index.
@@ -144,16 +186,26 @@ impl MapCraftApp {
         let handle = self.path_handle_at(index, rect, pos);
         if self.tool == Tool::Path {
             match (handle, self.drawing_path()) {
-                (Some((id, 0, Part::Point, _)), Some((drawing, mut p))) if id == drawing && p.points.len() >= 3 && !p.closed => {
+                (Some((id, 0, Part::Point, _)), Some((drawing, mut p))) if !additive && id == drawing && p.points.len() >= 3 && !p.closed => {
                     p.closed = true;
                     if let Err(e) = self.session.set_kind(id, NodeKind::Path(p), "Close path", None) {
                         self.status = e.to_string();
                     }
                     self.mark_changed();
                 }
+                (Some((id, i, Part::Point, _)), Some((drawing, mut p))) if additive && id == drawing && p.points.len() > 2 => {
+                    p.points.remove(i);
+                    p.closed &= p.points.len() > 2;
+                    if let Err(e) = self.session.set_kind(id, NodeKind::Path(p), "Remove path point", None) {
+                        self.status = e.to_string();
+                    }
+                    self.mark_changed();
+                }
                 (Some(_), _) => {}
                 (None, _) => {
-                    if let Some(at) = self.placement_at(index, rect, pos) {
+                    if self.split_path_at(index, rect, pos).is_none()
+                        && let Some(at) = self.placement_at(index, rect, pos)
+                    {
                         self.add_path_point(at);
                     }
                 }
@@ -200,6 +252,12 @@ impl MapCraftApp {
             return true;
         }
         if self.tool == Tool::Path {
+            if let Some((id, i, at)) = self.split_path_at(index, rect, pos) {
+                if let Some(p) = self.session.map.get(id).and_then(|n| path_of(&n.kind)).cloned() {
+                    self.drag = Drag::Path { view: index, grab: Box::new(grab(id, i, Part::Point, false, at, p)) };
+                }
+                return true;
+            }
             let Some(at) = self.placement_at(index, rect, pos) else { return true };
             if let Some((id, i)) = self.add_path_point(at)
                 && let Some(p) = self.session.map.get(id).and_then(|n| path_of(&n.kind)).cloned()
@@ -235,7 +293,11 @@ impl MapCraftApp {
         let size = dvec(rect.size());
         let target = if cam.is_2d() {
             let cursor = cam.plane_point(dvec(pos - rect.min), size);
-            let (snapped, caught) = self.snap_point(index, rect, g.from + (cursor - g.start), &BTreeSet::from([g.path]), &[]);
+            // What is built along the path moves with the point, so its corners must not catch it.
+            let map = &self.session.map;
+            let group = map.get(g.path).and_then(|n| n.parent).filter(|p| mapcraft_engine::generator_path(map, *p) == Some(g.path));
+            let moving = map.subtree(group.unwrap_or(g.path)).into_iter().collect();
+            let (snapped, caught) = self.snap_point(index, rect, g.from + (cursor - g.start), &moving, &[]);
             self.snap_mark = Some((index, snapped, caught));
             snapped
         } else {
@@ -294,7 +356,7 @@ impl MapCraftApp {
         for (id, n) in map.nodes() {
             let Some(p) = path_of(&n.kind).filter(|_| visible.get_or_insert_with(|| map.visible_nodes()).contains(&id)) else { continue };
             let c = if self.session.selection.contains(&self.owner(id)) { SELECTED_EDGE } else { color };
-            for w in p.polyline(24).windows(2) {
+            for w in drawn_line(map, id, p).polyline(24).windows(2) {
                 out.extend([LineVertex::new(w[0], c), LineVertex::new(w[1], c)]);
             }
         }
@@ -387,6 +449,13 @@ impl MapCraftApp {
             }
         }
         inspect::note(ui, Note::Info, "Drag points in any view; Alt+drag a point pulls out its handles.");
+        if self.free_path() == Some(id) {
+            let generators = self.path_generators();
+            let items: Vec<Action> = generators.iter().map(|(_, c)| Action { icon: "road", label: &c.label, tip: &c.menu, enabled: true }).collect();
+            if let Some((plugin, c)) = inspect::actions(ui, &items).and_then(|i| generators.get(i)) {
+                self.convert_path(plugin, c);
+            }
+        }
     }
 
     /// Blender's adjust last operation for a curve group: changing a setting rebuilds it in place.

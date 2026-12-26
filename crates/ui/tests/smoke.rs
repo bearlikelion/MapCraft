@@ -1959,6 +1959,10 @@ fn agents_build_with_the_maps_sdk() {
         r.insert("new".into(), ask("new", json!({"path": path})));
         r.insert("ramp".into(), ask("run_plugin", json!({"plugin": "surfsup", "command": "surf_ramp", "origin": [0, 0, 0], "yaw": 90})));
         r.insert("bad_param".into(), ask("run_plugin", json!({"plugin": "surfsup", "command": "surf_ramp", "params": {"nope": 1}})));
+        let along = json!({"plugin": "surfsup", "command": "surf_ramp_path", "params": {"width": 400, "cap": "Round"}});
+        r.insert("no_path".into(), ask("run_plugin", along.clone()));
+        r.insert("path".into(), ask("create_path", json!({"points": [[0, 4096, 0], [2048, 4096, -128], [4096, 6144, -256]]})));
+        r.insert("along".into(), ask("run_plugin", along));
         r.insert(
             "zone".into(),
             ask(
@@ -1982,12 +1986,15 @@ fn agents_build_with_the_maps_sdk() {
     assert_eq!(r["new"]["sdk"], "surfsup", "a new map keeps the open map's SDK");
     assert!(r["ramp"].get("error").is_none(), "{}", r["ramp"]);
     assert!(r["bad_param"]["error"].as_str().unwrap().contains("no parameter `nope`"));
+    assert!(r["no_path"]["error"].as_str().unwrap().contains("select one path"), "{}", r["no_path"]);
+    assert!(r["along"].get("error").is_none(), "{} {}", r["path"], r["along"]);
     assert!(r["zone"].get("error").is_none(), "{}", r["zone"]);
     assert!(r["validate"].is_array(), "{}", r["validate"]);
     let saved = mapcraft_format::load(&new_map).unwrap();
     let zone = saved.map.nodes().find(|(_, n)| n.kind.entity().is_some_and(|e| e.classname == "zone_start")).map(|(_, n)| n.children[0]).unwrap();
     assert!(saved.map.get(zone).unwrap().kind.brush().unwrap().faces.iter().all(|f| f.material.is_empty()), "SurfsUp zones are triggers");
     assert!(saved.map.nodes().any(|(_, n)| matches!(&n.kind, mapcraft_map::NodeKind::Group(g) if g.generator.is_some())));
+    assert!(saved.map.nodes().any(|(id, _)| mapcraft_engine::generator_path(&saved.map, id).is_some()), "a ramp keeps its path in the file");
 }
 
 fn message(h: &mut Harness<MapCraftApp>, id: mapcraft_map::NodeId) -> Option<String> {
@@ -3058,4 +3065,92 @@ fn a_right_click_on_a_brush_makes_a_zone_over_it() {
     let (last, entity, _) = made(&mut h);
     assert_eq!(entity.classname, "zone_booster", "a row of the scene tree has the menu too");
     assert!(last != id && h.state().node_count_for_test() == before + 2);
+}
+
+#[test]
+fn a_drawn_path_becomes_a_ramp_that_follows_it() {
+    use mapcraft_geom::DVec3;
+    use mapcraft_map::{NodeId, NodeKind, Path};
+    fn path(h: &mut Harness<MapCraftApp>, ramp: NodeId) -> (NodeId, Path) {
+        let map = &h.state_mut().session_for_test().map;
+        let id = mapcraft_engine::generator_path(map, ramp).unwrap();
+        match map.get(id).map(|n| &n.kind) {
+            Some(NodeKind::Path(p)) => (id, p.clone()),
+            other => panic!("{other:?}"),
+        }
+    }
+    /// How far the ramp's nearest corner is from `at`.
+    fn gap(h: &mut Harness<MapCraftApp>, ramp: NodeId, at: DVec3) -> f64 {
+        let map = &h.state_mut().session_for_test().map;
+        let brushes = map.subtree(ramp).into_iter().filter_map(|id| map.get(id)?.kind.brush()?.vertices().ok());
+        brushes.flatten().map(|v| v.truncate().distance(at.truncate())).fold(f64::MAX, f64::min)
+    }
+    let settings = tempfile::tempdir().unwrap();
+    let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdks/surfsup/samples/surf_mapcraft.mcmap");
+    let options = Options { settings_dir: Some(settings.path().to_path_buf()), open: Some(sample.into()), ..Options::default() };
+    let mut h = Harness::builder().with_size(egui::Vec2::new(1600.0, 1000.0)).wgpu().build_eframe(|cc| MapCraftApp::new(cc, options));
+    h.run_steps(3);
+    h.state_mut().run_command_for_test("edit.select_all");
+    h.state_mut().run_command_for_test("edit.delete");
+    let corners = [DVec3::ZERO, DVec3::new(1536.0, 0.0, 0.0), DVec3::new(3072.0, 1024.0, 0.0)];
+    let drawn = h.state_mut().session_for_test().create_path(corners.map(mapcraft_map::PathPoint::corner).to_vec()).unwrap();
+    h.state_mut().run_command_for_test("view.frame_selection");
+    h.run_steps(3);
+    h.get_by_label("Surf Ramp Along Path").click();
+    h.run_steps(3);
+    let ramp = *h.state_mut().session_for_test().selection.first().unwrap();
+    assert_eq!(path(&mut h, ramp).0, drawn, "the path moves into the ramp it makes");
+    // The corner sits half the ramp's width from the line on either side.
+    assert!(gap(&mut h, ramp, corners[1]) < 300.0);
+    assert!(h.query_by_label("Points").is_none(), "the setting that carries the path is not shown");
+
+    let moved = corners[1] - DVec3::Y * 1024.0;
+    assert!(gap(&mut h, ramp, moved) > 700.0);
+    let (from, to) = (h.state().screen_for_test(1, corners[1]), h.state().screen_for_test(1, moved));
+    h.hover_at(from);
+    h.run_steps(1);
+    h.event(Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run_steps(1);
+    for i in 1..=4 {
+        h.hover_at(from + (to - from) * (i as f32 / 4.0));
+        h.run_steps(1);
+    }
+    let held = gap(&mut h, ramp, moved);
+    assert!(held < 300.0, "the ramp follows while the point is still held: {held}");
+    h.event(Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run_steps(2);
+    assert!(path(&mut h, ramp).1.points[1].pos.distance(moved) < 64.0);
+    let next = h.state().start_params_for_test("surfsup", "surf_ramp_path");
+    assert!(next.is_none(), "a ramp along a path is not a shape to place with the Block tool");
+
+    h.state_mut().run_command_for_test("tool.path");
+    h.run_steps(2);
+    let line = path(&mut h, ramp).1.smoothed().polyline(2);
+    let at = h.state().screen_for_test(1, line[1]);
+    let click = |h: &mut Harness<MapCraftApp>, at: Pos2, modifiers: Modifiers| {
+        h.hover_at(at);
+        h.run_steps(1);
+        h.event(Event::ModifiersChanged(modifiers));
+        for pressed in [true, false] {
+            h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers });
+        }
+        h.run_steps(2);
+        h.event(Event::ModifiersChanged(Modifiers::NONE));
+        h.run_steps(1);
+    };
+    click(&mut h, at, Modifiers::NONE);
+    let four = path(&mut h, ramp).1.points;
+    assert!(four.len() == 4 && four[1].pos.distance(line[1]) < 32.0, "a click on the line adds a point there: {four:?}");
+    click(&mut h, at, Modifiers::COMMAND);
+    assert_eq!(path(&mut h, ramp).1.points.len(), 3, "and Ctrl+click takes it out");
+
+    for _ in 0..3 {
+        h.state_mut().run_command_for_test("edit.undo");
+    }
+    h.run_steps(2);
+    assert_eq!(path(&mut h, ramp).1.points[1].pos, corners[1], "one undo per edit");
+    assert!(gap(&mut h, ramp, corners[1]) < 300.0 && gap(&mut h, ramp, moved) > 700.0, "the ramp goes back with its path");
+    h.state_mut().run_command_for_test("edit.undo");
+    h.run_steps(1);
+    assert!(h.state_mut().session_for_test().map.get(ramp).is_none() && h.state_mut().session_for_test().map.get(drawn).is_some());
 }

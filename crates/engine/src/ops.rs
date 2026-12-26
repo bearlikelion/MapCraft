@@ -256,6 +256,19 @@ fn fragments_box(frags: &[mapcraft_format::Fragment]) -> Option<Aabb> {
     out
 }
 
+/// What a copied or generated node holds once moved by `m`, its faces without ids.
+pub(crate) fn placed_kind(frag: &mapcraft_format::Fragment, m: &DMat4, lock: bool) -> Result<NodeKind, EngineError> {
+    let point = matches!(frag.kind, NodeKind::Entity(_)) && frag.children.is_empty();
+    Ok(match transform_kind(frag.kind.clone(), m, lock, point)? {
+        Some(NodeKind::Brush(mut b)) => {
+            b.faces.iter_mut().for_each(|f| f.id = FaceId(0));
+            NodeKind::Brush(b)
+        }
+        Some(k) => k,
+        None => frag.kind.clone(),
+    })
+}
+
 /// Inserts copied or generated nodes under `parent`, moved by `m`, with fresh face ids; returns
 /// the new top-level nodes.
 pub(crate) fn insert_fragments(e: &mut Edit, parent: NodeId, frags: Vec<mapcraft_format::Fragment>, m: &DMat4, lock: bool) -> Result<Vec<NodeId>, EngineError> {
@@ -266,15 +279,7 @@ pub(crate) fn insert_fragments(e: &mut Edit, parent: NodeId, frags: Vec<mapcraft
         if matches!(frag.kind, NodeKind::World(_)) {
             continue;
         }
-        let point = matches!(frag.kind, NodeKind::Entity(_)) && frag.children.is_empty();
-        let kind = match transform_kind(frag.kind.clone(), m, lock, point)? {
-            Some(NodeKind::Brush(mut b)) => {
-                b.faces.iter_mut().for_each(|f| f.id = FaceId(0));
-                NodeKind::Brush(b)
-            }
-            Some(k) => k,
-            None => frag.kind,
-        };
+        let kind = placed_kind(&frag, m, lock)?;
         let id = e.insert(parent, kind)?;
         crate::shader::put_shader(e, id, frag.shader)?;
         if frag.hidden || !frag.tags.is_empty() {

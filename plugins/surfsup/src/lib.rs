@@ -18,6 +18,8 @@ use mapcraft::plugin::types::{Brush, CommandSpec, Entity, Face, Hull, ImporterSp
 wit_bindgen::generate!({ path: "../../wit", world: "scalable-plugin" });
 
 const SHAPES: &[&str] = &["Straight", "Left", "Right", "Up", "Down", "Dip", "Arc", "Spiral", "S-Curve"];
+const CAPS: &[&str] = &["None", "Round", "Point", "Slope", "Undercut"];
+const CLIPS: &[&str] = &["None", "Keep inside", "Cut away"];
 const SKIP: &str = "tools/skip";
 
 struct SurfsUp;
@@ -120,6 +122,35 @@ fn ramp_command() -> CommandSpec {
             ),
             number("lead_in", "Path/Lead in", "A straight run before a curve", 0.0, 65536.0, d.lead_in),
             number("lead_out", "Path/Lead out", "A straight run after a curve", 0.0, 65536.0, d.lead_out),
+            number(
+                "face_angle",
+                "Profile/Face angle",
+                "Slope of the surf face in degrees, which sets the width from the height; 0 uses Width. 45.573 is the flattest that surfs",
+                0.0,
+                89.0,
+                0.0,
+            ),
+            choice("cap", "Ends/Cap", "What closes the ends of the ramp, in place of End slope", CAPS, "None"),
+            number(
+                "cap_length",
+                "Ends/Cap length",
+                "How far a cap reaches; 0 matches the ramp's width, so a round cap keeps the angle of the surf face",
+                0.0,
+                8192.0,
+                d.cap_length,
+            ),
+            choice("cap_place", "Ends/Placement", "Add makes the ramp longer; Cut shapes the ends within its length", &["Add", "Cut"], "Add"),
+            integer("cap_segments", "Ends/Round segments", "Brushes in each quarter turn of a round cap", 1, 64, d.cap_segments as i64),
+            material("cap_material", "Ends/Cap material", "Empty uses the ramp's materials"),
+            choice("clip", "Clip/Clip", "Keep inside leaves only what is within the clip shape; Cut away removes it", CLIPS, "None"),
+            spec(
+                "clip_shape",
+                "Clip/Shape",
+                "Corners of a convex outline over the cross-section, as pairs of across and up from the middle of the base",
+                ParamKind::Text,
+                Value::Text("-416 384, 416 384, 416 512, -416 512".into()),
+            ),
+            toggle("keep_clipped", "Clip/Keep as trim", "Keeps what the clip takes off, in the trim material and without collision", false),
             material("surf_material", "Materials/Surf material", "Empty uses the material picked in the browser"),
             material("side_material", "Materials/Side material", "Empty uses the material picked in the browser"),
             material("bottom_material", "Materials/Bottom material", "Empty uses the side material"),
@@ -148,6 +179,34 @@ fn ramp_command() -> CommandSpec {
             ),
         ],
     }
+}
+
+/// The path settings a drawn path takes the place of.
+const SHAPE_PARAMS: &[&str] = &["shape", "turn", "size", "angle", "rise", "smoothness", "drop", "end_slope", "lead_in", "lead_out"];
+
+/// The Surf Ramp along a path the editor hands over in `path_points`.
+fn path_ramp_command() -> CommandSpec {
+    let mut c = ramp_command();
+    (c.id, c.label, c.menu) = ("surf_ramp_path".into(), "Surf Ramp Along Path".into(), "SurfsUp/Surf Ramp Along Path".into());
+    c.params.retain(|p| !SHAPE_PARAMS.contains(&p.id.as_str()));
+    let help = "Degrees the ramp turns before a new brush starts; above 5 the seams can catch players";
+    c.params.push(number("segment_angle", "Path/Segment angle", help, 1.0, 45.0, ramp::MAX_SEGMENT_DEGREES));
+    c.params.push(spec("path_points", "Path/Points", "The path, which the editor fills in", ParamKind::Text, Value::Text(String::new())));
+    c
+}
+
+/// A path as the editor writes it: points with their two handles, and whether it is a loop.
+fn path_spans(text: &str) -> Option<(Vec<[DVec3; 4]>, bool)> {
+    let path: serde_json::Value = serde_json::from_str(text).ok()?;
+    let at = |p: &serde_json::Value, key: &str| {
+        let v = p.get(key)?;
+        Some(DVec3::new(v.get(0)?.as_f64()?, v.get(1)?.as_f64()?, v.get(2)?.as_f64()?))
+    };
+    let points = path.get("points")?.as_array()?.iter().map(|p| Some([at(p, "in")?, at(p, "pos")?, at(p, "out")?])).collect::<Option<Vec<_>>>()?;
+    let closed = path.get("closed").and_then(serde_json::Value::as_bool).unwrap_or(false) && points.len() > 1;
+    let next = points.iter().cycle().skip(1);
+    let spans = if closed { points.len() } else { points.len().saturating_sub(1) };
+    Some((points.iter().zip(next).take(spans).map(|(a, b)| [a[1], a[2], b[0], b[1]]).collect(), closed))
 }
 
 fn bhop_command() -> CommandSpec {
@@ -194,13 +253,13 @@ fn pick<T: Copy>(options: &[&str], values: &[T], chosen: &str) -> T {
 }
 
 fn ramp_settings(p: &Params) -> ramp::Ramp {
-    use ramp::{Shape, Style, Surf, Turn};
+    use ramp::{Cap, Clip, Shape, Style, Surf, Turn};
+    let drawn = matches!(p.get("path_points"), Some(Value::Text(_)));
+    let shapes = [Shape::Straight, Shape::Left, Shape::Right, Shape::Up, Shape::Down, Shape::Dip, Shape::Arc, Shape::Spiral, Shape::SCurve];
+    let (path, closed) = path_spans(p.text("path_points")).unwrap_or_default();
+    let (face, height) = (p.num("face_angle", 0.0).min(89.0), p.num("height", 512.0));
     ramp::Ramp {
-        shape: pick(
-            SHAPES,
-            &[Shape::Straight, Shape::Left, Shape::Right, Shape::Up, Shape::Down, Shape::Dip, Shape::Arc, Shape::Spiral, Shape::SCurve],
-            p.text("shape"),
-        ),
+        shape: if drawn { Shape::Path } else { pick(SHAPES, &shapes, p.text("shape")) },
         turn: pick(&["Right", "Left"], &[Turn::Right, Turn::Left], p.text("turn")),
         size: p.num("size", 1024.0),
         angle: p.num("angle", 90.0),
@@ -209,8 +268,8 @@ fn ramp_settings(p: &Params) -> ramp::Ramp {
         smoothness: p.int("smoothness", 16).clamp(3, 256) as usize,
         style: pick(&["Wedge", "Thin"], &[Style::Wedge, Style::Thin], p.text("style")),
         surf: pick(&["Left", "Right", "Both", "Inside"], &[Surf::Left, Surf::Right, Surf::Both, Surf::Inside], p.text("surf")),
-        width: p.num("width", 416.0),
-        height: p.num("height", 512.0),
+        width: if face > 0.0 { height / face.to_radians().tan() } else { p.num("width", 416.0) },
+        height,
         tip: p.num("tip", 64.0),
         thickness: p.num("thickness", 64.0),
         drop: p.num("drop", 0.0),
@@ -222,6 +281,16 @@ fn ramp_settings(p: &Params) -> ramp::Ramp {
         trim_top: p.num("trim_top", 0.0),
         trim_bottom: p.num("trim_bottom", 0.0),
         trim_depth: p.num("trim_depth", 1.0),
+        path,
+        closed,
+        segment_angle: p.num("segment_angle", ramp::MAX_SEGMENT_DEGREES),
+        cap: pick(CAPS, &[Cap::None, Cap::Round, Cap::Point, Cap::Slope, Cap::Undercut], p.text("cap")),
+        cap_length: p.num("cap_length", 0.0),
+        cap_cut: p.text("cap_place") == "Cut",
+        cap_segments: p.int("cap_segments", 6).clamp(1, 64) as usize,
+        clip: pick(CLIPS, &[Clip::None, Clip::Keep, Clip::Cut], p.text("clip")),
+        clip_shape: ramp::outline(p.text("clip_shape")).unwrap_or_default(),
+        keep_clipped: p.flag("keep_clipped"),
     }
 }
 
@@ -233,16 +302,27 @@ fn surf_ramp(p: &Params) -> Result<Output, String> {
     if face < ramp::SURF_MIN_ANGLE {
         host::log(&format!("The surf face is {face:.1} degrees; under {} degrees is walkable floor, not surfable.", ramp::SURF_MIN_ANGLE));
     }
-    if r.shape != Shape::Straight {
+    if r.shape == Shape::Path {
+        let turn = ramp::sharpest_joint(&r);
+        if turn > ramp::MAX_SEGMENT_DEGREES * ramp::JOINT_SLACK {
+            host::log(&format!(
+                "The ramp turns {turn:.1} degrees between two pieces; above 5 the seams can catch players, so lower the segment angle or round the path's sharp corners."
+            ));
+        }
+    } else if r.shape != Shape::Straight {
         let step = r.angle / r.smoothness as f64;
         if step > ramp::MAX_SEGMENT_DEGREES {
             let needed = (r.angle / ramp::MAX_SEGMENT_DEGREES).ceil();
             host::log(&format!("Each segment turns {step:.1} degrees; above 5 the seams can catch players, so use at least {needed} segments."));
         }
     }
+    if r.cap != ramp::Cap::None && ramp::is_closed(&r) {
+        host::log("The ramp is a loop, so it has no ends to cap.");
+    }
     let (surf, side) = (p.text("surf_material"), p.text("side_material"));
     let or_side = |id: &str| if p.text(id).is_empty() { side } else { p.text(id) };
     let (bottom, trim) = (or_side("bottom_material"), or_side("trim_material"));
+    let cap = p.text("cap_material");
     let scale = p.num("uv_scale", 1.0);
     let skip_hidden = p.flag("skip_hidden");
     let axis = |(a, offset): ramp::UvAxis| TexAxis { axis: v(a.normalize_or_zero()), offset: offset / scale, scale: scale / a.length().max(1e-9) };
@@ -266,7 +346,13 @@ fn surf_ramp(p: &Params) -> Result<Output, String> {
             .collect();
         Brush::Faces(faces)
     };
-    let brushes = ramp::build(&r)?.into_iter().map(|piece| brush(piece, [surf, side, bottom])).collect();
+    let brushes = ramp::build(&r)?
+        .into_iter()
+        .map(|piece| {
+            let own = if piece.cap && !cap.is_empty() { [cap; 3] } else { [surf, side, bottom] };
+            brush(piece, own)
+        })
+        .collect();
     let strips: Vec<Brush> = ramp::trim(&r)?.into_iter().map(|piece| brush(piece, [trim; 3])).collect();
     // Trim is drawn but never collides, so it cannot catch players.
     let entities = if strips.is_empty() {
@@ -346,7 +432,7 @@ impl Guest for SurfsUp {
             id: "surfsup".into(),
             name: "SurfsUp".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            commands: vec![ramp_command(), bhop_command()],
+            commands: vec![ramp_command(), path_ramp_command(), bhop_command()],
             materials: false,
             importers: vec![
                 ImporterSpec {
@@ -367,7 +453,7 @@ impl Guest for SurfsUp {
     fn run_command(id: String, params: Vec<Param>, _context: Context) -> Result<Output, String> {
         let p = Params(params);
         match id.as_str() {
-            "surf_ramp" => surf_ramp(&p),
+            "surf_ramp" | "surf_ramp_path" => surf_ramp(&p),
             "bhop" => Ok(bhop(&p)),
             other => Err(format!("unknown command {other}")),
         }
@@ -419,10 +505,12 @@ impl Guest for SurfsUp {
 impl exports::mapcraft::plugin::resize::Guest for SurfsUp {
     fn scale_params(command: String, params: Vec<Param>, scale: Vec3) -> Option<Vec<Param>> {
         let s = DVec3::new(scale.x, scale.y, scale.z);
-        if command != "surf_ramp" || !s.is_finite() || s.min_element() <= 0.0 {
+        if !["surf_ramp", "surf_ramp_path"].contains(&command.as_str()) || !s.is_finite() || s.min_element() <= 0.0 {
             return None;
         }
-        let r = ramp::scaled(&ramp_settings(&Params(params)), s);
+        let params = Params(params);
+        let face = params.num("face_angle", 0.0);
+        let r = ramp::scaled(&ramp_settings(&params), s);
         let lengths = [
             ("size", r.size),
             ("rise", r.rise),
@@ -439,8 +527,15 @@ impl exports::mapcraft::plugin::resize::Guest for SurfsUp {
             ("trim_top", r.trim_top),
             ("trim_bottom", r.trim_bottom),
             ("trim_depth", r.trim_depth),
+            ("cap_length", r.cap_length),
+            ("face_angle", if face > 0.0 { ramp::slope_angle(r.width, r.height) } else { 0.0 }),
         ];
-        Some(lengths.into_iter().map(|(id, n)| Param { id: id.into(), value: Value::Number(n) }).collect())
+        let mut fitted: Vec<Param> = lengths.into_iter().map(|(id, n)| Param { id: id.into(), value: Value::Number(n) }).collect();
+        if !r.clip_shape.is_empty() {
+            let corners: Vec<String> = r.clip_shape.iter().map(|p| format!("{} {}", p.x, p.y)).collect();
+            fitted.push(Param { id: "clip_shape".into(), value: Value::Text(corners.join(", ")) });
+        }
+        Some(fitted)
     }
 }
 
@@ -452,6 +547,21 @@ mod tests {
 
     fn run(values: &[(&str, Value)]) -> Output {
         bhop(&Params(values.iter().map(|(id, value)| Param { id: (*id).into(), value: value.clone() }).collect()))
+    }
+
+    #[test]
+    fn paths_come_in_as_the_editor_writes_them() {
+        let point = |x: f64| format!(r#"{{"pos":[{x},0,0],"in":[{},0,0],"out":[{},0,8]}}"#, x - 1.0, x + 1.0);
+        let text = |closed: bool| format!(r#"{{"points":[{},{}],"closed":{closed}}}"#, point(0.0), point(64.0));
+        let (spans, closed) = path_spans(&text(false)).unwrap();
+        assert_eq!((spans, closed), (vec![[DVec3::ZERO, DVec3::new(1.0, 0.0, 8.0), DVec3::new(63.0, 0.0, 0.0), DVec3::new(64.0, 0.0, 0.0)]], false));
+        assert_eq!(path_spans(&text(true)).unwrap().0.len(), 2, "a loop comes back to its first point");
+        for bad in ["", "[]", "{}", r#"{"points":[{"pos":[0,0]}]}"#, r#"{"points":7}"#] {
+            assert!(path_spans(bad).is_none(), "{bad}");
+        }
+        assert_eq!(path_spans(r#"{"points":[],"closed":true}"#), Some((Vec::new(), false)));
+        let ids: Vec<String> = path_ramp_command().params.into_iter().map(|p| p.id).collect();
+        assert!(ids.contains(&"width".into()) && ids.contains(&"path_points".into()) && !ids.contains(&"shape".into()));
     }
 
     #[test]

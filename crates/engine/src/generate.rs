@@ -2,14 +2,68 @@ use std::collections::BTreeSet;
 
 use mapcraft_format::Fragment;
 use mapcraft_geom::{DMat4, DVec3};
-use mapcraft_map::{Changes, Generator, Group, NodeId, NodeKind};
+use mapcraft_map::{Changes, Edit, Generator, Group, Map, NodeId, NodeKind, Path};
 
-use crate::ops::insert_fragments;
+use crate::ops::{insert_fragments, placed_kind};
 use crate::{EngineError, Session};
 
 /// Where a generator's output goes.
 pub fn generator_transform(g: &Generator) -> DMat4 {
     crate::prefab::placement(g.origin, g.angles) * g.stretch.as_deref().map_or(DMat4::IDENTITY, |s| DMat4::from_mat3(*s))
+}
+
+/// The text parameter a generator is given its path in: a [`Path`] as JSON, corners rounded, in the generator's own space.
+pub const PATH_PARAM: &str = "path_points";
+
+/// The path generator group `group` is built along: the one inside it.
+pub fn generator_path(map: &Map, group: NodeId) -> Option<NodeId> {
+    let node = map.get(group)?;
+    let NodeKind::Group(Group { generator: Some(g), .. }) = &node.kind else { return None };
+    g.params.get(PATH_PARAM)?;
+    node.children.iter().copied().find(|c| map.get(*c).is_some_and(|n| matches!(n.kind, NodeKind::Path(_))))
+}
+
+/// `generator` with its path parameter set to follow `path`.
+pub fn along_path(mut generator: Generator, path: &Path) -> Generator {
+    let local = path.smoothed().transformed(&generator_transform(&generator).inverse());
+    if let (Some(params), Ok(text)) = (generator.params.as_object_mut(), serde_json::to_string(&local)) {
+        params.insert(PATH_PARAM.into(), text.into());
+    }
+    generator
+}
+
+/// Whether both generators follow the same path, but for rounding.
+fn same_path(a: &Generator, b: &Generator) -> bool {
+    let path = |g: &Generator| g.params.get(PATH_PARAM).and_then(|v| v.as_str()).and_then(|s| serde_json::from_str::<Path>(s).ok());
+    let near = |a: DVec3, b: DVec3| a.abs_diff_eq(b, 1e-4);
+    path(a).zip(path(b)).is_some_and(|(a, b)| {
+        a.closed == b.closed
+            && a.points.len() == b.points.len()
+            && a.points.iter().zip(&b.points).all(|(p, q)| near(p.pos, q.pos) && near(p.handle_in, q.handle_in) && near(p.handle_out, q.handle_out))
+    })
+}
+
+/// Whether `frags` are the brushes and brush entities `ids` already are, so a rebuild can change those in place.
+fn same_nodes(map: &Map, ids: &[NodeId], frags: &[Fragment]) -> bool {
+    ids.len() == frags.len()
+        && ids.iter().zip(frags).all(|(id, f)| {
+            map.get(*id).is_some_and(|n| match (&n.kind, &f.kind) {
+                (NodeKind::Brush(_), NodeKind::Brush(_)) => true,
+                (NodeKind::Entity(_), NodeKind::Entity(_)) => same_nodes(map, &n.children, &f.children),
+                _ => false,
+            })
+        })
+}
+
+/// Gives `ids` the contents of `frags`; keeping the nodes lets a view redraw them alone.
+fn rewrite(e: &mut Edit, ids: &[NodeId], frags: &[Fragment], m: &DMat4) -> Result<(), EngineError> {
+    for (id, f) in ids.iter().zip(frags) {
+        e.set_kind(*id, placed_kind(f, m, true)?)?;
+        crate::shader::put_shader(e, *id, f.shader.clone())?;
+        let children = e.node(*id).map(|n| n.children.clone()).unwrap_or_default();
+        rewrite(e, &children, &f.children, m)?;
+    }
+    Ok(())
 }
 
 impl Session {
@@ -66,6 +120,38 @@ impl Session {
         Ok(group)
     }
 
+    /// Like [`Session::create_generator`] for output built along `path`, which moves into the group and keeps shaping it.
+    pub fn create_along_path(&mut self, path: NodeId, name: &str, generator: Generator, frags: Vec<Fragment>) -> Result<NodeId, EngineError> {
+        let parent = self.map.get(path).and_then(|n| n.parent).ok_or(mapcraft_map::EditError::Missing(path))?;
+        if generator_path(&self.map, parent) == Some(path) {
+            return Err(EngineError::Refused("this path already has one; duplicate the path for another"));
+        }
+        let m = generator_transform(&generator);
+        let mut e = self.map.edit();
+        let group = e.insert(parent, NodeKind::Group(Group { name: name.into(), generator: Some(generator), ..Group::default() }))?;
+        e.reparent(path, group, None)?;
+        insert_fragments(&mut e, group, frags, &m, true)?;
+        let c = e.finish();
+        self.apply(&format!("Create {name}"), c);
+        self.selection = BTreeSet::from([group]);
+        Ok(group)
+    }
+
+    /// `generator` following the path inside `group`, when there is one.
+    pub fn follow_path(&self, group: NodeId, generator: Generator) -> Generator {
+        match generator_path(&self.map, group).and_then(|p| self.map.get(p)).map(|n| &n.kind) {
+            Some(NodeKind::Path(p)) => along_path(generator, p),
+            _ => generator,
+        }
+    }
+
+    /// The generator a group in [`Session::repathed`] needs to follow its path again; `None` when it still does.
+    pub fn repath(&self, group: NodeId) -> Option<Generator> {
+        let NodeKind::Group(Group { generator: Some(g), .. }) = &self.map.get(group)?.kind else { return None };
+        let new = self.follow_path(group, g.clone());
+        (!same_path(g, &new)).then_some(new)
+    }
+
     /// Replaces a generator group's contents with new output for `generator`'s parameters.
     pub fn regenerate(&mut self, group: NodeId, generator: Generator, frags: Vec<Fragment>, coalesce: Option<&str>) -> Result<(), EngineError> {
         let c = self.regeneration(group, generator, frags)?;
@@ -73,7 +159,7 @@ impl Session {
         Ok(())
     }
 
-    /// Like [`Session::regenerate`] for a group in [`Session::stretched`], as part of the edit that stretched it.
+    /// Like [`Session::regenerate`] for a group in [`Session::stretched`] or [`Session::repathed`], as part of the edit that put it there.
     pub fn refit(&mut self, group: NodeId, generator: Generator, frags: Vec<Fragment>) -> Result<(), EngineError> {
         let c = self.regeneration(group, generator, frags)?;
         self.amend("Edit generator", c);
@@ -85,12 +171,17 @@ impl Session {
         let mut e = self.map.edit();
         let NodeKind::Group(mut g) = node.kind.clone() else { return Ok(e.finish()) };
         let m = generator_transform(&generator);
-        for child in &node.children {
-            e.remove(*child)?;
-        }
         g.generator = Some(generator);
         e.set_kind(group, NodeKind::Group(g))?;
-        insert_fragments(&mut e, group, frags, &m, true)?;
+        let old: Vec<NodeId> = node.children.iter().copied().filter(|c| !self.map.get(*c).is_some_and(|n| matches!(n.kind, NodeKind::Path(_)))).collect();
+        if same_nodes(&self.map, &old, &frags) {
+            rewrite(&mut e, &old, &frags, &m)?;
+        } else {
+            for child in old {
+                e.remove(child)?;
+            }
+            insert_fragments(&mut e, group, frags, &m, true)?;
+        }
         Ok(e.finish())
     }
 }
@@ -161,6 +252,57 @@ mod tests {
         assert!(near(bounds(&s, group), turned.min, turned.max), "and so does a tilt");
     }
 
+    /// A generator built along a path moves with it, keeps it through rebuilds and asks for a new one only when the path changed shape.
+    #[test]
+    fn a_path_shapes_the_generator_it_is_in() {
+        use mapcraft_map::PathPoint;
+        let mut s = Session::default();
+        let corners = [DVec3::splat(64.0), DVec3::new(1064.0, 64.0, 64.0), DVec3::new(2064.0, 1064.0, 0.0)];
+        let path = s.create_path(corners.map(PathPoint::corner).to_vec()).unwrap();
+        let line = |s: &Session| match &s.map.get(path).unwrap().kind {
+            NodeKind::Path(p) => p.clone(),
+            _ => panic!(),
+        };
+        let g = Generator {
+            plugin: "surfsup".into(),
+            command: "surf_ramp_path".into(),
+            params: json!({"width": 416}),
+            origin: corners[0],
+            angles: DVec3::ZERO,
+            stretch: None,
+        };
+        let group = s.create_along_path(path, "Ramp", along_path(g.clone(), &line(&s)), block(32.0)).unwrap();
+        assert_eq!((s.map.get(group).unwrap().children.len(), s.map.get(path).unwrap().parent), (2, Some(group)));
+        let given = |s: &Session| serde_json::from_str::<Path>(generator(s, group).params[PATH_PARAM].as_str().unwrap()).unwrap();
+        assert_eq!(given(&s).points[0].pos, DVec3::ZERO, "the path comes in the generator's own space");
+        assert!(given(&s).points[1].handle_out != given(&s).points[1].pos, "and with its corners rounded");
+        assert!(s.create_along_path(path, "Ramp", g, Vec::new()).is_err(), "one path shapes one generator");
+
+        s.repathed.clear();
+        s.selection = BTreeSet::from([group]);
+        s.translate_selection(DVec3::new(0.0, 0.0, 512.0), None).unwrap();
+        s.rotate_selection(DVec3::Z, 37.0).unwrap();
+        assert_eq!(s.repathed, BTreeSet::from([group]));
+        assert!(s.repath(group).is_none(), "moving and turning the whole group is not a new path");
+
+        let mut bent = line(&s);
+        bent.points[2] = PathPoint::corner(bent.points[2].pos + DVec3::Y * 500.0);
+        s.set_kind(path, NodeKind::Path(bent.clone()), "Edit path", Some("drag-path")).unwrap();
+        let old = given(&s);
+        let new = s.repath(group).unwrap();
+        s.refit(group, new, block(64.0)).unwrap();
+        assert!(s.repath(group).is_none() && given(&s) != old);
+        assert_eq!((line(&s), s.map.get(group).unwrap().children.len()), (bent, 2), "the path outlives the rebuild");
+        let there = generator_transform(&generator(&s, group)).transform_point3(given(&s).points[2].pos);
+        assert!(there.abs_diff_eq(line(&s).points[2].pos, 1e-6), "a turned generator still lands on its path");
+        s.undo();
+        assert!(given(&s) == old && s.repath(group).is_none(), "one undo takes back the path and what follows it");
+        s.undo();
+        s.undo();
+        s.undo();
+        assert_eq!((s.map.get(group).is_none(), line(&s).points[0].pos), (true, corners[0]), "and then the path is its own again");
+    }
+
     /// An import's `worldspawn` fills in the world's keys without replacing the open map's own.
     #[test]
     fn imports_give_the_world_their_keys() {
@@ -210,6 +352,21 @@ mod tests {
         assert_eq!(s.map.get(group).unwrap().children.len(), 1);
         s.undo();
         assert_eq!(bounds(&s, group).size(), DVec3::splat(32.0), "a run of edits undoes in one step");
+
+        let children = |s: &Session| s.map.get(group).unwrap().children.clone();
+        let tied = |n: usize| {
+            let mut out = block(16.0);
+            out.push(Fragment::new(NodeKind::Entity(mapcraft_map::Entity::new("func_illusionary")), vec![block(8.0).remove(0); n]));
+            out
+        };
+        s.regenerate(group, generator(&s, group), tied(2), None).unwrap();
+        let before = children(&s);
+        s.regenerate(group, generator(&s, group), tied(2), None).unwrap();
+        assert_eq!(children(&s), before, "output of the same makeup changes its nodes in place");
+        s.regenerate(group, generator(&s, group), tied(3), None).unwrap();
+        assert!(children(&s).iter().all(|c| !before.contains(c)), "and new nodes come when it does not fit");
+        assert_eq!(s.map.subtree(group).len(), 6);
+        (0..3).for_each(|_| assert!(s.undo()));
 
         let ids = s.insert_output("Run", block(16.0), DVec3::splat(8.0)).unwrap();
         assert_eq!(s.map.get(ids[0]).unwrap().kind.brush().unwrap().bounds().unwrap().min, DVec3::splat(8.0));

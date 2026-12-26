@@ -216,6 +216,22 @@ A slash in a parameter's label puts it under a heading: `Trim/Depth` is **Depth*
 - Material parameters without a heading go under **Materials**.
 - A heading named after an option of a choice parameter, such as `Spiral`, shows only while that option is picked.
 
+### Follow a path
+
+A generator can build along a path the user draws.
+
+1. Give the command a text parameter with the id `path_points`.
+2. Read the path from it: `{"points": [{"pos": [x, y, z], "in": [x, y, z], "out": [x, y, z]}], "closed": false}`.
+   Each pair of neighboring points is a cubic Bezier span: `pos`, `out` of the first, then `in`, `pos` of the second.
+   A `closed` path has one more span, from the last point back to the first.
+
+The editor offers such a command on a selected path instead of among the Block tool's shapes, and does not show the parameter.
+The points are in the generator's own space, with sharp corners already rounded.
+The path moves into the group, and the command runs again whenever the path changes, also during a drag, so keep it fast.
+When it returns an error, the group keeps its last output.
+
+The SurfsUp plugin's Surf Ramp Along Path is a complete example.
+
 ### Follow a resize
 
 Resizing a generator group stretches its output, and the group keeps that stretch through every rebuild.

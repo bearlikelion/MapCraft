@@ -91,6 +91,8 @@ From then on it no longer follows the path.
 ### Paths
 
 - Click a point without dragging for a sharp corner.
+- With the Path tool, click the line to add a point there, and `Ctrl+click` a point to remove it.
+- [Surf ramps](surf.md#draw-your-own-ramp) can follow a path too.
 - Click the first point, which is green, to close the path into a loop.
 - With the path selected, drag a round handle to bend the line, or hold `Alt` and drag a square point to turn a corner into a bend.
 - In a flat view, points lie at the depth of the last block you drew.

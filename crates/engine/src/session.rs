@@ -150,6 +150,8 @@ pub struct Session {
     pub notice: Option<String>,
     /// Stretched generator groups the last transform touched, for the editor to fold into their parameters with [`Session::refit`].
     pub stretched: BTreeSet<NodeId>,
+    /// Generator groups whose path an edit wrote, for the editor to build again with [`Session::repath`] and [`Session::refit`].
+    pub repathed: BTreeSet<NodeId>,
     /// The mesh of the one selected prop that transforms move instead of the prop, which the editor sets from the prop's model.
     pub mesh: Option<MeshFrame>,
     /// Nodes written since [`Session::take_touched`]; `None` when tags or cordons changed too, and until it is first taken.
@@ -197,6 +199,7 @@ impl Session {
             heightmap: None,
             notice: None,
             stretched: BTreeSet::new(),
+            repathed: BTreeSet::new(),
             mesh: None,
             touched: None,
             reshaped: BTreeSet::new(),
@@ -328,6 +331,9 @@ impl Session {
             both.merge(inverse);
             inverse = both;
         }
+        let map = &self.map;
+        let parent = |id: &NodeId| map.get(*id).filter(|n| matches!(n.kind, NodeKind::Path(_)))?.parent;
+        self.repathed.extend(inverse.nodes.keys().filter_map(parent).filter(|g| crate::generator_path(map, *g).is_some()));
         inverse
     }
 
@@ -370,6 +376,7 @@ impl Session {
     pub fn cancel_coalesce(&mut self, key: &str) -> bool {
         self.paint_stroke = None;
         self.stretched.clear();
+        self.repathed.clear();
         let mut cancelled = false;
         while self.undo.last().is_some_and(|t| t.coalesce.as_deref() == Some(key)) {
             let Some(t) = self.undo.pop() else { break };
@@ -385,6 +392,7 @@ impl Session {
     pub fn undo(&mut self) -> bool {
         self.paint_stroke = None;
         self.stretched.clear();
+        self.repathed.clear();
         self.heightmap = None;
         let Some(t) = self.undo.pop() else { return false };
         let inverse = self.write(t.inverse);
@@ -397,6 +405,7 @@ impl Session {
     pub fn redo(&mut self) -> bool {
         self.paint_stroke = None;
         self.stretched.clear();
+        self.repathed.clear();
         self.heightmap = None;
         let Some(t) = self.redo.pop() else { return false };
         let inverse = self.write(t.inverse);

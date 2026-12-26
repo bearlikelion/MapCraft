@@ -3,13 +3,17 @@
 //! are map units, the path starts at the origin heading -X with Z up.
 
 use glam::{DAffine3, DVec2, DVec3};
+use mapcraft_geom::curve::{self, Measured, Sample, Span};
 
 const EPSILON: f64 = 1e-6;
 /// How far a face's fourth corner may sit off the plane of the other three before it is split.
 const TWIST: f64 = 1e-3;
 const BANK_EASE_FRACTION: f64 = 0.2;
 pub const SURF_MIN_ANGLE: f64 = 45.573;
+/// How far past the segment angle two pieces of a drawn bend may meet, since its curve tightens within a piece.
+pub const JOINT_SLACK: f64 = 1.3;
 const CURVED_SEGMENTS_MIN: usize = 3;
+const MAX_PIECES: usize = 4096;
 /// Degrees of turn per curve segment above which seams start to catch players.
 pub const MAX_SEGMENT_DEGREES: f64 = 5.0;
 
@@ -39,12 +43,36 @@ pub enum Shape {
     Arc,
     Spiral,
     SCurve,
+    /// Along [`Ramp::path`].
+    Path,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Turn {
     Right,
     Left,
+}
+
+/// What closes the ends of an open ramp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cap {
+    None,
+    /// The surf face turns around the end.
+    Round,
+    /// The end narrows to a nose.
+    Point,
+    /// The end leans out toward its base, or toward its top.
+    Slope,
+    Undercut,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clip {
+    None,
+    /// Only what is inside the clip shape stays.
+    Keep,
+    /// What is inside the clip shape goes.
+    Cut,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +114,23 @@ pub struct Ramp {
     pub trim_bottom: f64,
     /// How far trim stands off the surf face.
     pub trim_depth: f64,
+    /// The line a path ramp's base is centered on, and whether it ends where it starts.
+    pub path: Vec<Span>,
+    pub closed: bool,
+    /// Most degrees a path ramp turns within one piece.
+    pub segment_angle: f64,
+    pub cap: Cap,
+    /// How far a cap reaches; 0 matches the cross-section's width, so a round one keeps the surf angle.
+    pub cap_length: f64,
+    /// Takes the caps' room from the ramp instead of adding it.
+    pub cap_cut: bool,
+    /// Pieces in each quarter turn of a round cap.
+    pub cap_segments: usize,
+    pub clip: Clip,
+    /// A convex outline over the cross-section, counter-clockwise.
+    pub clip_shape: Vec<DVec2>,
+    /// Keeps what the clip takes off, as trim.
+    pub keep_clipped: bool,
 }
 
 impl Default for Ramp {
@@ -113,6 +158,16 @@ impl Default for Ramp {
             trim_top: 0.0,
             trim_bottom: 0.0,
             trim_depth: 1.0,
+            path: Vec::new(),
+            closed: false,
+            segment_angle: MAX_SEGMENT_DEGREES,
+            cap: Cap::None,
+            cap_length: 0.0,
+            cap_cut: false,
+            cap_segments: 6,
+            clip: Clip::None,
+            clip_shape: Vec::new(),
+            keep_clipped: false,
         }
     }
 }
@@ -139,6 +194,8 @@ impl Face {
 /// One brush, as the faces that bound it.
 pub struct Piece {
     pub faces: Vec<Face>,
+    /// Part of a cap on the ramp's end.
+    pub cap: bool,
 }
 
 /// The surfable line across the cross-section, including any flat ridge or trough floor.
@@ -288,8 +345,66 @@ fn trim_parts(r: &Ramp) -> Vec<Vec<DVec2>> {
     parts
 }
 
+/// The part of convex, counter-clockwise `part` left of the line from `a` to `b`.
+fn left_of(part: &[DVec2], a: DVec2, b: DVec2) -> Option<Vec<DVec2>> {
+    let dir = (b - a).normalize_or_zero();
+    let side = |p: DVec2| dir.perp_dot(p - a);
+    let mut out = Vec::new();
+    for (i, &p) in part.iter().enumerate() {
+        let q = part[(i + 1) % part.len()];
+        let (sp, sq) = (side(p), side(q));
+        if sp >= -EPSILON {
+            out.push(p);
+        }
+        if (sp > EPSILON && sq < -EPSILON) || (sp < -EPSILON && sq > EPSILON) {
+            out.push(p.lerp(q, sp / (sp - sq)));
+        }
+    }
+    let out = close(out);
+    (out.len() >= 3 && signed_area(&out) > 1e-3).then_some(out)
+}
+
+/// Convex `parts` split into what lies inside convex `shape` and what lies outside, as convex parts.
+fn split(parts: &[Vec<DVec2>], shape: &[DVec2]) -> [Vec<Vec<DVec2>>; 2] {
+    let (mut inside, mut outside) = (Vec::new(), Vec::new());
+    for part in parts {
+        let mut rest = Some(part.clone());
+        for (i, &a) in shape.iter().enumerate() {
+            let b = shape[(i + 1) % shape.len()];
+            let Some(p) = rest else { break };
+            outside.extend(left_of(&p, b, a));
+            rest = left_of(&p, a, b);
+        }
+        inside.extend(rest);
+    }
+    [inside, outside]
+}
+
+/// `parts` as the clip leaves them, and what it takes off.
+fn clipped(r: &Ramp, parts: Vec<Vec<DVec2>>) -> [Vec<Vec<DVec2>>; 2] {
+    let [inside, outside] = match r.clip {
+        Clip::None => return [parts, Vec::new()],
+        _ => split(&parts, &r.clip_shape),
+    };
+    if r.clip == Clip::Keep { [inside, outside] } else { [outside, inside] }
+}
+
+/// An outline as typed, such as `0 0, 64 0, 64 64`, when it is convex.
+pub fn outline(text: &str) -> Option<Vec<DVec2>> {
+    let numbers = text.split(|c: char| c == ',' || c.is_whitespace()).filter(|t| !t.is_empty()).map(|t| t.parse().ok());
+    let numbers: Vec<f64> = numbers.collect::<Option<_>>()?;
+    let points = close(numbers.chunks(2).map(|c| Some(DVec2::new(*c.first()?, *c.get(1)?)).filter(|p| p.is_finite())).collect::<Option<_>>()?);
+    let behind = |a: DVec2, b: DVec2| points.iter().all(|p| (b - a).normalize_or_zero().perp_dot(*p - a) >= -EPSILON);
+    let edges = points.iter().zip(points.iter().cycle().skip(1));
+    (signed_area(&points) > EPSILON && edges.into_iter().all(|(a, b)| behind(*a, *b))).then_some(points)
+}
+
+/// Whether the edge from `a` to `b` lies on a segment of `line`.
 fn on_line(a: DVec2, b: DVec2, line: &[DVec2]) -> bool {
-    line.windows(2).any(|w| (same(a, w[0]) && same(b, w[1])) || (same(a, w[1]) && same(b, w[0])))
+    line.windows(2).any(|w| {
+        let (d, len) = ((w[1] - w[0]).normalize_or_zero(), w[0].distance(w[1]));
+        [a, b].iter().all(|p| d.perp_dot(*p - w[0]).abs() < 1e-4 && (-1e-4..=len + 1e-4).contains(&d.dot(*p - w[0])))
+    })
 }
 
 fn edge_slot(a: DVec2, b: DVec2, line: &[DVec2]) -> Slot {
@@ -302,11 +417,12 @@ fn edge_slot(a: DVec2, b: DVec2, line: &[DVec2]) -> Slot {
     }
 }
 
-pub fn is_closed(shape: Shape, angle: f64, rise: f64) -> bool {
-    if matches!(shape, Shape::Straight | Shape::SCurve) || (angle - 360.0).abs() > EPSILON {
-        return false;
+pub fn is_closed(r: &Ramp) -> bool {
+    match r.shape {
+        Shape::Path => r.closed,
+        Shape::Straight | Shape::SCurve => false,
+        _ => (r.angle - 360.0).abs() <= EPSILON && (r.shape != Shape::Spiral || r.rise.abs() < EPSILON),
     }
-    shape != Shape::Spiral || rise.abs() < EPSILON
 }
 
 fn translation(x: f64, y: f64, z: f64) -> DAffine3 {
@@ -371,10 +487,12 @@ pub fn scaled(r: &Ramp, s: DVec3) -> Ramp {
     // A slab's depth across its slope scales with the cross-section's area over the slope's length.
     let depth = across * up * slope.length() / stretched.max(EPSILON);
     let down_slope = stretched / slope.length().max(EPSILON);
+    // Caps as long as the ramp is wide grow with the width, so the rest of a straight ramp makes up the length.
+    let caps = if r.shape == Shape::Straight && r.cap != Cap::None && !r.cap_cut && r.cap_length <= EPSILON { 2.0 * cap_width(r) } else { 0.0 };
     // Settings this shape and style ignore stay as they are.
     let used = |yes: bool, k: f64| if yes { k } else { 1.0 };
     Ramp {
-        size: r.size * along,
+        size: ((r.size + caps) * along - caps * across).max(0.0),
         gap: r.gap * along,
         end_slope: r.end_slope * used(r.shape == Shape::Straight, along),
         lead_in: r.lead_in * along,
@@ -389,6 +507,8 @@ pub fn scaled(r: &Ramp, s: DVec3) -> Ramp {
         trim_top: r.trim_top * down_slope,
         trim_bottom: r.trim_bottom * down_slope,
         trim_depth: r.trim_depth * depth,
+        cap_length: r.cap_length * along,
+        clip_shape: r.clip_shape.iter().map(|p| *p * DVec2::new(across, up)).collect(),
         ..r.clone()
     }
 }
@@ -408,11 +528,94 @@ fn frame(r: &Ramp, t: f64) -> DAffine3 {
             }
             Shape::Up | Shape::Dip => pitch(theta, r.size + r.height, 1.0),
             Shape::Down | Shape::Arc => pitch(theta, r.size, -1.0),
+            Shape::Path => DAffine3::IDENTITY,
         }
 }
 
+/// Points along a drawn path, a new one wherever it turned by the segment angle, so straights take one piece and tight bends many.
+fn path_samples(r: &Ramp) -> Vec<Sample> {
+    const FINE: usize = 64;
+    let m = Measured::new(&r.path);
+    let mut joints = m.samples(1, r.closed).into_iter();
+    let mut out = Vec::new();
+    for (i, span) in r.path.iter().enumerate() {
+        let (a, b) = m.span_range(i);
+        if b - a < 1e-6 {
+            continue;
+        }
+        out.extend(joints.next());
+        if curve::is_straight(span) {
+            continue;
+        }
+        let fine: Vec<Sample> = (0..=FINE).filter_map(|k| m.at(a + (b - a) * k as f64 / FINE as f64)).collect();
+        let mut turned = vec![0.0];
+        for w in fine.windows(2) {
+            let turn = w[0].tangent.angle_between(w[1].tangent).to_degrees();
+            turned.push(turned[turned.len() - 1] + if turn.is_finite() { turn } else { 0.0 });
+        }
+        let total = turned[turned.len() - 1];
+        let pieces = (total / r.segment_angle.max(0.1) - 1e-3).ceil().clamp(1.0, 1024.0) as usize;
+        for c in 1..pieces {
+            let turn = total * c as f64 / pieces as f64;
+            let k = turned.partition_point(|t| *t < turn).clamp(1, FINE);
+            let within = (turn - turned[k - 1]) / (turned[k] - turned[k - 1]).max(EPSILON);
+            out.extend(m.at(a + (b - a) * (k as f64 - 1.0 + within.clamp(0.0, 1.0)) / FINE as f64));
+        }
+    }
+    out.extend(joints.next());
+    out
+}
+
+/// Frames along a drawn path, leaning into each turn by how tight it is next to the tightest.
+fn path_frames(r: &Ramp) -> Vec<DAffine3> {
+    let samples = path_samples(r);
+    let (n, last) = (samples.len(), samples.len().saturating_sub(1));
+    // Where the neighbors of a sample are; a closed path's last sample is its first again.
+    let around = |i: usize| match (i, r.closed) {
+        (0, true) => (last.saturating_sub(1), 1.min(last)),
+        (i, true) if i == last => (last.saturating_sub(1), 1.min(last)),
+        _ => (i.saturating_sub(1), (i + 1).min(last)),
+    };
+    let mut lean = vec![0.0; n];
+    if r.bank.abs() > EPSILON && n > 2 {
+        for (i, l) in lean.iter_mut().enumerate() {
+            let (a, b) = around(i);
+            let (t0, t1) = (samples[a].tangent.truncate(), samples[b].tangent.truncate());
+            let run = samples[a].at.distance(samples[i].at) + samples[i].at.distance(samples[b].at);
+            *l = -t0.perp_dot(t1).atan2(t0.dot(t1)) / run.max(EPSILON);
+        }
+        // Eases the lean in and out, so it never jumps where a straight meets a bend.
+        for _ in 0..8 {
+            lean = (0..n).map(|i| (lean[around(i).0] + 2.0 * lean[i] + lean[around(i).1]) * 0.25).collect();
+        }
+        let most = lean.iter().fold(0.0_f64, |m, l| m.max(l.abs()));
+        lean.iter_mut().for_each(|l| *l *= if most > 1e-9 { -r.bank.to_radians() / most } else { 0.0 });
+    }
+    let mut out: Vec<DAffine3> = curve::frames(&samples, r.closed)
+        .into_iter()
+        .zip(lean)
+        // Ramps run along -X, paths along +X.
+        .map(|(m, roll)| DAffine3::from_mat4(m) * DAffine3::from_axis_angle(DVec3::Z, std::f64::consts::PI) * DAffine3::from_axis_angle(DVec3::X, roll))
+        .collect();
+    if r.closed {
+        out.pop();
+    }
+    out
+}
+
+/// Degrees between the directions of the two consecutive pieces that turn the most.
+pub fn sharpest_joint(r: &Ramp) -> f64 {
+    let at: Vec<DVec3> = frames(r).iter().map(|f| f.translation).collect();
+    let step = |i: usize| at[(i + 1) % at.len()] - at[i % at.len()];
+    let joints = if is_closed(r) { at.len() } else { at.len().saturating_sub(2) };
+    (0..joints).map(|i| step(i).angle_between(step(i + 1)).to_degrees()).filter(|a| a.is_finite()).fold(0.0, f64::max)
+}
+
 pub fn frames(r: &Ramp) -> Vec<DAffine3> {
-    let closed = is_closed(r.shape, r.angle, r.rise);
+    if r.shape == Shape::Path {
+        return path_frames(r);
+    }
+    let closed = is_closed(r);
     // A straight ramp needs pieces only when gaps break it up.
     let segments = if r.shape == Shape::Straight && r.gap <= EPSILON { 1 } else { r.smoothness.clamp(CURVED_SEGMENTS_MIN, 256) };
     let count = if closed { segments } else { segments + 1 };
@@ -516,46 +719,180 @@ pub fn build(r: &Ramp) -> Result<Vec<Piece>, String> {
     if parts.is_empty() {
         return Err("These dimensions cannot make a ramp.".into());
     }
+    if r.clip != Clip::None && r.clip_shape.is_empty() {
+        return Err("The clip shape needs three or more points around a convex outline, such as 0 0, 64 0, 64 64.".into());
+    }
+    let [parts, _] = clipped(r, parts);
+    if parts.is_empty() {
+        return Err("The clip leaves nothing of the ramp.".into());
+    }
+    if r.shape == Shape::Path && !(Measured::new(&r.path).length() > EPSILON && r.path.iter().flatten().all(|p| p.is_finite())) {
+        return Err("The ramp needs a path of at least two points apart.".into());
+    }
     if r.shape != Shape::Straight && r.angle <= 0.0 {
         return Err("A curved ramp needs an angle above zero.".into());
     }
     sweep(r, &parts, &slope_line(r.surf, r.width, r.height, r.ridge))
 }
 
-/// The ramp's trim as brushes, empty when it has none.
+/// The ramp's trim as brushes, with what a clip took off when that is kept; empty when it has none.
 pub fn trim(r: &Ramp) -> Result<Vec<Piece>, String> {
-    let parts = trim_parts(r);
+    let [mut parts, _] = clipped(r, trim_parts(r));
+    if r.keep_clipped {
+        let [_, off] = clipped(r, profile_parts(r));
+        parts.extend(off);
+    }
     if parts.is_empty() {
         return Ok(Vec::new());
     }
     sweep(r, &parts, &[])
 }
 
-/// Brushes for cross-section `parts` swept along the ramp's path; edges on `line` are surf faces.
-fn sweep(r: &Ramp, parts: &[Vec<DVec2>], line: &[DVec2]) -> Result<Vec<Piece>, String> {
-    let frames = frames(r);
-    let closed = is_closed(r.shape, r.angle, r.rise);
-    let steps = if closed { frames.len() } else { frames.len().saturating_sub(1) };
-    let mut along = vec![0.0];
-    for s in 0..steps {
-        along.push(along[s] + frames[s].translation.distance(frames[(s + 1) % frames.len()].translation));
+/// Frames to carry cross-section parts along: the ramp itself, or one side of a cap.
+struct Run<'a> {
+    frames: Vec<DAffine3>,
+    parts: &'a [Vec<DVec2>],
+    closed: bool,
+    cap: bool,
+    gap: f64,
+    /// How far the base reaches past the top at each end.
+    end_slope: f64,
+    /// Where the texture starts, and the point of the cross-section its length is measured at.
+    start: f64,
+    gauge: DVec3,
+    /// Whether the first and the last end press against another run.
+    joined: [bool; 2],
+}
+
+/// Lowest and highest corner of `parts` in each direction.
+fn bounds(parts: &[Vec<DVec2>]) -> (DVec2, DVec2) {
+    parts.iter().flatten().fold((DVec2::MAX, DVec2::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)))
+}
+
+/// The width a cap turns through: half of a ramp with two sides, or all of it.
+fn cap_width(r: &Ramp) -> f64 {
+    let (lo, hi) = bounds(&clipped(r, profile_parts(r))[0]);
+    if matches!(r.surf, Surf::Both | Surf::Inside) { (hi.x - lo.x) * 0.5 } else { hi.x - lo.x }.max(0.0)
+}
+
+/// `frames` with `length` taken off the end, turned around; none when they are shorter.
+fn shortened(mut frames: Vec<DAffine3>, mut length: f64) -> Option<Vec<DAffine3>> {
+    while let [.., a, b] = frames[..] {
+        let step = a.translation.distance(b.translation);
+        frames.pop();
+        if step > length + EPSILON {
+            // Blended as the pieces' corners are, so a shortened face stays in its plane.
+            let t = length / step;
+            frames.push(DAffine3 { matrix3: b.matrix3 * (1.0 - t) + a.matrix3 * t, translation: b.translation.lerp(a.translation, t) });
+            length = 0.0;
+            break;
+        }
+        length -= step;
     }
+    frames.reverse();
+    (length <= EPSILON).then_some(frames)
+}
+
+/// Brushes for cross-section `parts` swept along the ramp's path and around its caps; edges on `line` are surf faces.
+fn sweep(r: &Ramp, parts: &[Vec<DVec2>], line: &[DVec2]) -> Result<Vec<Piece>, String> {
+    let mut frames = frames(r);
+    let closed = is_closed(r);
+    let capped = r.cap != Cap::None && !closed;
+    let width = cap_width(r);
+    let reach = if r.cap_length > EPSILON { r.cap_length } else { width };
+    if capped && r.cap_cut {
+        let cut = shortened(frames, reach).and_then(|f| shortened(f, reach));
+        frames = cut.ok_or("The caps are longer than the ramp; make them shorter or add them past its ends.")?;
+    }
+    let (Some(first), Some(last)) = (frames.first().copied(), frames.last().copied()) else { return Ok(Vec::new()) };
+    let length: f64 = frames.windows(2).map(|w| w[0].translation.distance(w[1].translation)).sum();
+    let end_slope = if r.shape == Shape::Straight && !capped { r.end_slope } else { 0.0 };
     let mut out = Vec::new();
+    // Caps on a ramp without length stand back to back.
+    if !capped || length > EPSILON {
+        sweep_run(r, Run { frames, parts, closed, cap: false, gap: r.gap, end_slope, start: 0.0, gauge: DVec3::ZERO, joined: [capped; 2] }, line, &mut out)?;
+    }
+    if !capped {
+        return Ok(out);
+    }
+    let (lo, hi) = bounds(&clipped(r, profile_parts(r))[0]);
+    let trim = bounds(&trim_parts(r));
+    let (low, high) = (lo.y.min(trim.0.y), hi.y.max(trim.1.y));
+    // The upright line each side of the cross-section turns around, and which way the side lies from it.
+    let sides: &[(f64, f64)] = match r.surf {
+        Surf::Left => &[(lo.x, 1.0)],
+        Surf::Right => &[(hi.x, -1.0)],
+        Surf::Both => &[(0.0, -1.0), (0.0, 1.0)],
+        Surf::Inside => &[(lo.x, 1.0), (hi.x, -1.0)],
+    };
+    // Caps reach forward along +X at the ramp's start and -X at its end.
+    for (end, forward) in [(first, 1.0), (last, -1.0)] {
+        let mut add = |mut frames: Vec<DAffine3>, parts: &[Vec<DVec2>], gauge: DVec3, meets: bool| {
+            let (mut start, mut joined) = (length, [true, meets]);
+            if forward > 0.0 {
+                start = -frames.windows(2).map(|w| w[0].transform_point3(gauge).distance(w[1].transform_point3(gauge))).sum::<f64>();
+                frames.reverse();
+                joined.reverse();
+            }
+            sweep_run(r, Run { frames, parts, closed: false, cap: true, gap: 0.0, end_slope: 0.0, start, gauge, joined }, line, &mut out)
+        };
+        if matches!(r.cap, Cap::Slope | Cap::Undercut) {
+            let (still, lean) = if r.cap == Cap::Slope { (high, -reach) } else { (low, reach) };
+            let lean = lean * forward / (high - low).max(EPSILON);
+            let mut far = translation(-lean * still, 0.0, 0.0);
+            far.matrix3.z_axis.x = lean;
+            add(vec![end, end * far], parts, local(DVec2::new(0.0, (low + high) * 0.5)), false)?;
+            continue;
+        }
+        let steps = if r.cap == Cap::Point { 1 } else { r.cap_segments.clamp(1, 64) };
+        for (i, &(axis, side)) in sides.iter().enumerate() {
+            let half: Vec<Vec<DVec2>> = if sides.len() == 1 {
+                parts.to_vec()
+            } else {
+                parts.iter().filter_map(|p| left_of(p, DVec2::ZERO, if i == 0 { DVec2::Y } else { DVec2::NEG_Y })).collect()
+            };
+            let stretch = DAffine3::from_scale(DVec3::new(reach / width.max(EPSILON), 1.0, 1.0));
+            let about = translation(0.0, axis, 0.0);
+            let turned = |i: usize| -side * forward * std::f64::consts::FRAC_PI_2 * i as f64 / steps as f64;
+            let frames = (0..=steps).map(|i| end * about * stretch * DAffine3::from_rotation_z(turned(i)) * about.inverse()).collect();
+            // The halves of a ramp with two sides meet at the nose, unless a clip made them differ.
+            add(frames, &half, local(DVec2::new(axis + side * width * 0.5, 0.0)), r.surf == Surf::Both && r.clip == Clip::None)?;
+        }
+    }
+    Ok(out)
+}
+
+/// The brushes of one run.
+fn sweep_run(r: &Ramp, run: Run, line: &[DVec2], out: &mut Vec<Piece>) -> Result<(), String> {
+    let Run { frames, parts, closed, cap, gap, end_slope, start, gauge, joined } = run;
+    let steps = if closed { frames.len() } else { frames.len().saturating_sub(1) };
+    if steps * parts.len() > MAX_PIECES {
+        return Err("That would make too many brushes; use fewer segments.".into());
+    }
+    let mut along = vec![start];
+    for s in 0..steps {
+        along.push(along[s] + frames[s].transform_point3(gauge).distance(frames[(s + 1) % frames.len()].transform_point3(gauge)));
+    }
     for s in 0..steps {
         let (a, b) = (frames[s], frames[(s + 1) % frames.len()]);
         // Each piece gives up half the gap at every end it shares with another piece.
-        let half_gap = if r.gap > EPSILON { r.gap * 0.5 / a.translation.distance(b.translation).max(EPSILON) } else { 0.0 };
+        let half_gap = if gap > EPSILON { gap * 0.5 / a.translation.distance(b.translation).max(EPSILON) } else { 0.0 };
         let u0 = if closed || s > 0 { half_gap } else { 0.0 };
         let u1 = if closed || s + 1 < steps { 1.0 - half_gap } else { 1.0 };
         if u0 >= u1 {
             return Err("The gap is longer than a piece of the ramp; use fewer segments or a smaller gap.".into());
         }
+        let ahead = b.translation - a.translation;
+        let folds = |p: &DVec2| (b.transform_point3(local(*p)) - a.transform_point3(local(*p))).dot(ahead) <= EPSILON;
+        if r.shape == Shape::Path && !cap && parts.iter().flatten().any(folds) {
+            return Err("The path bends tighter than the ramp is wide; widen the bend or make the ramp narrower.".into());
+        }
         for part in parts {
             let end = |u: f64| -> Vec<DVec3> { part.iter().map(|p| a.transform_point3(local(*p)).lerp(b.transform_point3(local(*p)), u)).collect() };
             let (mut pa, mut pb) = (end(u0), end(u1));
             // Sloped ends lean each point along the path by how far below the peak it sits.
-            if r.shape == Shape::Straight && r.end_slope.abs() > EPSILON {
-                let reach = |p: &DVec2| r.end_slope * (1.0 - p.y / r.height.max(EPSILON));
+            if end_slope.abs() > EPSILON {
+                let reach = |p: &DVec2| end_slope * (1.0 - p.y / r.height.max(EPSILON));
                 if s == 0 {
                     pa.iter_mut().zip(part).for_each(|(q, p)| q.x += reach(p));
                 }
@@ -565,11 +902,11 @@ fn sweep(r: &Ramp, parts: &[Vec<DVec2>], line: &[DVec2]) -> Result<Vec<Piece>, S
             }
             let mut faces = Vec::new();
             let area = |t: &[DVec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).length_squared();
-            let joined = r.gap <= EPSILON;
-            let caps =
-                [(&pa, a.transform_vector3(DVec3::X), joined && (closed || s > 0)), (&pb, b.transform_vector3(-DVec3::X), joined && (closed || s + 1 < steps))];
-            for (cap, outward, inner) in caps {
-                let tri = (1..cap.len().saturating_sub(1)).map(|i| [cap[0], cap[i], cap[i + 1]]).max_by(|x, y| area(x).total_cmp(&area(y)));
+            let touching = gap <= EPSILON;
+            let pressed = [if s > 0 || closed { touching } else { joined[0] }, if s + 1 < steps || closed { touching } else { joined[1] }];
+            let ends = [(&pa, a.transform_vector3(DVec3::X), pressed[0]), (&pb, b.transform_vector3(-DVec3::X), pressed[1])];
+            for (end, outward, inner) in ends {
+                let tri = (1..end.len().saturating_sub(1)).map(|i| [end[0], end[i], end[i + 1]]).max_by(|x, y| area(x).total_cmp(&area(y)));
                 if let Some(mut f) = tri.and_then(|t| facing(t, outward, Slot::Side, None)) {
                     f.uv = facing_uv(f.normal());
                     f.inner = inner;
@@ -589,7 +926,7 @@ fn sweep(r: &Ramp, parts: &[Vec<DVec2>], line: &[DVec2]) -> Result<Vec<Piece>, S
                 let uv = strip_uv(a, b, (along[s], along[s + 1]), (p, q), (below[j], below[k]), outward).or_else(|| facing_uv(outward));
                 let quad = [pa[j], pa[k], pb[k], pb[j]];
                 let first = (quad[1] - quad[0]).cross(quad[2] - quad[0]);
-                let first = if first.dot(outward) < 0.0 { -first } else { first }.normalize_or_zero();
+                let first = if first.length() <= EPSILON { DVec3::ZERO } else { first.normalize_or_zero() * first.dot(outward).signum() };
                 let bend = first.dot(quad[3] - quad[0]);
                 // A twisted face is two triangles, split along the diagonal that keeps the brush convex.
                 let tris: &[[usize; 3]] = if first == DVec3::ZERO {
@@ -603,10 +940,10 @@ fn sweep(r: &Ramp, parts: &[Vec<DVec2>], line: &[DVec2]) -> Result<Vec<Piece>, S
                 };
                 faces.extend(tris.iter().filter_map(|t| facing(t.map(|i| quad[i]), outward, slot, uv)).map(|f| Face { inner, ..f }));
             }
-            out.push(Piece { faces });
+            out.push(Piece { faces, cap });
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -629,7 +966,7 @@ mod tests {
     #[test]
     fn curves_close_and_thin_ramps_split_at_the_peak() {
         let ring = Ramp { shape: Shape::Right, angle: 360.0, smoothness: 12, ..Ramp::default() };
-        assert!(is_closed(ring.shape, ring.angle, ring.rise));
+        assert!(is_closed(&ring));
         assert_eq!(build(&ring).unwrap().len(), 12);
         let f = frames(&ring);
         assert_eq!(f.len(), 12);
@@ -640,6 +977,137 @@ mod tests {
         let f = frames(&arc);
         assert!(f[4].translation.length() < 1e-9, "an arc is centered on its middle frame");
         assert!(build(&Ramp { width: 0.0, ..Ramp::default() }).is_err());
+    }
+
+    /// A drawn quarter turn to the right from the origin along -X, as one span.
+    fn drawn(size: f64) -> Ramp {
+        let k = size * 0.552_284_75;
+        let path = vec![[DVec3::ZERO, DVec3::new(-k, 0.0, 0.0), DVec3::new(-size, size - k, 0.0), DVec3::new(-size, size, 0.0)]];
+        Ramp { shape: Shape::Path, path, segment_angle: 90.0 / 16.0, ..Ramp::default() }
+    }
+
+    #[test]
+    fn a_drawn_path_builds_what_the_same_shape_would() {
+        let near = |a: &Ramp, b: &Ramp| {
+            let points = |r: &Ramp| build(r).unwrap().iter().flat_map(|p| corners(p).collect::<Vec<_>>()).collect::<Vec<_>>();
+            assert_eq!(build(a).unwrap().len(), build(b).unwrap().len());
+            let (a, b) = (points(a), points(b));
+            let off = |a: &[DVec3], b: &[DVec3]| a.iter().map(|p| b.iter().map(|q| p.distance(*q)).fold(f64::MAX, f64::min)).fold(0.0, f64::max);
+            off(&a, &b).max(off(&b, &a))
+        };
+        let line = vec![[DVec3::ZERO, DVec3::ZERO, DVec3::X * -1024.0, DVec3::X * -1024.0]];
+        assert!(near(&Ramp { shape: Shape::Path, path: line, ..Ramp::default() }, &Ramp::default()) < 1e-6);
+        let turn = Ramp { shape: Shape::Right, trim_top: 32.0, ..Ramp::default() };
+        assert!(near(&Ramp { trim_top: 32.0, ..drawn(1024.0) }, &turn) < 2.0, "a drawn quarter circle is the Right shape");
+        assert!((sharpest_joint(&drawn(1024.0)) - 90.0 / 16.0).abs() < 0.2);
+
+        // One long, gentle span and one tight one: the cuts go where the turning is.
+        let hook = vec![[DVec3::ZERO, DVec3::X * -3000.0, DVec3::new(-4000.0, 0.0, 0.0), DVec3::new(-4000.0, 1000.0, 0.0)]];
+        let hook = Ramp { path: hook, segment_angle: 5.0, ..drawn(1024.0) };
+        assert_eq!(build(&hook).unwrap().len(), 18);
+        assert!(sharpest_joint(&hook) < 5.0 * JOINT_SLACK, "{}", sharpest_joint(&hook));
+
+        let tilt = |r: &Ramp| frames(r).iter().map(|f| f.transform_vector3(DVec3::Y).z).fold(0.0, |m: f64, z| if z.abs() > m.abs() { z } else { m });
+        let (own, shape) = (tilt(&Ramp { bank: 20.0, ..drawn(1024.0) }), tilt(&Ramp { bank: 20.0, ..turn }));
+        assert!((own - shape).abs() < 1e-6 && own != 0.0, "it leans into the turn as far and to the same side: {own} {shape}");
+    }
+
+    #[test]
+    fn drawn_loops_close_and_bad_paths_say_why() {
+        let quarter = &drawn(1024.0).path[0];
+        let turned = |i: usize| {
+            let m = DAffine3::from_translation(DVec3::Y * 1024.0) * DAffine3::from_rotation_z(-std::f64::consts::FRAC_PI_2 * i as f64);
+            quarter.map(|p| m.transform_point3(p - DVec3::Y * 1024.0))
+        };
+        let ring = Ramp { path: (0..4).map(turned).collect(), closed: true, bank: 10.0, ..drawn(1024.0) };
+        let pieces = build(&ring).unwrap();
+        assert_eq!(pieces.len(), 64);
+        assert!(pieces.iter().all(|p| p.faces.iter().filter(|f| f.inner).count() == 2), "every end meets another piece");
+        assert!(sharpest_joint(&ring) < 6.0);
+
+        let why = |r: &Ramp| build(r).err().unwrap_or_default();
+        assert!(why(&drawn(200.0)).contains("tighter"), "the inside of the bend would fold over");
+        assert!(why(&Ramp { path: Vec::new(), ..drawn(1024.0) }).contains("two points"));
+        assert!(why(&Ramp { path: vec![[DVec3::ONE; 4]], ..drawn(1024.0) }).contains("two points"));
+        assert!(why(&Ramp { path: vec![[DVec3::ZERO, DVec3::ZERO, DVec3::NAN, DVec3::X]], ..drawn(1024.0) }).contains("two points"));
+        assert!(why(&Ramp { path: vec![drawn(1024.0).path[0]; 40], segment_angle: 0.5, ..drawn(1024.0) }).contains("too many"));
+    }
+
+    /// Whether every corner of the piece is behind all of its faces, so its planes bound what was meant.
+    fn is_convex(p: &Piece) -> bool {
+        p.faces.len() >= 4 && p.faces.iter().all(|f| corners(p).all(|q| (q - f.points[0]).dot(f.normal()) < 0.01))
+    }
+
+    fn reach(pieces: &[Piece]) -> (DVec3, DVec3) {
+        pieces.iter().flat_map(corners).fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)))
+    }
+
+    #[test]
+    fn caps_close_every_ramp_with_whole_brushes() {
+        let caps = [Cap::Round, Cap::Point, Cap::Slope, Cap::Undercut];
+        let shapes =
+            [Ramp::default(), Ramp { shape: Shape::Spiral, bank: 15.0, ..Ramp::default() }, Ramp { shape: Shape::Up, ..Ramp::default() }, drawn(1024.0)];
+        for (cap, shape, surf, style, ridge, cap_cut) in caps.into_iter().flat_map(|c| shapes.iter().map(move |s| (c, s))).flat_map(|(c, s)| {
+            let sides = [Surf::Left, Surf::Right, Surf::Both, Surf::Inside];
+            let kinds = [(Style::Wedge, 0.0, false), (Style::Thin, 0.0, true), (Style::Wedge, 96.0, true), (Style::Thin, 96.0, false)];
+            sides.into_iter().flat_map(move |side| kinds.map(|(style, ridge, cut)| (c, s, side, style, ridge, cut)))
+        }) {
+            let r = Ramp { cap, surf, style, ridge, cap_cut, cap_length: 300.0, trim_top: 48.0, trim_bottom: 32.0, trim_depth: 8.0, ..shape.clone() };
+            let what = format!("{cap:?} {:?} {surf:?} {style:?} ridge {ridge} cut {cap_cut}", r.shape);
+            let pieces = build(&r).unwrap();
+            assert!(pieces.iter().filter(|p| p.cap).count() >= 2, "{what}");
+            for p in pieces.iter().chain(&trim(&r).unwrap()) {
+                assert!(is_convex(p), "{what}: a dented brush");
+            }
+        }
+    }
+
+    #[test]
+    fn caps_go_past_the_ends_or_into_them() {
+        let r = Ramp { surf: Surf::Both, cap: Cap::Round, ..Ramp::default() };
+        let (lo, hi) = reach(&build(&r).unwrap());
+        assert!((hi.x - r.width).abs() < 1e-6 && (lo.x + r.size + r.width).abs() < 1e-6, "as long as the ramp is wide: {lo} {hi}");
+        for p in build(&r).unwrap().iter().filter(|p| p.cap) {
+            let n = p.faces.iter().find(|f| f.slot == Slot::Surf).unwrap().normal();
+            assert!(n.z.acos().to_degrees() >= slope_angle(r.width, r.height) - 1e-6, "the surf face turns the corner at its own angle or steeper");
+        }
+        let cut = Ramp { cap_cut: true, cap_length: 128.0, ..r.clone() };
+        let (lo, hi) = reach(&build(&cut).unwrap());
+        assert!(hi.x.abs() < 1e-6 && (lo.x + r.size).abs() < 1e-6, "cut caps keep the length: {lo} {hi}");
+        assert!(build(&Ramp { cap_length: 600.0, ..cut }).err().unwrap().contains("longer than the ramp"));
+        assert!(build(&Ramp { size: 0.0, ..r.clone() }).unwrap().iter().all(|p| p.cap), "two caps make a cone");
+        let ring = Ramp { shape: Shape::Right, angle: 360.0, ..r.clone() };
+        assert!(build(&ring).unwrap().iter().all(|p| !p.cap), "a loop has no ends");
+
+        let s = DVec3::new(1.5, 1.2, 1.0);
+        let ((lo, hi), (a, b)) = (reach(&build(&r).unwrap()), reach(&build(&scaled(&r, s)).unwrap()));
+        assert!(((b - a) - (hi - lo) * s).length() < 1e-6, "a stretched ramp fits with its caps");
+    }
+
+    #[test]
+    fn clips_shape_the_cross_section() {
+        let area = |parts: &[Vec<DVec2>]| parts.iter().map(|p| signed_area(p)).sum::<f64>();
+        let top = outline("-416 384, 416 384, 416 512, -416 512").unwrap();
+        let r = Ramp { surf: Surf::Both, clip: Clip::Cut, clip_shape: top.clone(), ..Ramp::default() };
+        let whole = profile_parts(&r);
+        let [on, off] = clipped(&r, whole.clone());
+        assert!((area(&on) + area(&off) - area(&whole)).abs() < 1e-6 && area(&off) > 1.0);
+        assert_eq!(reach(&build(&r).unwrap()).1.z, 384.0, "the peak is gone");
+        assert!(trim(&r).unwrap().is_empty());
+        let kept = Ramp { keep_clipped: true, ..r.clone() };
+        assert_eq!(zs(&trim(&kept).unwrap()), (384.0, 512.0), "and comes back as trim");
+        let only = Ramp { clip: Clip::Keep, ..r.clone() };
+        assert_eq!(zs(&build(&only).unwrap()), (384.0, 512.0));
+        assert_eq!(build(&r).unwrap().iter().flat_map(|p| &p.faces).filter(|f| f.slot == Slot::Surf).count(), 2, "what is left of the slopes is still surfed");
+        let hole = Ramp { clip_shape: outline("-32 0 32 0 32 64 -32 64").unwrap(), cap: Cap::Round, ..r.clone() };
+        assert!(build(&hole).unwrap().iter().all(is_convex));
+
+        for bad in ["", "0 0, 64 0", "0 0, 64 0, 64", "a b c", "0 0, 64 0, 16 16, 0 64", "0 0, 9 7, -2 7, 7 0, 4 10", "0 0, inf 0, 0 64"] {
+            assert!(outline(bad).is_none(), "{bad}");
+        }
+        assert_eq!(outline("0 64, 64 64, 64 0, 0 0").map(|p| signed_area(&p)), Some(4096.0), "either way around will do");
+        assert!(build(&Ramp { clip_shape: Vec::new(), ..r.clone() }).err().unwrap().contains("clip shape"));
+        assert!(build(&Ramp { clip_shape: outline("-1 -1, 1 -1, 0 -2").unwrap(), clip: Clip::Keep, tip: 0.0, ..r }).err().unwrap().contains("nothing"));
     }
 
     #[test]

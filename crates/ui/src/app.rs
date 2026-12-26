@@ -156,6 +156,8 @@ pub struct MapCraftApp {
     /// The next status message; the status bar takes it when it draws.
     pub(crate) status: String,
     pub(crate) output: Vec<String>,
+    /// What plugins logged for the last step of a drag, printed once it ends.
+    pub(crate) drag_log: Vec<String>,
     pub(crate) issues: Vec<Issue>,
     /// What the upper and lower halves of the left panel show.
     pub(crate) left_tab: LeftTab,
@@ -414,6 +416,7 @@ impl MapCraftApp {
             typed_at: f64::NEG_INFINITY,
             status: gpu_error.unwrap_or_default(),
             output: Vec::new(),
+            drag_log: Vec::new(),
             issues: Vec::new(),
             left_tab: LeftTab::Scene,
             asset_tab: LeftTab::Materials,
@@ -829,6 +832,7 @@ impl MapCraftApp {
     }
 
     pub(crate) fn mark_changed(&mut self) {
+        self.follow_paths();
         let touched = self.session.take_touched();
         let reshaped = self.session.take_reshaped();
         let (map, selection) = (&self.session.map, &self.session.selection);

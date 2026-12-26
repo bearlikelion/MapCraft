@@ -853,7 +853,8 @@ In the editor it bakes in the background and shows the result in the Lit view: c
     Tool {
         name: "run_plugin",
         description: "Editor only: runs a plugin command at `origin`; missing `params` take their defaults. \
-A generator's output becomes a group, turned `yaw` degrees, that stays editable.",
+A generator's output becomes a group, turned `yaw` degrees, that stays editable. \
+A command with a `path_points` parameter, such as a surf ramp along a path, builds along the selected path instead: make it with create_path, leave `path_points` out, and moving the path's points later rebuilds the group.",
         schema: || {
             object(
                 json!({"plugin": string(), "command": string(), "params": {"type": "object"}, "origin": vec3(), "yaw": {"type": "number"}}),

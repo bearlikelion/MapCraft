@@ -220,6 +220,12 @@ impl MapCraftApp {
         });
         ui.menu_button((icons::slot(Some("itinerary")), "Curves"), |ui| {
             self.action_item(ui, "tools.array_path", "Array Along Path");
+            let path = self.free_path();
+            for (plugin, c) in self.path_generators() {
+                if ui.add_enabled(path.is_some(), icons::button(Some("road"), &c.label)).clicked() {
+                    self.convert_path(&plugin, &c);
+                }
+            }
             self.action_item(ui, "tools.curve_make_real", "Make Curve Real");
         });
         let one_copy =

@@ -69,6 +69,69 @@ impl Path {
         Self { points, closed: self.closed }
     }
 
+    /// The path with its corners rounded: a point without handles gets ones that bend evenly through its neighbors.
+    pub fn smoothed(&self) -> Self {
+        let n = self.points.len();
+        let sharp = |p: &PathPoint| p.handle_in == p.pos && p.handle_out == p.pos;
+        let near = |i: usize, back: bool| -> Option<&PathPoint> {
+            let k = match (back, self.closed && n > 2) {
+                (true, true) => (i + n - 1) % n,
+                (false, true) => (i + 1) % n,
+                (true, false) => i.checked_sub(1)?,
+                (false, false) => i + 1,
+            };
+            self.points.get(k)
+        };
+        // The tangent of the circle through a point and its two neighbors.
+        let through = |i: usize| -> Option<DVec3> {
+            let p = self.points.get(i)?;
+            if !sharp(p) {
+                return Some((p.handle_out - p.handle_in).normalize_or_zero());
+            }
+            let (to, from) = (p.pos - near(i, true)?.pos, near(i, false)?.pos - p.pos);
+            let (a, b) = (to.normalize_or_zero(), from.normalize_or_zero());
+            Some((a * from.length() + b * to.length()).normalize_or(b))
+        };
+        // An end takes its neighbor's tangent mirrored over the chord, which keeps an arc round.
+        let end = |chord: DVec3, next: Option<DVec3>| {
+            let u = chord.normalize_or_zero();
+            next.filter(|t| t.dot(u) > 0.0).map_or(u, |t| u * (2.0 * t.dot(u)) - t)
+        };
+        let reach = |chord: DVec3, t: DVec3| chord.length() * 2.0 / (3.0 * (1.0 + chord.normalize_or_zero().dot(t).max(0.0)));
+        let points = self.points.iter().enumerate().map(|(i, p)| {
+            if !sharp(p) {
+                return *p;
+            }
+            let (prev, next) = (near(i, true).map(|q| p.pos - q.pos), near(i, false).map(|q| q.pos - p.pos));
+            let t = match (prev, next) {
+                (Some(_), Some(_)) => through(i).unwrap_or_default(),
+                (None, Some(chord)) => end(chord, through(i + 1)),
+                (Some(chord), None) => end(chord, i.checked_sub(1).and_then(through)),
+                (None, None) => DVec3::ZERO,
+            };
+            let handle = |chord: Option<DVec3>| t * chord.map_or(0.0, |c| reach(c, t));
+            PathPoint { pos: p.pos, handle_in: p.pos - handle(prev), handle_out: p.pos + handle(next) }
+        });
+        Self { points: points.collect(), closed: self.closed }
+    }
+
+    /// Adds a point at `t` of span `i`, keeping a curved span's shape; between two sharp points it is a sharp one at `at`. Returns its index.
+    pub fn split(&mut self, i: usize, t: f64, at: DVec3) -> Option<usize> {
+        let [a, b, c, d] = *self.spans().get(i)?;
+        let next = (i + 1) % self.points.len();
+        let point = if a == b && c == d {
+            PathPoint::corner(at)
+        } else {
+            let (ab, bc, cd) = (a.lerp(b, t), b.lerp(c, t), c.lerp(d, t));
+            let (handle_in, handle_out) = (ab.lerp(bc, t), bc.lerp(cd, t));
+            self.points.get_mut(i)?.handle_out = ab;
+            self.points.get_mut(next)?.handle_in = cd;
+            PathPoint { pos: handle_in.lerp(handle_out, t), handle_in, handle_out }
+        };
+        self.points.insert(i + 1, point);
+        Some(i + 1)
+    }
+
     fn measured_samples(&self, pieces: usize) -> Result<(Vec<Sample>, f64), &'static str> {
         let spans = self.spans();
         let m = Measured::new(&spans);
@@ -455,6 +518,43 @@ mod tests {
 
     fn shared(a: &[DVec3], b: &[DVec3]) -> Vec<DVec3> {
         a.iter().filter(|p| b.iter().any(|q| q.distance(**p) < 1e-6)).copied().collect()
+    }
+
+    #[test]
+    fn corners_round_into_even_bends() {
+        let on_circle = |deg: f64| DVec3::new(deg.to_radians().cos(), deg.to_radians().sin(), 0.0) * 1000.0;
+        let corners = |degrees: &[f64], closed: bool| Path { points: degrees.iter().map(|d| PathPoint::corner(on_circle(*d))).collect(), closed };
+        for path in [corners(&[0.0, 30.0, 75.0, 90.0], false), corners(&[0.0, 90.0, 180.0, 270.0], true)] {
+            for p in path.smoothed().polyline(16) {
+                assert!((p.length() - 1000.0).abs() < 2.0, "points on a circle make a round bend: {}", p.length());
+            }
+        }
+        let line = Path { points: [0.0, 100.0, 900.0].map(|x| PathPoint::corner(DVec3::X * x)).to_vec(), closed: false }.smoothed();
+        assert!(line.spans().iter().all(curve::is_straight), "points in a row stay straight");
+        assert_eq!(s_curve().smoothed(), s_curve(), "handles pulled by hand stay");
+        for few in [vec![], vec![PathPoint::corner(DVec3::X)], vec![PathPoint::corner(DVec3::X); 3]] {
+            for closed in [false, true] {
+                let p = Path { points: few.clone(), closed }.smoothed();
+                assert!(p.points.iter().all(|p| p.handle_in.is_finite() && p.handle_out.is_finite()));
+            }
+        }
+    }
+
+    #[test]
+    fn splitting_a_span_keeps_its_shape() {
+        let (before, mut path) = (s_curve(), s_curve());
+        assert_eq!(path.split(1, 0.25, DVec3::ZERO), Some(2));
+        assert_eq!(path.points.len(), 4);
+        let (old, new) = (before.spans()[1], path.spans());
+        for k in 0..=8 {
+            let t = k as f64 / 8.0;
+            assert!(curve::bezier(&new[1], t).distance(curve::bezier(&old, t * 0.25)) < 1e-9);
+            assert!(curve::bezier(&new[2], t).distance(curve::bezier(&old, 0.25 + t * 0.75)) < 1e-9);
+        }
+        let mut sharp = Path { points: vec![PathPoint::corner(DVec3::ZERO), PathPoint::corner(DVec3::X)], closed: true };
+        assert_eq!(sharp.split(1, 0.5, DVec3::Y), Some(2), "the span back to the first point");
+        assert_eq!(sharp.points[2], PathPoint::corner(DVec3::Y));
+        assert_eq!(sharp.split(9, 0.5, DVec3::Y), None);
     }
 
     /// Every brush is a closed convex solid, and each meets the next across a whole ring.

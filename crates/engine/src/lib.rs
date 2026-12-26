@@ -29,7 +29,7 @@ pub use commands::{CommandSpec, commands, execute, find};
 pub const NODRAW: &str = "tools/skip";
 
 pub use convert::Converted;
-pub use generate::generator_transform;
+pub use generate::{PATH_PARAM, along_path, generator_path, generator_transform};
 pub use issues::{Fix, Issue, LINK_KEYS, Severity, is_broken_link, is_unresolved, target_names, validate};
 pub use noise::{FractalType, HeightNoise, NoiseType};
 pub use ops::{ClipKeep, ExtrudeMode, Push, Randomize, Shape, dragged_model_scale, model_scale};

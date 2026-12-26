@@ -53,6 +53,12 @@ Select a placed one to change its settings at any time, and its brushes are rebu
 | Surf side | Left, Right, Both, or Inside for a trough of two ramps facing each other |
 | Gap | Breaks the ramp into pieces this far apart, a broken ramp to strafe across |
 | End slope | Straight ramps only: the base reaches past the top at each end; a negative value undercuts, and length 0 makes a pyramid |
+| Face angle | Sets the width from the height; 45.573 degrees is the flattest that surfs, and 0 uses Width |
+| Cap | Closes both ends of any ramp but a loop: Round turns the surf face around the end, Point makes a nose, Slope and Undercut lean the end out at its base or its top; it takes the place of End slope |
+| Cap length | How far a cap reaches; 0 matches the ramp's width, which keeps a round cap at the angle of the surf face |
+| Placement | Add puts the caps past the ends; Cut shapes them within the ramp's length |
+| Cap material | Empty uses the ramp's materials |
+| Clip | Cut away removes what lies inside a convex outline over the cross-section, and Keep inside removes the rest; Keep as trim leaves the removed part as a `func_illusionary` in the trim material |
 | Lead in, Lead out | Straight runs before and after a curve |
 | Bank | Leans a curve into its turn |
 

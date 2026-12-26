@@ -101,6 +101,7 @@ Its `angles` are pitch, yaw and roll in degrees.
 
 A `generator` (`{plugin, command, params, origin, angles, stretch}`) marks a group whose children a plugin made.
 Importers treat them as ordinary children.
+A `path` among them is the one the output was built along, which the editor keeps when it rebuilds the rest.
 
 `stretch`, when present, is a 3x3 matrix as nine numbers, column by column.
 It holds a resize, tilt or mirror that the parameters do not describe, and applies to the plugin's output before `origin` and `angles` place it.

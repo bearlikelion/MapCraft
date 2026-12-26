@@ -40,6 +40,24 @@ It rebuilds while you type.
 **Dip** goes down and up again, and **Arc** goes up and down again.
 A **Spiral** climbs by the number in **Rise**.
 
+## Draw your own ramp
+
+<a id="turn-a-path-into-a-ramp"></a>
+
+None of the shapes fit?
+Draw a line, and MapCraft builds the ramp along it.
+
+1. Press `P`, and click a few points in the Top view.
+   The ramp rounds the corners for you.
+2. Click **Surf Ramp Along Path** in the inspector.
+3. Drag the points.
+   The ramp follows while you drag.
+
+![Four points of a path in the Top view (1), Surf Ramp Along Path in the inspector (2), and the ramp along the path with its points (3)](img/surf-path.webp)
+
+Drag the points at the end down in the Front or Side view, so that players go downhill and gain speed.
+To make the ramp longer, click it, press `P`, and click where it should go on.
+
 ## Make it steep enough
 
 <a id="three-rules-for-a-good-ramp"></a>
@@ -66,6 +84,22 @@ Give a quarter turn 18 **Segments**, and a half turn 36.
 
 > [!TIP]
 > Start the next ramp a little lower than the end of this one, so players land on it instead of flying into its side.
+
+## Close the ends
+
+A ramp that stops in a flat wall looks unfinished, and players who come in low run into it.
+
+1. Select the ramp.
+2. In the inspector, pick a **Cap** under **Ends**.
+
+![The Cap setting on Round (1), and ramps with a round (2), a pointed (3) and a sloped cap (4)](img/surf-caps.webp)
+
+- **Round** turns the surf side around the end.
+- **Point** ends in a nose.
+- **Slope** leans the end out at the bottom, and **Undercut** leans it out at the top.
+
+**Cap length** is how far it sticks out; 0 fits the width of the ramp.
+Set **Placement** to **Cut** when the ramp must stay as long as it is.
 
 ## Place bhop platforms
 
@@ -107,7 +141,7 @@ Turn on **Bhop zones** to allow it.
 
 ### Every ramp setting
 
-The inspector sorts them under **Path**, **Profile**, **Materials** and **Trim**.
+The inspector sorts them under **Path**, **Profile**, **Ends**, **Clip**, **Materials** and **Trim**.
 
 | Setting | Does |
 |---|---|
@@ -115,6 +149,7 @@ The inspector sorts them under **Path**, **Profile**, **Materials** and **Trim**
 | **Surf side** | Left, Right, Both, or Inside: two ramps facing each other, like a trough |
 | **Tip** | A slab under a wedge, so its low edge is not knife thin and players cannot slip through |
 | **Thickness** | Of a thin ramp's slab |
+| **Face angle** | How steep the surf side is; sets the width from the height, and 0 goes back to **Width** |
 | **Ridge** | A flat top on the peak, or the floor of a trough |
 | **Bank** | Leans a curve into its turn |
 | **Drop** | How much height the ramp loses along its length |
@@ -126,6 +161,34 @@ The inspector sorts them under **Path**, **Profile**, **Materials** and **Trim**
 | **Skip hidden faces** | Leaves out the sides between pieces, so a see-through ramp does not show its insides |
 
 Turn **Skip hidden faces** off only when players can fall under a ramp and should see its bottom.
+
+### Ramps along a path
+
+- With the Path tool (`P`), click the line to add a point there, and `Ctrl+click` a point to remove it.
+- Click the first point, which is green, to make the ramp a loop.
+- Every corner becomes an even bend.
+  To shape one yourself, hold `Alt` and drag its point: that pulls out [handles](curves.md#paths).
+- The path runs along the middle of the ramp's base.
+- **Segment angle** is how far the ramp turns before a new piece starts, so tight bends get more pieces and straight parts get one.
+  Leave it at 5 or lower.
+- **Bank** leans the ramp most in the tightest bend.
+- The other settings are the same as those of a normal ramp.
+- If a bend is tighter than the ramp is wide, the ramp keeps its last shape and the status bar tells you why.
+- Your path moves into the ramp in the **Scene** tab.
+  Moving, turning, copying or resizing the ramp takes its path along.
+- `Ctrl+U` turns the ramp into plain blocks and gives you the path back.
+- You can also start from the right click menu, under **Curves**, or from the **Plugins** menu.
+
+### Clip the shape
+
+A clip cuts the whole ramp along its length, such as to flatten the peak or to run a groove down its side.
+
+1. Set **Clip** to **Cut away** to remove what is inside the clip shape, or to **Keep inside** to keep only that.
+2. Type the corners of the shape in **Shape**, such as `-416 384, 416 384, 416 512, -416 512`.
+   Each corner is two numbers: how far across, and how far up from the middle of the ramp's base.
+
+The shape has to be convex, which means without dents.
+**Keep as trim** leaves the removed part in place, in the trim material, but players pass through it.
 
 ### Trim
 
@@ -150,7 +213,8 @@ It is only for looks: players surf on the ramp underneath (it is a `func_illusio
 When you drag a ramp bigger, its settings follow:
 
 - Its length sets **Length or radius**, **Gap**, **Lead in**, **Lead out** and **End slope**.
-- Its width sets **Width** and **Ridge**.
+- Its width sets **Width** and **Ridge**, and **Face angle** when you use it.
+- **Cap length** and the clip **Shape** stretch along.
 - Its height sets **Height**, **Tip** and **Drop**, and **Rise** on a spiral.
 - **Thickness** and **Trim depth** follow the slab, and **Trim top** and **Trim bottom** the surf face.
 - **Angle**, **Bank**, **Shape** and **Segments** stay.

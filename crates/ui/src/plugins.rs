@@ -1,4 +1,5 @@
 use egui::{Align, Layout};
+use mapcraft_engine::PATH_PARAM;
 use mapcraft_geom::{DMat3, DVec3};
 use mapcraft_map::{Generator, Group, NodeId, NodeKind};
 use mapcraft_plugin_host::{CommandSpec, Context};
@@ -7,6 +8,8 @@ use serde_json::Value;
 use crate::app::MapCraftApp;
 use crate::chrome::icon_button;
 use crate::inspect::{self, Action, Note, Prop, Section, Title};
+
+const NO_PATH: &str = "Draw a path with the Path tool, or select one, first";
 
 /// A plugin command waiting for its parameters before it runs.
 pub(crate) struct PluginDialog {
@@ -23,6 +26,11 @@ pub(crate) struct PluginShape {
     pub yaw: f64,
     /// Edges of the output for the parameters it was made from, around the generator's origin.
     ghost: Option<(Value, Vec<[DVec3; 2]>)>,
+}
+
+/// Whether `c` builds along a path instead of where it is placed.
+fn needs_path(c: &CommandSpec) -> bool {
+    c.generator && c.params.iter().any(|p| p.id == PATH_PARAM)
 }
 
 impl MapCraftApp {
@@ -57,8 +65,16 @@ impl MapCraftApp {
             if commands.is_empty() {
                 ui.weak("This SDK's plugins have no commands");
             }
+            let path = self.free_path();
             for (plugin, c) in commands {
                 let label = c.menu.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&c.label).to_string();
+                if needs_path(&c) {
+                    let button = ui.add_enabled(path.is_some(), crate::icons::button(Some("road"), label));
+                    if button.on_disabled_hover_text(NO_PATH).clicked() {
+                        self.convert_path(&plugin, &c);
+                    }
+                    continue;
+                }
                 if ui.add(crate::icons::button(Some("jigsaw_piece"), format!("{label}…"))).clicked() {
                     let params = self.start_params(&plugin, &c);
                     self.plugin_dialog = Some(PluginDialog { plugin, command: c, params });
@@ -535,7 +551,72 @@ impl MapCraftApp {
 
     /// Generator commands of the loaded plugins, offered as block tool shapes.
     pub(crate) fn generator_shapes(&self) -> Vec<(String, CommandSpec)> {
-        self.commands().into_iter().filter(|(_, c)| c.generator).collect()
+        self.commands().into_iter().filter(|(_, c)| c.generator && !needs_path(c)).collect()
+    }
+
+    /// Generators that build along the selected path, such as a surf ramp.
+    pub(crate) fn path_generators(&self) -> Vec<(String, CommandSpec)> {
+        self.commands().into_iter().filter(|(_, c)| needs_path(c)).collect()
+    }
+
+    /// The one selected path, unless a generator is already built along it.
+    pub(crate) fn free_path(&self) -> Option<NodeId> {
+        let map = &self.session.map;
+        let [id] = self.session.selection.iter().copied().collect::<Vec<_>>()[..] else { return None };
+        let n = map.get(id).filter(|n| matches!(n.kind, NodeKind::Path(_)))?;
+        n.parent.is_none_or(|p| mapcraft_engine::generator_path(map, p) != Some(id)).then_some(id)
+    }
+
+    /// Builds `command` along the selected path with the settings last used for it, and shows them.
+    pub(crate) fn convert_path(&mut self, plugin: &str, command: &CommandSpec) {
+        let made = match self.free_path() {
+            Some(path) => self.build_along_path(plugin, command, self.start_params(plugin, command), path),
+            None => Err(NO_PATH.into()),
+        };
+        match made {
+            Ok(()) => {
+                self.run_action("tool.select");
+                self.status = "Drag the path's points and it follows; its settings are in the inspector".into();
+            }
+            Err(e) => self.status = e,
+        }
+    }
+
+    /// Builds `command` along path `id`, as a group the path keeps shaping.
+    pub(crate) fn build_along_path(&mut self, plugin: &str, command: &CommandSpec, params: Value, id: NodeId) -> Result<(), String> {
+        let Some(NodeKind::Path(path)) = self.session.map.get(id).map(|n| &n.kind) else { return Err(NO_PATH.into()) };
+        let g = Generator {
+            plugin: plugin.into(),
+            command: command.id.clone(),
+            params,
+            origin: path.points.first().map(|p| p.pos).unwrap_or_default(),
+            angles: DVec3::ZERO,
+            stretch: None,
+        };
+        let g = mapcraft_engine::along_path(g, path);
+        let frags = self.run_plugin(&g.plugin, &g.command, &g.params)?;
+        self.session.create_along_path(id, &command.label, g, frags).map_err(|e| e.to_string())?;
+        self.mark_changed();
+        Ok(())
+    }
+
+    /// Rebuilds the generator groups whose path the last edits changed, as part of those edits.
+    pub(crate) fn follow_paths(&mut self) {
+        if self.session.repathed.is_empty() {
+            return;
+        }
+        let logged = self.output.len();
+        for id in std::mem::take(&mut self.session.repathed) {
+            let Some(g) = self.session.repath(id) else { continue };
+            let made = self.run_plugin(&g.plugin, &g.command, &g.params).and_then(|frags| self.session.refit(id, g, frags).map_err(|e| e.to_string()));
+            if let Err(e) = made {
+                self.status = e;
+            }
+        }
+        // Each step of a drag would repeat the plugin's warnings, so only the last step's are kept, for when it ends.
+        if !matches!(self.drag, crate::viewport::Drag::None) {
+            self.drag_log = self.output.split_off(logged.min(self.output.len()));
+        }
     }
 
     /// Commands of the loaded plugins, starting from the user's own defaults where they set some.
@@ -618,8 +699,12 @@ impl MapCraftApp {
         if let Some(shape) = self.plugin_shape.as_mut().filter(|s| s.plugin == plugin && s.command.id == command) {
             shape.params = params.clone();
         }
+        let mut params = params.clone();
+        if let Some(p) = params.as_object_mut() {
+            p.remove(PATH_PARAM);
+        }
         self.prefs.update(|p| {
-            p.generator_params.insert(format!("{plugin}/{command}"), params.clone());
+            p.generator_params.insert(format!("{plugin}/{command}"), params);
         });
     }
 
@@ -729,6 +814,10 @@ impl MapCraftApp {
         if generator.stretch.is_some() {
             inspect::note(ui, Note::Info, "Resized or tilted past what these settings describe; changing them keeps that.");
         }
+        if mapcraft_engine::generator_path(&self.session.map, id).is_some() {
+            inspect::note(ui, Note::Info, "Drag the path's points in any view to change its shape, or add points with the Path tool.");
+        }
+        spec.params.retain(|p| p.id != PATH_PARAM);
         let mut params = generator.params.clone();
         let material = self.session.tex.material.clone();
         let ctx = ui.ctx().clone();
@@ -739,10 +828,10 @@ impl MapCraftApp {
         if !changed {
             return;
         }
-        match self.run_plugin(&generator.plugin, &generator.command, &params) {
+        let g = self.session.follow_path(id, Generator { params, ..generator });
+        match self.run_plugin(&g.plugin, &g.command, &g.params) {
             Ok(frags) => {
-                self.remember_params(&generator.plugin, &generator.command, &params);
-                let g = Generator { params, ..generator };
+                self.remember_params(&g.plugin, &g.command, &g.params);
                 if let Err(e) = self.session.regenerate(id, g, frags, Some(&format!("gen:{}", id.0))) {
                     self.status = e.to_string();
                 }
@@ -754,6 +843,9 @@ impl MapCraftApp {
 
     /// Once a resize is let go, rebuilds the generator groups it stretched from settings their plugins fit to the new size.
     pub(crate) fn fit_stretched(&mut self) {
+        if matches!(self.drag, crate::viewport::Drag::None) {
+            self.output.append(&mut self.drag_log);
+        }
         if self.session.stretched.is_empty() || !matches!(self.drag, crate::viewport::Drag::None) || self.grab.is_some() {
             return;
         }
@@ -772,9 +864,8 @@ impl MapCraftApp {
                 }
             };
             let (plugin, command, fitted) = (g.plugin.clone(), g.command.clone(), params.clone());
-            let made = self
-                .run_plugin(&g.plugin, &g.command, &params)
-                .and_then(|frags| self.session.refit(id, Generator { params, stretch: None, ..g }, frags).map_err(|e| e.to_string()));
+            let g = self.session.follow_path(id, Generator { params, stretch: None, ..g });
+            let made = self.run_plugin(&g.plugin, &g.command, &g.params).and_then(|frags| self.session.refit(id, g, frags).map_err(|e| e.to_string()));
             match made {
                 Ok(_) => self.remember_params(&plugin, &command, &fitted),
                 Err(e) => self.status = e,
