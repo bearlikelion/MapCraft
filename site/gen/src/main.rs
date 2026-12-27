@@ -21,6 +21,8 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
 type Result<T> = std::result::Result<T, String>;
 
 const DEFAULT_REPO: &str = "https://github.com/bearlikelion/MapCraft";
+/// Patch notes link the guide by its full address, so they also work as the release's text on GitHub.
+const SITE: &str = "https://mapcraft.site/";
 const SECTIONS: [&str; 3] = ["Tutorial", "User Guide", "For developers"];
 /// Folders whose `img/` is copied beside their pages.
 const IMAGES: [(&str, &str); 3] = [("docs/tutorial", "tutorial"), ("docs/guide", "guide"), ("docs", "technical")];
@@ -246,7 +248,7 @@ fn short_date(iso: &str, year: bool) -> String {
 fn changelog(releases: &[Release], ctx: &Ctx) -> String {
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_GFM;
     let mut body = String::from(
-        "<section class=\"intro l1\">\n<h1 id=\"changelog\">Changelog</h1>\n<div class=\"block-text\">\n<p>What changed in each version of MapCraft, newest first.</p>\n</div>\n</section>\n",
+        "<section class=\"intro l1\">\n<h1 id=\"changelog\">Changelog</h1>\n<label class=\"only-new\"><input type=\"checkbox\" id=\"only-new\">New features only</label>\n</section>\n",
     );
     let mut nav = String::from("<div class=\"side-section changelog\">\n<p class=\"side-title\">Versions</p>\n<ul>\n");
     let latest = releases.iter().position(|r| r.date.is_some());
@@ -276,9 +278,7 @@ fn changelog(releases: &[Release], ctx: &Ctx) -> String {
             }
         }
         groups.retain(|(_, text)| !text.trim().is_empty());
-        // Folding one or two lines would only hide them.
-        let changes = r.text.lines().filter(|l| l.starts_with("- ")).count();
-        let open = if latest.is_none_or(|l| i <= l) || changes < 3 { " open" } else { "" };
+        let open = if latest.is_none_or(|l| i <= l) { " open" } else { "" };
         let newest = if latest == Some(i) { " <b>Latest</b>" } else { "" };
         let areas: Vec<&str> = groups.iter().map(|(name, _)| *name).filter(|n| !n.is_empty() && *n != "Other").collect();
         let _ = writeln!(
@@ -286,28 +286,93 @@ fn changelog(releases: &[Release], ctx: &Ctx) -> String {
             "<details class=\"release\" id=\"{id}\"{open}>\n<summary><h2>{number}</h2><span class=\"release-meta\">{long}{newest}</span><small>{}</small></summary>",
             esc(&areas.join(", "))
         );
+        let mut parts = String::new();
+        let mut changes = String::new();
         for (name, text) in &groups {
-            body.push_str("<section class=\"change-group\">\n");
+            changes.push_str("<section class=\"change-group\">\n");
             if !name.is_empty() {
-                let _ = writeln!(body, "<h3>{}</h3>", esc(name));
+                let (part, name) = (format!("{id}-{}", slug(name)), esc(name));
+                let count = text.lines().filter(|l| l.starts_with("- ")).count();
+                let _ = writeln!(parts, "<a href=\"#{part}\">{name} <span>{count}</span></a>");
+                let _ = writeln!(changes, "<h3 id=\"{part}\">{name}</h3>");
             }
-            body.push_str("<div>\n");
-            let events = Parser::new_ext(text, opts).map(|ev| match ev {
-                Event::Code(code) => keys(&code).map_or(Event::Code(code), |k| Event::InlineHtml(k.into())),
-                Event::Text(t) => Event::Text(menu_path(&t).into()),
-                ev => ev,
-            });
-            html::push_html(&mut body, events);
-            body.push_str("</div>\n</section>\n");
+            let mut item = Vec::new();
+            let mut depth = 0;
+            for ev in Parser::new_ext(text, opts) {
+                let ev = match ev {
+                    Event::Code(code) => keys(&code).map_or(Event::Code(code), |k| Event::InlineHtml(k.into())),
+                    Event::Text(t) => Event::Text(menu_path(&t).into()),
+                    Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
+                        Event::Start(Tag::Link { link_type, dest_url: site_link(&dest_url).into(), title, id })
+                    }
+                    ev => ev,
+                };
+                match ev {
+                    Event::Start(Tag::Item) => depth += 1,
+                    Event::End(TagEnd::Item) => depth -= 1,
+                    _ => {}
+                }
+                let done = depth == 0 && matches!(ev, Event::End(TagEnd::Item));
+                if depth > 0 || done {
+                    item.push(ev);
+                } else {
+                    html::push_html(&mut changes, std::iter::once(ev));
+                }
+                if done {
+                    changes.push_str(&change(std::mem::take(&mut item), ctx));
+                }
+            }
+            changes.push_str("</section>\n");
         }
         if r.date.is_some() {
-            let _ = writeln!(body, "<p class=\"release-link\"><a href=\"{}/releases/tag/{id}\">Download MapCraft {number}</a></p>", ctx.repo);
+            let _ = writeln!(parts, "<a class=\"release-link\" href=\"{}/releases/tag/{id}\">Download MapCraft {number}</a>", ctx.repo);
         }
+        let _ = write!(body, "<nav class=\"release-parts\" aria-label=\"Parts of {number}\">\n{parts}</nav>\n{changes}");
         body.push_str("</details>\n");
     }
     nav.push_str("</ul>\n</div>\n");
     let p = page("patchnotes".into(), "changelog/index.html".into(), "Changelog", String::new(), "# Changelog".into());
     layout(&p, ctx, &body, &nav, "")
+}
+
+/// The way from the changelog to a page of the site that patch notes link by its full address.
+fn site_link(url: &str) -> String {
+    let Some(path) = url.strip_prefix(SITE) else { return url.to_string() };
+    if path.is_empty() || path.ends_with('/') { format!("../{path}index.html") } else { format!("../{path}") }
+}
+
+/// One change, its list item's events. The first guide section it links that has a picture shows beside it, its steps folded.
+fn change(item: Vec<Event>, ctx: &Ctx) -> String {
+    let new = item.iter().find_map(|e| if let Event::Text(t) = e { Some(t.starts_with("New ")) } else { None }) == Some(true);
+    let guide = item.iter().find_map(|e| if let Event::Start(Tag::Link { dest_url, .. }) = e { guide_part(dest_url, ctx) } else { None });
+    let end = item.len().saturating_sub(1);
+    let mut text = String::new();
+    html::push_html(&mut text, item.into_iter().take(end).skip(1));
+    let class = if new { "change new" } else { "change" };
+    match guide {
+        Some(guide) => format!("<li class=\"{class} has-picture\">\n<p>{text}</p>\n{guide}</li>\n"),
+        None => format!("<li class=\"{class}\">{text}</li>\n"),
+    }
+}
+
+/// The picture and folded steps of the guide section at `url`, a link from the changelog; `None` without a picture.
+fn guide_part(url: &str, ctx: &Ctx) -> Option<String> {
+    let (path, id) = url.split_once('#')?;
+    let p = ctx.pages.iter().find(|p| !p.link_only && path.strip_prefix("../") == Some(p.out.as_str()))?;
+    let anchor = format!("<a id=\"{id}\">");
+    let mut parts = p.text.split("\n## ").flat_map(|part| part.split("\n### ")).filter_map(|part| part.split_once('\n'));
+    let (heading, text) = parts.find(|(heading, text)| slug(heading) == id || text.contains(&anchor))?;
+    let text: String = text.lines().filter(|l| !l.starts_with("<a id=")).flat_map(|l| [l, "\n"]).collect();
+    let dir = p.out.rsplit_once('/').map_or("", |(d, _)| d);
+    let html = markdown(&text, p, ctx, false).0.replace("\"img/", &format!("\"../{dir}/img/")).replace("href=\"#", &format!("href=\"{path}#"));
+    let (steps, pictures) = html.split_at_checked(html.find("<figure")?)?;
+    let picture = pictures.split_inclusive("</figure>").next()?;
+    let steps = steps.split_inclusive("</ol>").next()?;
+    Some(format!(
+        "{picture}\n<details class=\"how\">\n<summary>Show me how</summary>\n<div class=\"block-text\">\n{steps}</div>\n<p><a href=\"{url}\">{}</a> in the {}</p>\n</details>\n",
+        esc(&heading.replace('`', "")),
+        p.section.replace("For developers", "developer docs")
+    ))
 }
 
 /// A block of a page: the text under one heading, and the screenshots that go beside it.
@@ -840,7 +905,7 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 	if (heads.length) {{
 		const mark = () => {{
 			let at = 0;
-			heads.forEach((h, i) => {{ if (h.getBoundingClientRect().top < innerHeight * 0.3) at = i; }});
+			heads.forEach((h, i) => {{ if (h.getClientRects().length && h.getBoundingClientRect().top < innerHeight * 0.3) at = i; }});
 			// The last section can be too short to reach the top.
 			if (scrollY && scrollY + innerHeight > document.documentElement.scrollHeight - 2) at = heads.length - 1;
 			tocLinks.forEach((a, i) => (i === at ? a.setAttribute("aria-current", "location") : a.removeAttribute("aria-current")));
@@ -848,11 +913,16 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 		addEventListener("scroll", mark, {{ passive: true }});
 		mark();
 	}}
-	// A link to something folded opens it first.
+	// A link to something folded or filtered out shows it first.
 	const unfold = () => {{
 		const at = document.getElementById(decodeURIComponent(location.hash.slice(1)));
 		const fold = at && at.closest("details");
-		if (fold && !fold.open) {{ fold.open = true; at.scrollIntoView(); }}
+		const only = document.getElementById("only-new");
+		const shut = fold && !fold.open;
+		if (shut) fold.open = true;
+		const hidden = at && only && !at.getClientRects().length;
+		if (hidden) only.checked = false;
+		if (shut || hidden) at.scrollIntoView();
 	}};
 	addEventListener("hashchange", unfold);
 	unfold();
@@ -1254,14 +1324,32 @@ mod tests {
         let pages = vec![];
         let html = changelog(&list, &Ctx { root: Path::new("."), pages: &pages, repo: "https://github.com/o/r" });
         assert!(html.find("id=\"v0.4.10\"").unwrap_or(usize::MAX) < html.find("id=\"v0.4.9\"").unwrap_or(0));
-        assert!(html.contains("<h3>Maps</h3>\n<div>\n<ul>\n<li><strong>New Feature:</strong> Fog, on <span class=\"keys\"><kbd>F</kbd></span>.</li>"));
+        assert!(html.contains("<a href=\"#v0.4.9-maps\">Maps <span>1</span></a>"));
+        assert!(html.contains(
+            "<h3 id=\"v0.4.9-maps\">Maps</h3>\n<ul>\n<li class=\"change new\"><strong>New Feature:</strong> Fog, on <span class=\"keys\"><kbd>F</kbd></span>.</li>"
+        ));
         assert!(html.contains("<time datetime=\"2026-11-06\">Nov 6, 2026</time>"));
         assert!(html.contains("https://github.com/o/r/releases/tag/v0.4.9"));
         assert!(!html.contains("MapCraft Update"));
         assert!(html.contains("id=\"v0.4.10\" open>\n<summary><h2>0.4.10</h2><span class=\"release-meta\">Not out yet<"));
         assert!(html.contains("id=\"v0.4.9\" open>") && html.contains("<b>Latest</b></span><small>Maps</small>"));
-        assert!(html.contains("id=\"v0.4.8\" open>\n<summary><h2>0.4.8</h2><span class=\"release-meta\">Released with 0.4.9<"));
+        assert!(html.contains("id=\"v0.4.8\">\n<summary><h2>0.4.8</h2><span class=\"release-meta\">Released with 0.4.9<"));
         assert_eq!(short_date("2026-13-01", true), "2026-13-01");
+    }
+
+    #[test]
+    fn changes_show_the_picture_and_steps_they_link() {
+        let text =
+            "# Tools\n\n## Clip\n\nNo picture.\n\n## Measure it\n\n<a id=\"measure\"></a>\n\n1. Click, as in [Clip](#clip).\n\n![Two](img/m.webp)\n\nMore.\n";
+        let pages = vec![ctx_page("docs/guide/tools.md", "guide/tools.html", text)];
+        let notes = "- [Clip](https://mapcraft.site/guide/tools.html#clip) and [measure](https://mapcraft.site/guide/tools.html#measure).\n- See the [guide](https://mapcraft.site/guide/).\n";
+        let list = [Release { version: "v1.0.0".into(), date: None, text: notes.into() }];
+        let html = changelog(&list, &Ctx { root: Path::new("."), pages: &pages, repo: "r" });
+        assert!(html.contains("<li class=\"change has-picture\">\n<p><a href=\"../guide/tools.html#clip\">Clip</a>"), "{html}");
+        assert!(html.contains("<img src=\"../guide/img/m.webp\""), "{html}");
+        assert!(html.contains("Click, as in <a href=\"../guide/tools.html#clip\">") && !html.contains("More.") && !html.contains("id=\"measure\""), "{html}");
+        assert!(html.contains("<a href=\"../guide/tools.html#measure\">Measure it</a> in the User Guide"), "{html}");
+        assert!(html.contains("<li class=\"change\">See the <a href=\"../guide/index.html\">"), "{html}");
     }
 
     #[test]
@@ -1330,6 +1418,16 @@ mod tests {
                 let lands = id.is_empty() || !src.ends_with(".md") || headings(&src).is_none_or(|h| h.contains(&format!(" id=\"{id}\"")));
                 if !root.join(&src).exists() || !lands {
                     broken.push(format!("{}: {t}", p.src));
+                }
+            }
+        }
+        for r in releases(&root).unwrap_or_default() {
+            for url in links(&r.text).into_iter().filter(|l| l.starts_with(SITE)) {
+                let url = site_link(&url);
+                let (path, id) = url.split_once('#').unwrap_or((&url, ""));
+                let page = pages.iter().find(|p| !p.link_only && path.strip_prefix("../") == Some(p.out.as_str()));
+                if !page.and_then(|p| headings(&p.src)).is_some_and(|h| id.is_empty() || h.contains(&format!(" id=\"{id}\""))) {
+                    broken.push(format!("{}: {url}", r.version));
                 }
             }
         }

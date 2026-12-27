@@ -374,31 +374,65 @@ pre code { padding: 0; background: none; font-size: 0.87rem; overflow-wrap: norm
 .has-lead ol > li, .has-media ol > li { border-radius: 4px; transition: background-color 120ms, box-shadow 120ms; }
 .doc ol > li.on { background: var(--panel-2); box-shadow: 0 0 0 5px var(--panel-2); }
 
-/* Changelog: older versions fold, and each area's name stands beside its changes. */
+/* Changelog: a game's patch notes. Dark in both themes, like the editor in its pictures; each version opens under a
+   black band with its number, and a change stands beside its picture from the guide. */
 
-.release { max-width: 60rem; border-top: 1px solid var(--line); }
-.intro + .release { margin-top: 2.25rem; }
+html:has(.docs-page.changelog) { color-scheme: dark; }
+.docs-page.changelog { --bg: #17191c; --ink: #eceeef; --muted: #abb3ba; --line: #343a40; --panel: #1f2226; --panel-2: #2b3035; --link: #86cbdc; --focus: #f28c28; }
+.changelog .doc { max-width: calc(76rem + 2 * var(--gutter)); }
+.changelog .intro { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 32px; margin-bottom: 1.5rem; }
+.changelog .intro h1 { margin: 0; }
+.only-new { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-weight: 600; cursor: pointer; }
+.only-new input { width: 1.2rem; height: 1.2rem; margin: 0; }
+.doc:has(#only-new:checked) :is(.change:not(.new), .change-group:not(:has(.new)), .release:not(:has(.new))) { display: none; }
+
+.release { border-top: 1px solid var(--line); }
 .release:last-of-type { border-bottom: 1px solid var(--line); }
-.release summary { display: grid; grid-template-columns: 9rem 8.5rem minmax(0, 1fr) auto; gap: 2px 32px; align-items: baseline; padding: 14px 0; cursor: pointer; }
-.release summary::-webkit-details-marker { display: none; }
-.release summary::after { content: ""; width: 0.55em; height: 0.55em; margin: 0 6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: translateY(-0.2em) rotate(45deg); }
-.release[open] summary::after { transform: rotate(-135deg); }
-.release summary:hover h2 { color: var(--link); }
-.release summary:hover::after { border-color: var(--link); }
+.release > summary { display: grid; grid-template-columns: 6rem 13rem minmax(0, 1fr) auto; gap: 2px 24px; align-items: baseline; padding: 14px 24px; cursor: pointer; }
+.release > summary::-webkit-details-marker { display: none; }
+.release > summary::after { content: ""; width: 0.55em; height: 0.55em; border: solid var(--muted); border-width: 0 2px 2px 0; transform: translateY(-0.2em) rotate(45deg); }
+.release > summary:hover { background: var(--panel); }
 .release h2 { font-size: 1.45rem; }
 .release-meta { color: var(--muted); white-space: nowrap; }
 .release-meta b { margin-left: 12px; color: var(--ink); }
-.release small { color: var(--muted); font-size: 1rem; }
-.release[open] { padding-bottom: 1.75rem; }
-.release[open] small { visibility: hidden; }
-.change-group { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0 32px; padding-top: 1.75rem; }
-summary + .change-group { padding-top: 0.5rem; }
-.change-group h3 { font-size: 1.06rem; line-height: 1.7; letter-spacing: 0; }
-.change-group ul { margin: 0; padding: 0; list-style: none; }
-.change-group > :only-child { grid-column: 2; }
-.doc .change-group li { margin: 0 0 0.6em; }
-.doc .change-group li:last-child { margin-bottom: 0; }
-.release-link { margin: 1.25rem 0 0 calc(9rem + 32px); }
+.release > summary small { color: var(--muted); font-size: 1rem; }
+
+.release[open] { margin-bottom: 3rem; border-top: 0; }
+.release[open] > summary { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 28px; padding: 26px 28px 10px; background: var(--band); }
+.release[open] > summary::after { grid-area: 1 / 3; transform: rotate(-135deg); }
+.release[open] > summary small { display: none; }
+.release[open] > summary h2 { color: var(--orange); font-size: clamp(3.6rem, 2.4rem + 4vw, 6rem); line-height: 0.95; letter-spacing: -0.045em; }
+.release-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 28px; padding: 8px 28px 24px; background: var(--band); }
+.release-parts a { padding: 4px 0; color: var(--ink); font-weight: 650; text-decoration-color: var(--orange); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.release-parts span { color: var(--muted); font-weight: 400; }
+.release-parts .release-link { margin-left: auto; padding: 8px 16px; border-radius: 4px; background: var(--orange); color: var(--on-orange); text-decoration: none; }
+.release-parts .release-link:hover { background: #ffa347; }
+
+.change-group { margin-top: 1.5rem; background: var(--panel); }
+.change-group h3 { padding: 13px 28px; border-left: 4px solid var(--orange); background: color-mix(in srgb, var(--orange) 30%, var(--bg)); font-size: 1.5rem; }
+.change-group h3 { scroll-margin-top: 0; }
+.changelog .change-group > ul { margin: 0; padding: 4px 28px 12px; list-style: none; }
+.changelog .change { margin: 0; padding: 16px 0; }
+.change + .change { border-top: 1px solid var(--line); }
+.change > p:first-child { margin: 0 0 12px; }
+.change.new > strong:first-child, .change.new > p > strong:first-child { color: var(--orange); }
+/* A tall picture stays about as high as the others; a click shows it whole. */
+.change .areas-frame { width: fit-content; max-width: 100%; }
+.change .shot img { width: auto; max-width: 100%; max-height: 27rem; }
+.change a { font-weight: 650; }
+.change > .shot { margin-bottom: 10px; }
+.how summary { width: fit-content; padding: 2px 0; font-weight: 650; cursor: pointer; }
+.how summary:hover { color: var(--link); }
+.how summary::marker { color: var(--orange); }
+.how .block-text { margin: 12px 0; font-size: 1rem; line-height: 1.6; }
+.how > p { margin: 0; }
+/* A picture's numbers belong to the steps, so they wait until those show. */
+.change:not(:has(.how[open])) .pin, .changelog .viewer .pin { display: none; }
+.changelog .pin { width: 23px; height: 23px; font-size: 0.8rem; }
+@media (min-width: 760px) {
+	.changelog .has-picture { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 28px; align-items: start; padding: 24px 0; }
+	.has-picture > .shot { grid-area: 1 / 1 / span 2; position: sticky; top: calc(var(--top) + 20px); }
+}
 
 /* Narrower windows */
 
@@ -440,14 +474,14 @@ summary + .change-group { padding-top: 0.5rem; }
 	.viewer p { bottom: 32px; }
 	.dl-btn { padding: 8px 12px; }
 	.pin { width: 24px; height: 24px; font-size: 0.82rem; }
-	.release summary { grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 14px; }
-	.release summary::after { grid-area: 1 / 3; }
-	.release small { grid-column: 1 / 3; font-size: 0.95rem; }
-	.release[open] small { display: none; }
-	summary + .change-group { padding-top: 0; }
-	.change-group { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
-	.change-group > :only-child { grid-column: 1; }
-	.release-link { margin-left: 0; }
+	.release > summary { grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 14px; padding-inline: 16px; }
+	.release > summary::after { grid-area: 1 / 3; }
+	.release > summary small { grid-column: 1 / 3; font-size: 0.95rem; }
+	.release[open] > summary { padding: 20px 16px 8px; }
+	.release-parts { padding: 8px 16px 20px; }
+	.release-parts .release-link { margin: 8px 0 0; }
+	.change-group h3 { padding-inline: 16px; }
+	.changelog .change-group > ul { padding-inline: 16px; }
 }
 @media (max-width: 500px) {
 	.top nav { justify-content: space-between; gap: 10px; }

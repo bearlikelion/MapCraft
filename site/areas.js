@@ -2,10 +2,10 @@
 // list by the picture, outlines that area and marks the item. Under a picture, the item's text also shows on it.
 for (const fig of document.querySelectorAll(".has-areas")) {
 	const frame = fig.querySelector(".areas-frame");
-	const items = [...(fig.closest("section")?.querySelectorAll(".block-text > ol > li") || [])];
+	const items = [...(fig.closest("section, .change")?.querySelectorAll(".block-text > ol > li") || [])];
 	const areas = [...frame.querySelectorAll(".area")];
 	const pins = [...frame.querySelectorAll(".pin")];
-	const beside = fig.closest(".has-media");
+	const beside = fig.closest(".has-media, .change");
 	// Darkens everything but the spots being shown.
 	const dim = document.createElement("div");
 	dim.className = "dim";
