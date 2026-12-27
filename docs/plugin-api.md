@@ -176,6 +176,11 @@ A `shader` attribute names it, and each `shader.<uniform>` attribute holds that 
 The editor takes these off the face.
 When the import converts the map to another SDK, a face whose `shader` is `source_water` gives its brush SurfsUp's Source water shader with those values (see [Ported maps keep their own textures and models](bsp-import.md#ported-maps-keep-their-own-textures-and-models)).
 
+A generator can name the part of its output a face is, so hand paint finds that part again when the settings change.
+The `part` attribute holds a name without spaces, then where the face starts and ends along that part and across it, from 0 to 1, such as `surf 0.25 0.5 0 1`.
+Both ranges are optional, and an empty `part` is a face nobody sees.
+The editor takes `part` off the face too, so games never see it.
+
 ### Displacements
 
 A `faces` face can carry a `disp`, a grid of raised points for terrain:

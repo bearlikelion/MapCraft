@@ -1431,6 +1431,7 @@ fn unused_group(specs: &[ParamSpec], values: &Value, name: &str) -> bool {
 }
 
 /// Rows for a plugin command's parameters under their groups' headings; true when a value changed.
+/// Output that is `placed` keeps the material picked back then, so its empty material fields do not show the current one.
 pub(crate) fn param_rows(
     ui: &mut Ui,
     prefs: &mut SettingsStore<Prefs>,
@@ -1438,6 +1439,7 @@ pub(crate) fn param_rows(
     specs: &[ParamSpec],
     values: &mut Value,
     current_material: &str,
+    placed: bool,
     thumb: &mut dyn FnMut(&str) -> Option<TextureId>,
 ) -> bool {
     if !values.is_object() {
@@ -1458,7 +1460,7 @@ pub(crate) fn param_rows(
             }
         }
         for p in rows {
-            changed |= param_row(ui, base, p, values, current_material, thumb);
+            changed |= param_row(ui, base, p, values, current_material, placed, thumb);
         }
     }
     changed
@@ -1473,7 +1475,15 @@ pub(crate) fn param_differs(p: &ParamSpec, values: &Value) -> bool {
     }
 }
 
-fn param_row(ui: &mut Ui, base: Id, p: &ParamSpec, values: &mut Value, current_material: &str, thumb: &mut dyn FnMut(&str) -> Option<TextureId>) -> bool {
+fn param_row(
+    ui: &mut Ui,
+    base: Id,
+    p: &ParamSpec,
+    values: &mut Value,
+    current_material: &str,
+    placed: bool,
+    thumb: &mut dyn FnMut(&str) -> Option<TextureId>,
+) -> bool {
     let v = values.get(&p.id).cloned().unwrap_or_else(|| p.initial.clone());
     let differs = param_differs(p, values);
     let prop = Prop {
@@ -1539,8 +1549,8 @@ fn param_row(ui: &mut Ui, base: Id, p: &ParamSpec, values: &mut Value, current_m
                 }
                 ParamKind::Material => {
                     let mut s = v.as_str().unwrap_or_default().to_string();
-                    let t = thumb(if s.is_empty() { current_material } else { &s });
-                    let slot = material_field(ui, t, &mut s, "current material", false);
+                    let t = if placed && s.is_empty() { None } else { thumb(if s.is_empty() { current_material } else { &s }) };
+                    let slot = material_field(ui, t, &mut s, if placed { "not set" } else { "current material" }, false);
                     if let Some(dropped) = slot.dropped {
                         new = Some(json!(dropped));
                     } else if slot.bucket {

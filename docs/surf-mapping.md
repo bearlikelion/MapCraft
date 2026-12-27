@@ -43,6 +43,7 @@ The shape bar lists the generators next to the plain shapes.
 
 While one is picked, its settings are in the inspector and a ghost follows the pointer; click to place it.
 Select a placed one to change its settings at any time, and its brushes are rebuilt live.
+Faces you painted or aligned by hand keep that.
 
 ## Ramp parameters
 
@@ -58,6 +59,10 @@ Select a placed one to change its settings at any time, and its brushes are rebu
 | Cap length | How far a cap reaches; 0 matches the ramp's width, which keeps a round cap at the angle of the surf face |
 | Placement | Add puts the caps past the ends; Cut shapes them within the ramp's length |
 | Cap material | Empty uses the ramp's materials |
+| Surf, Side material | The surf faces, and the sides a clip cuts; empty uses the material that was picked when the ramp was placed |
+| Ridge material | The flat top, or a trough's floor; empty uses the surf material |
+| Tip material | The strip along the surf face's low edge; empty uses the side material, or the bottom one on a thin ramp |
+| Back, End, Bottom material | The long side behind the surf face, the faces that close the ends, and the underside; empty uses the side material |
 | Clip | Cut away removes what lies inside a convex outline over the cross-section, and Keep inside removes the rest; Keep as trim leaves the removed part as a `func_illusionary` in the trim material |
 | Lead in, Lead out | Straight runs before and after a curve |
 | Bank | Leans a curve into its turn |

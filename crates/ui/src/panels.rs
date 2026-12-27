@@ -5,7 +5,7 @@ use mapcraft_engine::{BlendFill, FractalType, HeightNoise, NoiseType, Severity};
 use mapcraft_fgd::{EntityClass, Property};
 use mapcraft_geom::DVec2;
 use mapcraft_map::{
-    AntiTile, Axis, Brush, Connection, Cordon, CurveOp, Entity, Face, Group, Justify, Layer, Mirror, NodeId, NodeKind, Operation, Path, Prefab,
+    AntiTile, Axis, Brush, Connection, Cordon, CurveOp, Entity, Face, FaceId, Group, Justify, Layer, Mirror, NodeId, NodeKind, Operation, Path, Prefab,
     PropertyOverride, ROOT,
 };
 
@@ -2393,6 +2393,7 @@ impl MapCraftApp {
     fn group_body(&mut self, ui: &mut egui::Ui, id: NodeId) {
         let Some(NodeKind::Group(g)) = self.session.map.get(id).map(|n| n.kind.clone()) else { return };
         if let Some(generator) = g.generator.clone() {
+            self.painted_row(ui);
             self.generator_section(ui, id, generator);
         }
         if let Some(m) = g.mirror {
@@ -2662,6 +2663,55 @@ impl MapCraftApp {
         self.session.face_selection.iter().filter_map(|(id, f)| Some((*id, map.get(*id)?.kind.brush()?.faces.iter().find(|x| x.id == *f)?.clone()))).collect()
     }
 
+    /// The picked faces of generators, or else the selection's, that were painted by hand.
+    pub(crate) fn painted_by_hand(&self) -> std::rc::Rc<BTreeSet<(NodeId, FaceId)>> {
+        let (map, picked) = (&self.session.map, &self.session.face_selection);
+        let painted = |id: NodeId| mapcraft_engine::painted_faces(map, id);
+        if self.tool == Tool::Face {
+            let brushes: BTreeSet<NodeId> = picked.iter().map(|(id, _)| *id).collect();
+            return std::rc::Rc::new(brushes.into_iter().flat_map(painted).filter(|f| picked.contains(f)).collect());
+        }
+        self.selected(|s| &mut s.painted, || std::rc::Rc::new(self.session.selection.iter().copied().flat_map(painted).collect()))
+    }
+
+    /// How many faces [`Self::painted_by_hand`] finds, with an arrow that gives them back to their generator.
+    fn painted_row(&mut self, ui: &mut egui::Ui) {
+        let text = match self.painted_by_hand().len() {
+            0 => return,
+            1 => "1 face".to_string(),
+            n => format!("{n} faces"),
+        };
+        let prop = Prop {
+            label: "Painted by hand",
+            key: "painted",
+            tip: "Faces painted or aligned by hand keep that when the generator's settings change; the arrow gives them back to the settings",
+            slot: Slot::Revert,
+            ..Default::default()
+        };
+        if inspect::row(ui, &prop, |ui| inspect::weak(ui, &text)).slot {
+            self.reset_painted_faces();
+        }
+    }
+
+    /// Builds the generators of [`Self::painted_by_hand`] again with those faces as the parameters have them.
+    pub(crate) fn reset_painted_faces(&mut self) {
+        let mut groups: BTreeMap<NodeId, BTreeSet<(NodeId, FaceId)>> = BTreeMap::new();
+        for face in self.painted_by_hand().iter() {
+            if let Some(group) = mapcraft_engine::generator_group(&self.session.map, face.0) {
+                groups.entry(group).or_default().insert(*face);
+            }
+        }
+        for (id, faces) in groups {
+            let Some(NodeKind::Group(Group { generator: Some(g), .. })) = self.session.map.get(id).map(|n| n.kind.clone()) else { continue };
+            let made = self.rebuild(id, g).and_then(|(g, frags)| self.session.reset_paint(id, g, frags, &faces).map_err(|e| e.to_string()));
+            if let Err(e) = made {
+                self.status = e;
+            }
+        }
+        self.session.end_coalesce();
+        self.mark_changed();
+    }
+
     fn faces_header(&mut self, ui: &mut egui::Ui) {
         let faces = self.picked_faces();
         let brushes: BTreeSet<NodeId> = faces.iter().map(|(id, _)| *id).collect();
@@ -2694,6 +2744,7 @@ impl MapCraftApp {
             let materials = face_materials(faces.iter().map(|(_, f)| f));
             let mixed = materials.len() != 1;
             let picked = material_row(ui, &self.project, &mut self.thumbs, &mut self.prefs, &self.session.tex.material, &materials);
+            self.painted_row(ui);
             self.shader_material_button(ui);
             self.inspect_material_button(ui, (!mixed).then_some(first.material.as_str()));
             if let Some(m) = picked.dropped.or_else(|| picked.bucket.then(|| self.session.tex.material.clone())) {

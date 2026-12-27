@@ -125,6 +125,7 @@ const TOOLS: &[Row] = &[
             Item("tools.apply_material"),
             Item("tools.clear_material"),
             Named("tools.replace_materials", "Replace Materials…"),
+            Item("tools.reset_painted_faces"),
             Item("tools.place_decal"),
             Separator,
             Item("tools.toggle_texture_lock"),
@@ -254,6 +255,7 @@ impl MapCraftApp {
             }
             "edit.cut" | "edit.copy" => !self.session.selection.is_empty() || self.tool == crate::viewport::Tool::Face,
             "transform.grab" | "transform.rotate" | "transform.scale" | "transform.duplicate" => !self.session.selection.is_empty(),
+            "tools.reset_painted_faces" => !self.painted_by_hand().is_empty(),
             "file.revert" => self.session.path.is_some(),
             "file.refresh_port" => self.project.plugins.iter().flat_map(|p| &p.manifest.importers).any(|i| self.ports(i)),
             "run.bake_lighting" => !self.baking(),

@@ -256,7 +256,14 @@ fn brush(b: t::Brush, ctx: &Context, flat: &mut usize) -> Option<Brush> {
                         (face.u, face.v) = (u, v);
                     }
                     let short = f.attrs.iter().filter(|(k, v)| k.len() <= MAX_TEXT && v.len() <= MAX_TEXT);
-                    face.attrs = short.take(MAX_ATTRS).cloned().collect();
+                    for (key, value) in short.take(MAX_ATTRS) {
+                        // The part of the output it is tells the editor where paint goes, not the game.
+                        if key == "part" {
+                            face.extra.insert(key.clone(), value.clone().into());
+                        } else {
+                            face.attrs.insert(key.clone(), value.clone());
+                        }
+                    }
                     if let Some(d) = &f.disp {
                         face.disp = displacement(d);
                         *flat += usize::from(face.disp.is_none());

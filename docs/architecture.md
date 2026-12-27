@@ -151,6 +151,12 @@ Code for one game lives in WebAssembly plugins (`plugin-host`; see the [Plugin A
   When a parameter changes, the UI runs the plugin again and the engine swaps the group's children in one undo step.
 - A resize or tilt the placement cannot hold goes in the generator's `stretch`.
   When a resize ends, the UI asks the plugin to fold it into the parameters, and rebuilds the group in the same undo step.
+- What a user paints or aligns on a generator's faces outlives a rebuild (`engine::hand_paint`).
+  `Session::apply` marks those faces in their `extra`, and a rebuild puts the marked material, alignment or attributes on the new face in the same place.
+  A plugin names the place in a face's `part` attribute: a name without spaces, then where the face starts and ends along that part and across it, from 0 to 1, such as `surf 0.25 0.5 0 1`.
+  Both ranges are optional, and an empty `part` is a face nobody sees.
+  Without names, a new brush takes the paint of the old one with the same number, on the sides that face the same way.
+- A rebuild fills empty materials with the texture picked when the group was placed, kept in the generator's `texture`, not with the one picked now.
 
 ## Viewports
 

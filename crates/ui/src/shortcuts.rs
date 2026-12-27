@@ -142,6 +142,7 @@ pub const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("tools.array", "Array", "Ctrl+Shift+D"),
     ("tools.randomize", "Randomize Transform", ""),
     ("tools.replace_materials", "Replace Materials", ""),
+    ("tools.reset_painted_faces", "Reset Painted Faces", ""),
     ("tools.collision_to_brushes", "Collision to Brushes", ""),
     ("tools.roll_cw", "Roll 90° Clockwise", ""),
     ("tools.roll_ccw", "Roll 90° Counter-Clockwise", ""),

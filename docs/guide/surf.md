@@ -32,6 +32,7 @@ It rebuilds while you type.
 > [!WARNING]
 > If you cut or move a ramp's blocks by hand, that work is lost when you change a setting.
 > Press `Ctrl+U` first to turn the ramp into plain blocks.
+> Painting is safe: see [Paint one side by hand](#paint-one-side-by-hand).
 
 ## Pick a shape
 
@@ -84,6 +85,38 @@ Give a quarter turn 18 **Segments**, and a half turn 36.
 
 > [!TIP]
 > Start the next ramp a little lower than the end of this one, so players land on it instead of flying into its side.
+
+## Give each part its own material
+
+Let the settings paint the ramp, so you never have to click its sides one by one.
+
+1. Press `Q`, and click the ramp.
+2. In the inspector, scroll to **Materials**, where each part of the ramp has its own row.
+3. Drag a material from the **Materials** tab onto a row, such as **Back material**.
+
+![A ramp with its own material on every part (1), and the rows under Materials in the inspector (2), with a material dragged onto Back material (3)](img/surf-materials.webp)
+
+Every piece of the ramp has it at once, and it stays when you change the shape.
+Leave a part empty, and it looks like the surf side or the sides.
+Rest the pointer on its name to see which.
+
+## Paint one side by hand
+
+For a single arrow, sign or stripe, paint just that side.
+
+1. Press `Shift+F`, and click the side in the 3D view.
+2. Click a material in the **Materials** tab.
+3. Press `Q`, click the ramp, and change its settings as usual.
+   What you painted stays where it was, and the rest follows the settings.
+4. To undo your painting later, click the arrow beside **Painted by hand** at the top of the inspector.
+
+![A ramp with one side painted by hand (1), and the same ramp longer and with more segments, still with that side painted (3), and Painted by hand in the inspector (4)](img/surf-paint.webp)
+
+If the new shape has no such side anymore, the status bar tells you how many were lost, and `Ctrl+Z` brings them back.
+
+> [!TIP]
+> Clicking a material while the whole ramp is selected paints every side by hand, and then its material settings no longer show.
+> Click the arrow beside **Painted by hand** to get them back.
 
 ## Close the ends
 
@@ -174,11 +207,28 @@ The inspector sorts them under **Path**, **Profile**, **Ends**, **Clip**, **Mate
 | **Gap** | Cuts the ramp into pieces with space between them |
 | **End slope** | Straight ramps: slants the ends; below 0 cuts in underneath, and with length 0 you get a pyramid |
 | **Lead in**, **Lead out** | A straight piece before and after a curve |
-| **Surf**, **Side** and **Bottom material** | Empty uses the current material; the bucket fills it in |
+| **Surf material** | Empty uses the material that was picked when you placed the ramp |
+| **Side material** | Clipped sides, and every side without its own material; empty uses the material that was picked when you placed the ramp |
+| **Ridge material** | The flat top, or the floor of a trough; empty uses the surf material |
+| **Tip material** | The strip along the low edge of the surf side; empty uses the side material, or the bottom material on a thin ramp |
+| **Back material** | The long side behind the surf side; empty uses the side material |
+| **End material** | The two ends of the ramp; empty uses the side material |
+| **Bottom material** | Empty uses the side material |
 | **UV scale** | How big the texture is |
 | **Skip hidden faces** | Leaves out the sides between pieces, so a see-through ramp does not show its insides |
 
 Turn **Skip hidden faces** off only when players can fall under a ramp and should see its bottom.
+
+### What painting by hand keeps
+
+- Material, alignment (offset, scale and rotation) and lightmap settings are kept apart: a side you only aligned still gets a new material from the settings.
+- A straight ramp is one piece, so each of its sides is painted from end to end.
+- More segments or a clip can cut a painted side into pieces, and all of them keep the paint.
+- With fewer segments, a piece keeps the paint when it covers about a third of it or more.
+- Switching **Surf side** or **Style** changes which sides there are, so paint on sides that are gone is lost.
+- To give back only some sides, pick them with the Face tool, and choose **Tools > Material > Reset Painted Faces**.
+- Bhop platforms and other shapes from plugins keep it too, platform by platform.
+- In a map from before MapCraft kept this, the first change of a setting finds the painted sides by their material; their alignment is not found.
 
 ### Ramps along a path
 
@@ -209,6 +259,7 @@ A clip cuts the whole ramp along its length, such as to flatten the peak or to r
 
 The shape has to be convex, which means without dents.
 **Keep as trim** leaves the removed part in place, in the trim material, but players pass through it.
+The sides that a clip cuts take the **Side material**.
 
 ### Trim
 

@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 
 use mapcraft_format::Fragment;
 use mapcraft_geom::{DMat4, DVec3};
-use mapcraft_map::{Changes, Edit, Generator, Group, Map, NodeId, NodeKind, Path};
+use mapcraft_map::{Changes, Edit, FaceId, Generator, Group, Map, Node, NodeId, NodeKind, Path};
 
+use crate::hand_paint::{keep, placed};
 use crate::ops::{insert_fragments, placed_kind};
 use crate::{EngineError, Session};
 
@@ -55,10 +56,16 @@ fn same_nodes(map: &Map, ids: &[NodeId], frags: &[Fragment]) -> bool {
         })
 }
 
-/// Gives `ids` the contents of `frags`; keeping the nodes lets a view redraw them alone.
+/// Gives `ids` the contents of `frags`; keeping the nodes lets a view redraw them alone, and picked faces stay picked.
 fn rewrite(e: &mut Edit, ids: &[NodeId], frags: &[Fragment], m: &DMat4) -> Result<(), EngineError> {
     for (id, f) in ids.iter().zip(frags) {
-        e.set_kind(*id, placed_kind(f, m, true)?)?;
+        let mut kind = placed_kind(f, m, true)?;
+        if let (NodeKind::Brush(new), Some(old)) = (&mut kind, e.node(*id).and_then(|n| n.kind.brush()))
+            && new.faces.len() == old.faces.len()
+        {
+            new.faces.iter_mut().zip(&old.faces).for_each(|(f, was)| f.id = was.id);
+        }
+        e.set_kind(*id, kind)?;
         crate::shader::put_shader(e, *id, f.shader.clone())?;
         let children = e.node(*id).map(|n| n.children.clone()).unwrap_or_default();
         rewrite(e, &children, &f.children, m)?;
@@ -110,6 +117,7 @@ impl Session {
 
     /// Creates a group that holds a generator's output and runs it again when edited.
     pub fn create_generator(&mut self, name: &str, generator: Generator, frags: Vec<Fragment>) -> Result<NodeId, EngineError> {
+        let generator = placed(generator, &self.tex);
         let m = generator_transform(&generator);
         let mut e = self.map.edit();
         let group = e.insert(self.active_parent, NodeKind::Group(Group { name: name.into(), generator: Some(generator), ..Group::default() }))?;
@@ -126,6 +134,7 @@ impl Session {
         if generator_path(&self.map, parent) == Some(path) {
             return Err(EngineError::Refused("this path already has one; duplicate the path for another"));
         }
+        let generator = placed(generator, &self.tex);
         let m = generator_transform(&generator);
         let mut e = self.map.edit();
         let group = e.insert(parent, NodeKind::Group(Group { name: name.into(), generator: Some(generator), ..Group::default() }))?;
@@ -152,24 +161,61 @@ impl Session {
         (!same_path(g, &new)).then_some(new)
     }
 
-    /// Replaces a generator group's contents with new output for `generator`'s parameters.
+    /// Replaces a generator group's contents with new output for `generator`'s parameters; what was painted on it by hand stays.
     pub fn regenerate(&mut self, group: NodeId, generator: Generator, frags: Vec<Fragment>, coalesce: Option<&str>) -> Result<(), EngineError> {
-        let c = self.regeneration(group, generator, frags)?;
-        self.apply_coalesced("Edit generator", c, coalesce);
+        let before = coalesce.and_then(|key| self.before_joined(Some(key)));
+        let (c, lost) = self.regeneration(group, generator, frags, before, &BTreeSet::new())?;
+        self.apply_built("Edit generator", c, coalesce);
+        self.tell_lost_paint(lost);
         Ok(())
     }
 
     /// Like [`Session::regenerate`] for a group in [`Session::stretched`] or [`Session::repathed`], as part of the edit that put it there.
     pub fn refit(&mut self, group: NodeId, generator: Generator, frags: Vec<Fragment>) -> Result<(), EngineError> {
-        let c = self.regeneration(group, generator, frags)?;
+        let (c, lost) = self.regeneration(group, generator, frags, self.before_joined(None), &BTreeSet::new())?;
         self.amend("Edit generator", c);
+        self.tell_lost_paint(lost);
         Ok(())
     }
 
-    fn regeneration(&self, group: NodeId, generator: Generator, frags: Vec<Fragment>) -> Result<Changes, EngineError> {
+    /// Like [`Session::regenerate`], with `faces` painted by the parameters again; one step for several groups until [`Session::end_coalesce`].
+    pub fn reset_paint(&mut self, group: NodeId, generator: Generator, frags: Vec<Fragment>, faces: &BTreeSet<(NodeId, FaceId)>) -> Result<(), EngineError> {
+        let (c, lost) = self.regeneration(group, generator, frags, None, faces)?;
+        self.apply_built("Reset painted faces", c, Some("reset-paint"));
+        if lost > 0 {
+            self.tell_lost_paint(lost);
+        }
+        Ok(())
+    }
+
+    /// Says how many painted faces an edit left without a place, once per change of that number.
+    fn tell_lost_paint(&mut self, lost: usize) {
+        let step = self.current_serial();
+        let told = if self.lost_paint.0 == step { self.lost_paint.1 } else { 0 };
+        self.lost_paint = (step, lost);
+        if lost != told {
+            self.notice = Some(match lost {
+                0 => "The faces painted by hand are all back".into(),
+                1 => "1 face painted by hand has no place in the new shape, so its paint is gone; undo brings it back".into(),
+                n => format!("{n} faces painted by hand have no place in the new shape, so their paint is gone; undo brings it back"),
+            });
+        }
+    }
+
+    /// Changes that put `frags` in `group`, and how many painted faces they lose; `before` holds nodes as they were before the step this joins.
+    fn regeneration(
+        &self,
+        group: NodeId,
+        generator: Generator,
+        mut frags: Vec<Fragment>,
+        before: Option<&Changes>,
+        forget: &BTreeSet<(NodeId, FaceId)>,
+    ) -> Result<(Changes, usize), EngineError> {
         let Some(node) = self.map.get(group) else { return Err(mapcraft_map::EditError::Missing(group).into()) };
         let mut e = self.map.edit();
-        let NodeKind::Group(mut g) = node.kind.clone() else { return Ok(e.finish()) };
+        let NodeKind::Group(mut g) = node.kind.clone() else { return Ok((e.finish(), 0)) };
+        let was = |id: NodeId| before.and_then(|b| b.nodes.get(&id)).map_or_else(|| self.map.get(id), Option::<Node>::as_ref);
+        let lost = keep(&was, group, &mut frags, forget);
         let m = generator_transform(&generator);
         g.generator = Some(generator);
         e.set_kind(group, NodeKind::Group(g))?;
@@ -182,7 +228,7 @@ impl Session {
             }
             insert_fragments(&mut e, group, frags, &m, true)?;
         }
-        Ok(e.finish())
+        Ok((e.finish(), lost))
     }
 }
 
@@ -225,6 +271,7 @@ mod tests {
             origin: DVec3::ZERO,
             angles: DVec3::new(0.0, 90.0, 0.0),
             stretch: None,
+            texture: None,
         };
         let group = s.create_generator("Bhop", g, block(32.0)).unwrap();
         let wide = DMat4::from_scale(DVec3::new(2.0, 1.0, 1.0));
@@ -270,6 +317,7 @@ mod tests {
             origin: corners[0],
             angles: DVec3::ZERO,
             stretch: None,
+            texture: None,
         };
         let group = s.create_along_path(path, "Ramp", along_path(g.clone(), &line(&s)), block(32.0)).unwrap();
         assert_eq!((s.map.get(group).unwrap().children.len(), s.map.get(path).unwrap().parent), (2, Some(group)));
@@ -341,6 +389,7 @@ mod tests {
             origin: DVec3::new(100.0, 0.0, 0.0),
             angles: DVec3::ZERO,
             stretch: None,
+            texture: None,
         };
         let group = s.create_generator("Bhop", g.clone(), block(32.0)).unwrap();
         assert_eq!(bounds(&s, group).min, DVec3::new(100.0, 0.0, 0.0));

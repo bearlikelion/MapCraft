@@ -8,6 +8,7 @@ pub mod control;
 mod convert;
 mod curves;
 mod generate;
+mod hand_paint;
 mod issues;
 mod link;
 mod mirror;
@@ -30,6 +31,7 @@ pub const NODRAW: &str = "tools/skip";
 
 pub use convert::Converted;
 pub use generate::{PATH_PARAM, along_path, generator_path, generator_transform};
+pub use hand_paint::{generator_group, painted_faces};
 pub use issues::{Fix, Issue, LINK_KEYS, Severity, is_broken_link, is_unresolved, target_names, validate};
 pub use noise::{FractalType, HeightNoise, NoiseType};
 pub use ops::{ClipKeep, ExtrudeMode, Push, Randomize, Shape, dragged_model_scale, model_scale};

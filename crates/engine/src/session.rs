@@ -154,6 +154,8 @@ pub struct Session {
     pub repathed: BTreeSet<NodeId>,
     /// The mesh of the one selected prop that transforms move instead of the prop, which the editor sets from the prop's model.
     pub mesh: Option<MeshFrame>,
+    /// How many hand painted faces the step with this serial left without a place.
+    pub(crate) lost_paint: (u64, usize),
     /// Nodes written since [`Session::take_touched`]; `None` when tags or cordons changed too, and until it is first taken.
     touched: Option<BTreeSet<NodeId>>,
     /// Nodes written since [`Session::take_reshaped`] other than brushes that kept their parent and planes.
@@ -201,6 +203,7 @@ impl Session {
             stretched: BTreeSet::new(),
             repathed: BTreeSet::new(),
             mesh: None,
+            lost_paint: (0, 0),
             touched: None,
             reshaped: BTreeSet::new(),
             undo: Vec::new(),
@@ -267,7 +270,13 @@ impl Session {
     }
 
     /// Like [`Session::apply`], but merges into the previous step when it used the same key (a drag or a run of nudges).
-    pub fn apply_coalesced(&mut self, label: &str, changes: Changes, key: Option<&str>) {
+    pub fn apply_coalesced(&mut self, label: &str, mut changes: Changes, key: Option<&str>) {
+        crate::hand_paint::mark_edits(&self.map, &mut changes);
+        self.apply_built(label, changes, key);
+    }
+
+    /// [`Session::apply_coalesced`] for faces that a generator painted or an earlier state had, not ones the user paints now.
+    pub(crate) fn apply_built(&mut self, label: &str, changes: Changes, key: Option<&str>) {
         if changes.is_empty() {
             return;
         }
@@ -340,7 +349,7 @@ impl Session {
     /// Folds `changes` into the last undo step, the edit that made them necessary; a step of its own once that one is saved.
     pub(crate) fn amend(&mut self, label: &str, changes: Changes) {
         if self.undo.last().is_none_or(|t| t.serial == self.saved_serial) {
-            return self.apply(label, changes);
+            return self.apply_built(label, changes, None);
         }
         let mut inverse = self.apply_following(changes);
         if let Some(top) = self.undo.last_mut() {
@@ -348,6 +357,28 @@ impl Session {
             top.inverse = inverse;
         }
         self.prune_selection();
+    }
+
+    /// What the last step changed, as it was before, when an edit under `key` would join it; `None` stands for [`Session::amend`].
+    pub(crate) fn before_joined(&self, key: Option<&str>) -> Option<&Changes> {
+        let top = self.undo.last().filter(|t| t.serial != self.saved_serial)?;
+        (key.is_none() || top.coalesce.as_deref() == key).then_some(&top.inverse)
+    }
+
+    /// Applies marks on faces outside the undo history, also to the faces the last step started from.
+    pub(crate) fn write_marks(&mut self, changes: Changes) {
+        if let Some(top) = self.undo.last_mut() {
+            for (id, new) in &changes.nodes {
+                let Some(new) = new.as_ref().and_then(|n| n.kind.brush()) else { continue };
+                let Some(NodeKind::Brush(old)) = top.inverse.nodes.get_mut(id).and_then(|n| n.as_mut()).map(|n| &mut n.kind) else { continue };
+                for f in &mut old.faces {
+                    if let Some(n) = new.faces.iter().find(|n| n.id == f.id && n.material == f.material) {
+                        f.extra = n.extra.clone();
+                    }
+                }
+            }
+        }
+        self.write(changes);
     }
 
     /// Ends a coalescing run so the next edit starts a new undo step.
@@ -508,7 +539,7 @@ impl Session {
             Some(what) if redo => format!("Redo {what}"),
             _ => format!("Undo {}", step.label),
         };
-        self.apply(&label, changes);
+        self.apply_built(&label, changes, None);
         if let Some(top) = self.undo.last_mut() {
             top.reverts = Some(serial);
             top.redo = redo;
@@ -858,6 +889,7 @@ mod tests {
             origin: DVec3::ZERO,
             angles: DVec3::ZERO,
             stretch: None,
+            texture: None,
         };
         let made = e.insert(ROOT, NodeKind::Group(Group { generator: Some(generator), ..Group::default() })).unwrap();
         let part = e.insert(made, cube()).unwrap();

@@ -46,11 +46,29 @@ impl MapCraftApp {
     /// Runs a command of a loaded plugin, passing its log lines on to the Output panel.
     pub(crate) fn run_plugin(&mut self, plugin: &str, command: &str, params: &Value) -> Result<Vec<mapcraft_format::Fragment>, String> {
         let ctx = self.plugin_context();
+        self.run_plugin_with(plugin, command, params, &ctx)
+    }
+
+    fn run_plugin_with(&mut self, plugin: &str, command: &str, params: &Value, ctx: &Context) -> Result<Vec<mapcraft_format::Fragment>, String> {
         let p = self.project.plugin(plugin).ok_or_else(|| format!("plugin `{plugin}` is not loaded; is it in this SDK's plugins folder?"))?;
-        let result = p.run(command, params, &ctx).map_err(|e| e.to_string());
+        let result = p.run(command, params, ctx).map_err(|e| e.to_string());
         let log = p.take_log();
         self.output.extend(log);
         result
+    }
+
+    /// New output for generator group `id` with the parameters of `g`, in the texture it was placed with instead of the one picked now.
+    pub(crate) fn rebuild(&mut self, id: NodeId, g: Generator) -> Result<(Generator, Vec<mapcraft_format::Fragment>), String> {
+        let tex = self.session.placed_texture(id);
+        let ctx = Context { material: tex.material.clone(), scale: tex.scale, ..self.plugin_context() };
+        if g.texture.is_none()
+            && let Some(NodeKind::Group(Group { generator: Some(old), .. })) = self.session.map.get(id).map(|n| n.kind.clone())
+            && let Ok(frags) = self.run_plugin_with(&old.plugin, &old.command, &old.params, &ctx)
+        {
+            self.session.adopt_paint(id, frags);
+        }
+        let frags = self.run_plugin_with(&g.plugin, &g.command, &g.params, &ctx)?;
+        Ok((Generator { texture: Some(tex), ..g }, frags))
     }
 
     /// Where new plugin output goes: the selection's center, else the last point under the cursor.
@@ -98,7 +116,7 @@ impl MapCraftApp {
             ui.set_width(320.0);
             egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = inspect::ROW_GAP;
-                inspect::param_rows(ui, &mut self.prefs, ("dialog", &d.command.id), &d.command.params, &mut d.params, &material, &mut thumb);
+                inspect::param_rows(ui, &mut self.prefs, ("dialog", &d.command.id), &d.command.params, &mut d.params, &material, false, &mut thumb);
             });
             if d.command.generator {
                 ui.label(egui::RichText::new("Makes a group you can change later from the inspector.").weak().small());
@@ -117,6 +135,7 @@ impl MapCraftApp {
                         origin,
                         angles: DVec3::ZERO,
                         stretch: None,
+                        texture: None,
                     };
                     if let Err(e) = self.session.create_generator(&d.command.label, g, frags) {
                         self.status = e.to_string();
@@ -592,6 +611,7 @@ impl MapCraftApp {
             origin: path.points.first().map(|p| p.pos).unwrap_or_default(),
             angles: DVec3::ZERO,
             stretch: None,
+            texture: None,
         };
         let g = mapcraft_engine::along_path(g, path);
         let frags = self.run_plugin(&g.plugin, &g.command, &g.params)?;
@@ -608,7 +628,7 @@ impl MapCraftApp {
         let logged = self.output.len();
         for id in std::mem::take(&mut self.session.repathed) {
             let Some(g) = self.session.repath(id) else { continue };
-            let made = self.run_plugin(&g.plugin, &g.command, &g.params).and_then(|frags| self.session.refit(id, g, frags).map_err(|e| e.to_string()));
+            let made = self.rebuild(id, g).and_then(|(g, frags)| self.session.refit(id, g, frags).map_err(|e| e.to_string()));
             if let Err(e) = made {
                 self.status = e;
             }
@@ -735,7 +755,7 @@ impl MapCraftApp {
             let ctx = ui.ctx().clone();
             let (project, thumbs) = (&self.project, &mut self.thumbs);
             let mut thumb = |name: &str| inspect::material_thumb(project, thumbs, &ctx, name);
-            inspect::param_rows(ui, &mut self.prefs, ("shape", &shape.command.id), &shape.command.params, &mut shape.params, &material, &mut thumb);
+            inspect::param_rows(ui, &mut self.prefs, ("shape", &shape.command.id), &shape.command.params, &mut shape.params, &material, false, &mut thumb);
             self.default_actions(ui, &shape.plugin, &mut shape.command, &mut shape.params);
         }
         self.plugin_shape = Some(shape);
@@ -779,6 +799,7 @@ impl MapCraftApp {
             origin,
             angles: DVec3::new(0.0, shape.yaw, 0.0),
             stretch: None,
+            texture: None,
         }
     }
 
@@ -823,14 +844,19 @@ impl MapCraftApp {
         let ctx = ui.ctx().clone();
         let (project, thumbs) = (&self.project, &mut self.thumbs);
         let mut thumb = |name: &str| inspect::material_thumb(project, thumbs, &ctx, name);
-        let mut changed = inspect::param_rows(ui, &mut self.prefs, ("gen", id.0), &spec.params, &mut params, &material, &mut thumb);
+        let mut changed = inspect::param_rows(ui, &mut self.prefs, ("gen", id.0), &spec.params, &mut params, &material, true, &mut thumb);
         changed |= self.default_actions(ui, &generator.plugin, &mut spec, &mut params);
         if !changed {
             return;
         }
-        let g = self.session.follow_path(id, Generator { params, ..generator });
-        match self.run_plugin(&g.plugin, &g.command, &g.params) {
-            Ok(frags) => {
+        self.edit_generator(id, Generator { params, ..generator });
+    }
+
+    /// Builds generator group `id` again for the parameters of `g`; a run of these is one undo step.
+    pub(crate) fn edit_generator(&mut self, id: NodeId, g: Generator) {
+        let g = self.session.follow_path(id, g);
+        match self.rebuild(id, g) {
+            Ok((g, frags)) => {
                 self.remember_params(&g.plugin, &g.command, &g.params);
                 if let Err(e) = self.session.regenerate(id, g, frags, Some(&format!("gen:{}", id.0))) {
                     self.status = e.to_string();
@@ -865,7 +891,7 @@ impl MapCraftApp {
             };
             let (plugin, command, fitted) = (g.plugin.clone(), g.command.clone(), params.clone());
             let g = self.session.follow_path(id, Generator { params, stretch: None, ..g });
-            let made = self.run_plugin(&g.plugin, &g.command, &g.params).and_then(|frags| self.session.refit(id, g, frags).map_err(|e| e.to_string()));
+            let made = self.rebuild(id, g).and_then(|(g, frags)| self.session.refit(id, g, frags).map_err(|e| e.to_string()));
             match made {
                 Ok(_) => self.remember_params(&plugin, &command, &fitted),
                 Err(e) => self.status = e,

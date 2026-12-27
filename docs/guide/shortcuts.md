@@ -412,6 +412,7 @@ You can give any of these a key of your own.
 - Duplicate and Grab
 - Randomize Transform
 - Replace Materials
+- Reset Painted Faces
 - Collision to Brushes
 - Roll 90° Clockwise
 - Roll 90° Counter-Clockwise

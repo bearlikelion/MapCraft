@@ -54,6 +54,7 @@ impl MapCraftApp {
         ui.label(RichText::new(format!("{} faces", self.session.face_selection.len())).color(TEXT_WEAK));
         self.action_item(ui, "tools.apply_material", "Apply Current Material");
         self.action_item(ui, "tools.clear_material", "Clear Material");
+        self.action_item(ui, "tools.reset_painted_faces", "Reset Painted Faces");
         self.action_item(ui, "face.select_loop", "Select Face Loop");
         if ui.add(icons::button(Some("ActionCopy"), "Copy Face").shortcut_text("Ctrl+C")).clicked() {
             self.copy_face();

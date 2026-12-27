@@ -2055,6 +2055,7 @@ mod tests {
             origin: DVec3::ZERO,
             angles: DVec3::ZERO,
             stretch: None,
+            texture: None,
         };
         let block = |x: f64| {
             mapcraft_format::Fragment::new(

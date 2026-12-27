@@ -1947,6 +1947,113 @@ fn a_row_of_ramp_faces_is_picked_and_covered() {
     assert_eq!(changed, 64);
 }
 
+/// A ramp keeps the material it was placed with and what is painted on its faces, whatever its settings become.
+#[test]
+fn a_ramp_keeps_its_material_and_its_paint() {
+    use mapcraft_map::{Face, FaceId, Group, NodeId, NodeKind};
+    let settings = tempfile::tempdir().unwrap();
+    let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdks/surfsup/samples/surf_mapcraft.mcmap");
+    let options = Options { settings_dir: Some(settings.path().to_path_buf()), open: Some(sample.into()), ..Options::default() };
+    let mut h = Harness::builder().with_size(egui::Vec2::new(1600.0, 1000.0)).wgpu().build_eframe(|cc| MapCraftApp::new(cc, options));
+    h.run_steps(3);
+    let app = h.state_mut();
+    let file = settings.path().join("ramp.mcmap");
+    app.tool_call_for_test("new", &json!({"path": file})).unwrap();
+    app.session_for_test().tex.material = "first".into();
+    let params = json!({"shape": "Left", "size": 2048, "angle": 90, "smoothness": 16, "ridge": 64, "surf_material": "orange"});
+    app.tool_call_for_test("run_plugin", &json!({"plugin": "surfsup", "command": "surf_ramp", "params": params})).unwrap();
+    app.session_for_test().tex.material = "second".into();
+
+    fn part(f: &Face) -> &str {
+        f.extra.get("part").and_then(|p| p.as_str()).unwrap_or_default()
+    }
+    // The faces of the parts whose names start with `part`, in order along the ramp.
+    let of = |app: &mut MapCraftApp, name: &str| -> Vec<(NodeId, FaceId, String)> {
+        let s = app.session_for_test();
+        let brushes = s.map.subtree(*s.selection.first().unwrap()).into_iter().filter_map(|id| Some((id, s.map.get(id)?.kind.brush()?)));
+        let mut faces: Vec<_> =
+            brushes.flat_map(|(id, b)| b.faces.iter().map(move |f| (id, f))).filter(|(_, f)| !part(f).is_empty() && part(f).starts_with(name)).collect();
+        let from = |f: &Face| part(f).split(' ').nth(1).and_then(|n| n.parse::<f64>().ok()).unwrap();
+        faces.sort_by(|a, b| from(a.1).total_cmp(&from(b.1)));
+        faces.into_iter().map(|(id, f)| (id, f.id, f.material.clone())).collect()
+    };
+    let count = |app: &mut MapCraftApp, name: &str, material: &str| of(app, name).iter().filter(|f| f.2 == material).count();
+    let ramp = *app.session_for_test().selection.first().unwrap();
+    assert_eq!((count(app, "surf", "orange"), count(app, "back", "first")), (16, 16));
+
+    app.set_params_for_test(ramp, &json!({"size": 2000}));
+    assert_eq!((count(app, "back", "first"), count(app, "back", "second")), (16, 0), "an edit keeps the material picked when it was placed");
+
+    let picks: Vec<_> = [of(app, "surf")[8].clone(), of(app, "back")[4].clone(), of(app, "start_end")[0].clone()].into();
+    app.session_for_test().face_selection = picks.iter().map(|p| (p.0, p.1)).collect();
+    app.run_command_for_test("tools.apply_material");
+    let painted = |app: &mut MapCraftApp| ["surf", "back", "start_end", ""].map(|name| count(app, name, "second"));
+    assert_eq!(painted(app), [1, 1, 1, 3]);
+    let names = |app: &mut MapCraftApp| -> std::collections::BTreeSet<String> {
+        let s = app.session_for_test();
+        let faces = s.map.subtree(ramp).into_iter().filter_map(|id| s.map.get(id)?.kind.brush()).flat_map(|b| &b.faces);
+        faces.filter(|f| f.material == "second").map(|f| part(f).split(' ').next().unwrap().to_string()).collect()
+    };
+    let parts = names(app);
+    for (params, kept, why) in [
+        (json!({"width": 512, "height": 600}), [1, 1, 1], "another cross-section"),
+        (json!({"smoothness": 32}), [2, 2, 1], "twice the segments"),
+        (json!({"smoothness": 16}), [1, 1, 1], "and back"),
+        (json!({"bank": 10, "drop": 400}), [2, 2, 1], "a twist, which makes two faces of one"),
+        (json!({"bank": 0, "drop": 0}), [1, 1, 1], "and none"),
+        (json!({"clip": "Cut away", "clip_shape": "-300 200, -200 200, -200 300, -300 300"}), [3, 3, 4], "a clip, which cuts them up"),
+        (json!({"clip": "None", "cap": "Round"}), [1, 1, 0], "a cap, which covers the end"),
+    ] {
+        app.session_for_test().end_coalesce();
+        app.set_params_for_test(ramp, &params);
+        assert_eq!(painted(app), [kept[0], kept[1], kept[2], kept.iter().sum()], "{why}");
+        assert_eq!(app.status_for_test().contains("no place in the new shape"), kept[2] == 0, "{why}: {}", app.status_for_test());
+        assert!(names(app).is_subset(&parts), "{why}: on the same parts");
+    }
+    app.set_params_for_test(ramp, &json!({"cap": "None"}));
+    assert_eq!(painted(app), [1, 1, 1, 3], "the run goes on, so taking the cap off brings the end's paint back");
+    app.set_params_for_test(ramp, &json!({"back_material": "third", "ridge": 64}));
+    assert_eq!((count(app, "back", "second"), count(app, "back", "third")), (1, 15), "the settings still paint the rest");
+
+    // The same ramp as an older MapCraft saved it: no texture, no part names, no marks.
+    app.save_to_for_test(&file).unwrap();
+    let mut old: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    fn strip(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Object(o) => {
+                o.remove("extra");
+                if o.contains_key("command") {
+                    o.remove("texture");
+                }
+                o.values_mut().for_each(strip);
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut old);
+    let older = settings.path().join("older.mcmap");
+    std::fs::write(&older, old.to_string()).unwrap();
+    app.tool_call_for_test("open", &json!({"path": older})).unwrap();
+    let s = app.session_for_test();
+    s.tex.material = "fourth".into();
+    s.selection = [ramp].into();
+    let unmarked = s.map.get(ramp).unwrap().kind.clone();
+    assert!(matches!(&unmarked, NodeKind::Group(Group { generator: Some(g), .. }) if g.texture.is_none()));
+    app.set_params_for_test(ramp, &json!({"smoothness": 32, "size": 1900}));
+    assert_eq!(
+        (count(app, "back", "second"), count(app, "back", "third"), count(app, "surf", "second")),
+        (2, 30, 2),
+        "its paint is told by what the settings would give"
+    );
+    assert_eq!((count(app, "bottom", "first"), count(app, "", "fourth")), (32, 0), "and its own material by the faces no setting names");
+
+    app.run_command_for_test("tools.reset_painted_faces");
+    assert_eq!((count(app, "", "second"), count(app, "back", "third"), count(app, "surf", "orange")), (0, 32, 32), "all of it goes back to the settings");
+    app.run_command_for_test("edit.undo");
+    assert_eq!(count(app, "", "second"), 5);
+}
+
 #[test]
 fn alt_click_transfers_from_the_picked_face() {
     use mapcraft_geom::{Aabb, DVec3};

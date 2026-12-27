@@ -100,12 +100,15 @@ Its `angles` are pitch, yaw and roll in degrees.
 
 ### Generator groups
 
-A `generator` (`{plugin, command, params, origin, angles, stretch}`) marks a group whose children a plugin made.
+A `generator` (`{plugin, command, params, origin, angles, stretch, texture}`) marks a group whose children a plugin made.
 Importers treat them as ordinary children.
 A `path` among them is the one the output was built along, which the editor keeps when it rebuilds the rest.
 
 `stretch`, when present, is a 3x3 matrix as nine numbers, column by column.
 It holds a resize, tilt or mirror that the parameters do not describe, and applies to the plugin's output before `origin` and `angles` place it.
+
+`texture`, when present, is the `{material, scale}` that was picked when the group was placed.
+The editor uses it for output that names no material each time it rebuilds the group.
 
 ## Faces
 
@@ -131,6 +134,7 @@ It holds a resize, tilt or mirror that the parameters do not describe, and appli
 | `rotation` | For information only; the axes already include it |
 | `covered` | `true` on a face that touching brushes hide completely |
 | `attrs` | Game attributes, such as `lightmapscale` or `smoothing_groups`, as strings |
+| `extra` | Notes for the editor: on a generator's face, `part` names the part of the output it is, and `painted` says what was changed by hand (1 material, 2 alignment, 4 attributes, added up) |
 
 ### Shape
 

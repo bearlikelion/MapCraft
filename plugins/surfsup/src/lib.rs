@@ -151,8 +151,20 @@ fn ramp_command() -> CommandSpec {
                 Value::Text("-416 384, 416 384, 416 512, -416 512".into()),
             ),
             toggle("keep_clipped", "Clip/Keep as trim", "Keeps what the clip takes off, in the trim material and without collision", false),
-            material("surf_material", "Materials/Surf material", "Empty uses the material picked in the browser"),
-            material("side_material", "Materials/Side material", "Empty uses the material picked in the browser"),
+            material("surf_material", "Materials/Surf material", "Empty uses the material that was picked in the browser when the ramp was placed"),
+            material("ridge_material", "Materials/Ridge material", "The flat top, or a trough's floor; empty uses the surf material"),
+            material(
+                "side_material",
+                "Materials/Side material",
+                "Clipped sides, and every side without its own material; empty uses the material that was picked in the browser when the ramp was placed",
+            ),
+            material(
+                "tip_material",
+                "Materials/Tip material",
+                "The strip along the surf face's low edge; empty uses the side material, or the bottom one on a thin ramp",
+            ),
+            material("back_material", "Materials/Back material", "The long side behind the surf face; empty uses the side material"),
+            material("end_material", "Materials/End material", "The faces that close the ramp's ends; empty uses the side material"),
             material("bottom_material", "Materials/Bottom material", "Empty uses the side material"),
             spec(
                 "uv_scale",
@@ -320,27 +332,30 @@ fn surf_ramp(p: &Params) -> Result<Output, String> {
         host::log("The ramp is a loop, so it has no ends to cap.");
     }
     let (surf, side) = (p.text("surf_material"), p.text("side_material"));
-    let or_side = |id: &str| if p.text(id).is_empty() { side } else { p.text(id) };
-    let (bottom, trim) = (or_side("bottom_material"), or_side("trim_material"));
+    let or = |id: &str, fallback| if p.text(id).is_empty() { fallback } else { p.text(id) };
+    let (bottom, trim) = (or("bottom_material", side), or("trim_material", side));
     let cap = p.text("cap_material");
+    let part = |slot: ramp::Slot| match slot {
+        ramp::Slot::Surf => surf,
+        ramp::Slot::Ridge => or("ridge_material", surf),
+        ramp::Slot::Tip { under } => or("tip_material", if under { bottom } else { side }),
+        ramp::Slot::Back => or("back_material", side),
+        ramp::Slot::End => or("end_material", side),
+        ramp::Slot::Bottom => bottom,
+        ramp::Slot::Side => side,
+    };
     let scale = p.num("uv_scale", 1.0);
     let skip_hidden = p.flag("skip_hidden");
     let axis = |(a, offset): ramp::UvAxis| TexAxis { axis: v(a.normalize_or_zero()), offset: offset / scale, scale: scale / a.length().max(1e-9) };
-    let brush = |piece: ramp::Piece, [surf, side, bottom]: [&str; 3]| {
+    let brush = |piece: ramp::Piece, all: Option<&str>| {
         let faces = piece
             .faces
             .into_iter()
             .map(|f| Face {
                 points: (v(f.points[0]), v(f.points[1]), v(f.points[2])),
-                material: match f.slot {
-                    _ if skip_hidden && f.inner => SKIP,
-                    ramp::Slot::Surf => surf,
-                    ramp::Slot::Side => side,
-                    ramp::Slot::Bottom => bottom,
-                }
-                .to_string(),
+                material: if skip_hidden && f.inner { SKIP } else { all.unwrap_or_else(|| part(f.slot)) }.to_string(),
                 uv: f.uv.map(|(u, w)| (axis(u), axis(w))),
-                attrs: Vec::new(),
+                attrs: vec![("part".into(), f.part)],
                 disp: None,
             })
             .collect();
@@ -349,11 +364,11 @@ fn surf_ramp(p: &Params) -> Result<Output, String> {
     let brushes = ramp::build(&r)?
         .into_iter()
         .map(|piece| {
-            let own = if piece.cap && !cap.is_empty() { [cap; 3] } else { [surf, side, bottom] };
-            brush(piece, own)
+            let all = (piece.cap && !cap.is_empty()).then_some(cap);
+            brush(piece, all)
         })
         .collect();
-    let strips: Vec<Brush> = ramp::trim(&r)?.into_iter().map(|piece| brush(piece, [trim; 3])).collect();
+    let strips: Vec<Brush> = ramp::trim(&r)?.into_iter().map(|piece| brush(piece, Some(trim))).collect();
     // Trim is drawn but never collides, so it cannot catch players.
     let entities = if strips.is_empty() {
         Vec::new()
@@ -543,10 +558,54 @@ export!(SurfsUp);
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     fn run(values: &[(&str, Value)]) -> Output {
         bhop(&Params(values.iter().map(|(id, value)| Param { id: (*id).into(), value: value.clone() }).collect()))
+    }
+
+    /// The material of each face you can see of a straight ramp with a ridge, by which way the face points along each axis.
+    fn painted(settings: &[(&str, &str)]) -> BTreeMap<[i8; 3], String> {
+        let mut params: Vec<Param> = settings.iter().map(|(id, text)| Param { id: (*id).into(), value: Value::Text((*text).into()) }).collect();
+        params.push(Param { id: "ridge".into(), value: Value::Number(64.0) });
+        params.push(Param { id: "skip_hidden".into(), value: Value::Toggle(true) });
+        let out = surf_ramp(&Params(params)).unwrap();
+        let faces = out.brushes.into_iter().flat_map(|b| if let Brush::Faces(faces) = b { faces } else { panic!("a ramp is made of faces") });
+        let point = |p: Vec3| DVec3::new(p.x, p.y, p.z);
+        faces
+            .filter(|f| f.material != SKIP)
+            .map(|f| {
+                let (a, b, c) = (point(f.points.0), point(f.points.1), point(f.points.2));
+                let way = (a - b).cross(c - b).normalize().to_array().map(|n| if n.abs() < 1e-6 { 0 } else { n.signum() as i8 });
+                (way, f.material)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_part_of_a_ramp_takes_its_own_material() {
+        let base = [("surf_material", "surf"), ("side_material", "side"), ("bottom_material", "bottom")];
+        let own = [("ridge_material", "ridge"), ("tip_material", "tip"), ("back_material", "back"), ("end_material", "end")];
+        let ends = |m: &'static str| [([1, 0, 0], m), ([-1, 0, 0], m)];
+        let left = |[ridge, tip, back, end]: [&'static str; 4]| {
+            vec![([0, 1, 1], "surf"), ([0, 0, 1], ridge), ([0, 1, 0], tip), ([0, -1, 0], back), ([0, 0, -1], "bottom")].into_iter().chain(ends(end))
+        };
+        let both = |[ridge, tip, _, end]: [&'static str; 4]| {
+            let slopes = [([0, 1, 1], "surf"), ([0, -1, 1], "surf"), ([0, 1, 0], tip), ([0, -1, 0], tip)];
+            slopes.into_iter().chain([([0, 0, 1], ridge), ([0, 0, -1], "bottom")]).chain(ends(end))
+        };
+        let named = |faces: Vec<([i8; 3], &str)>| faces.into_iter().map(|(way, m)| (way, m.to_string())).collect::<BTreeMap<_, _>>();
+        for (set, parts) in [(&own[..], ["ridge", "tip", "back", "end"]), (&[], ["surf", "side", "side", "side"])] {
+            let with = |side| [&base[..], set, &[("surf", side)]].concat();
+            assert_eq!(painted(&with("Left")), named(left(parts).collect()), "one side");
+            assert_eq!(painted(&with("Both")), named(both(parts).collect()), "two sides and no back");
+        }
+        assert!(painted(&[("side_material", "side")]).iter().all(|(way, m)| m == if way[2] > 0 { "" } else { "side" }), "the bottom is a side too");
+
+        let thin = |set: &[(&str, &str)]| painted(&[&base[..], set, &[("style", "Thin")]].concat()).remove(&[0, 1, -1]);
+        assert_eq!((thin(&[]).as_deref(), thin(&own).as_deref()), (Some("bottom"), Some("tip")), "a thin ramp's low edge faces down");
     }
 
     #[test]

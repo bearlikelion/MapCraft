@@ -354,6 +354,7 @@ pub(crate) struct Selected {
     pub(crate) extruded: Option<std::rc::Rc<Vec<Vec<DVec3>>>>,
     pub(crate) extruded_box: Option<Option<Aabb>>,
     pub(crate) faces: Option<std::rc::Rc<crate::panels::FaceSummary>>,
+    pub(crate) painted: Option<std::rc::Rc<BTreeSet<(NodeId, mapcraft_map::FaceId)>>>,
     /// The first zone's shape, and whether the others differ in height or growth; `None` unless all are zones.
     pub(crate) zones: Option<Option<(mapcraft_engine::ZoneShape, bool, bool)>>,
 }
@@ -1308,6 +1309,15 @@ impl MapCraftApp {
         self.clip_keep
     }
 
+    /// Sets parameters of a generator group, as its inspector does.
+    pub fn set_params_for_test(&mut self, id: NodeId, params: &serde_json::Value) {
+        let Some(NodeKind::Group(mapcraft_map::Group { generator: Some(mut g), .. })) = self.session.map.get(id).map(|n| n.kind.clone()) else { return };
+        if let (Some(own), Some(new)) = (g.params.as_object_mut(), params.as_object()) {
+            own.extend(new.clone());
+        }
+        self.edit_generator(id, g);
+    }
+
     pub fn run_command_for_test(&mut self, id: &str) {
         self.run_action(id);
     }
@@ -1614,6 +1624,7 @@ impl MapCraftApp {
             "run.point_prev" => self.step_pointfile(false),
             "tools.sweep" | "tools.spin" | "tools.tube" => self.run_curve(id),
             "tools.replace_materials" => self.open_replace_materials(),
+            "tools.reset_painted_faces" => self.reset_painted_faces(),
             "tools.collision_to_brushes" => self.collision_to_brushes(),
             "view.snap_grid" => {
                 self.prefs.update(|p| p.view.snap_grid = !p.view.snap_grid);

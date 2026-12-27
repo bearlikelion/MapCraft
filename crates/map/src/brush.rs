@@ -77,7 +77,8 @@ pub enum Justify {
 }
 
 /// Material and texture scale for newly created faces.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TexDefaults {
     pub material: String,
     pub scale: f64,

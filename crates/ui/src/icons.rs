@@ -164,7 +164,7 @@ pub(crate) fn action_icon(id: &str) -> Option<&'static str> {
         "edit.search" | "panel.scene_search" => "magnifying_glass",
         "tools.drop_to_floor" => "arrow_down_to_line",
         "tools.randomize" => "dice",
-        "file.revert" | "material.revert" => "recover",
+        "file.revert" | "material.revert" | "tools.reset_painted_faces" => "recover",
         "material.inspect" => "sliders",
         "file.reload_assets" | "file.refresh_port" => "arrows_clockwise",
         "view.slope" => "angle",
@@ -374,6 +374,7 @@ mod tests {
             origin: Default::default(),
             angles: Default::default(),
             stretch: None,
+            texture: None,
         };
         let kinds = [
             NodeKind::World(Entity::default()),

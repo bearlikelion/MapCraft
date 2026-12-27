@@ -428,7 +428,15 @@ mod tests {
         let mut s = Session::default();
         let generator = || {
             let origin = DVec3::ZERO;
-            Some(mapcraft_map::Generator { plugin: "p".into(), command: "c".into(), params: serde_json::Value::Null, origin, angles: origin, stretch: None })
+            Some(mapcraft_map::Generator {
+                plugin: "p".into(),
+                command: "c".into(),
+                params: serde_json::Value::Null,
+                origin,
+                angles: origin,
+                stretch: None,
+                texture: None,
+            })
         };
         let (a, b) = (at(&mut s, [-128.0, -8.0, 0.0], [0.0, 8.0, 128.0]), at(&mut s, [0.0, -8.0, 0.0], [128.0, 8.0, 128.0]));
         let made = wrap(&mut s, &[a, b], Group { name: "Made".into(), generator: generator(), ..Group::default() });

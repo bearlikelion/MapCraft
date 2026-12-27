@@ -145,6 +145,9 @@ pub struct Generator {
     /// A resize, tilt or mirror in the output's own axes that the parameters and `angles` do not describe, applied before they place it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stretch: Option<Box<DMat3>>,
+    /// The texture that was picked when it was placed, for output that names no material.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture: Option<crate::TexDefaults>,
 }
 
 /// Another map instanced into this one.
