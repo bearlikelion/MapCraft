@@ -198,6 +198,11 @@ pub fn run_profile_with(
                 on_output(&format!("> {program} {}", args.join(" ")));
                 let mut cmd = Command::new(&program);
                 cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+                #[cfg(windows)]
+                {
+                    // CREATE_NO_WINDOW: the editor has no console, so a tool would open one of its own.
+                    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
+                }
                 if let Some(dir) = cwd {
                     cmd.current_dir(expand(dir, vars)?);
                 }

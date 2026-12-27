@@ -1,5 +1,7 @@
 //! MapCraft level editor.
 
+// Debug builds keep the console, for their log.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 use std::path::PathBuf;
