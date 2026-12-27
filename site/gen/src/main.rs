@@ -103,6 +103,9 @@ fn run() -> Result<()> {
     }
     write(&out.join("search-index.js"), &search_index(&pages))?;
     write(&out.join("changelog/index.html"), &changelog(&releases(&root)?, &ctx))?;
+    let shown = pages.iter().filter(|p| !p.link_only).map(|p| p.out.as_str());
+    let urls: String = ["index.html", "changelog/index.html"].into_iter().chain(shown).map(|o| format!("<url><loc>{}</loc></url>\n", address(o))).collect();
+    write(&out.join("sitemap.xml"), &format!("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n{urls}</urlset>\n"))?;
     println!("site: {} pages in {}", pages.iter().filter(|p| !p.link_only).count(), out.display());
     Ok(())
 }
@@ -331,7 +334,17 @@ fn changelog(releases: &[Release], ctx: &Ctx) -> String {
         body.push_str("</details>\n");
     }
     nav.push_str("</ul>\n</div>\n");
-    let p = page("patchnotes".into(), "changelog/index.html".into(), "Changelog", String::new(), "# Changelog".into());
+    // Previews of the page's link name its top version and describe what that version adds.
+    let mut text = String::from("# MapCraft patch notes\n\n");
+    if let Some(r) = releases.first() {
+        text = format!("# MapCraft {} patch notes\n\n", r.version.trim_start_matches('v'));
+        let changes: Vec<&str> = r.text.lines().filter_map(|l| l.strip_prefix("- ")).collect();
+        let new = changes.iter().filter_map(|l| l.strip_prefix("**New ")?.split_once(":** ")).map(|(_, l)| l);
+        for line in new.chain(changes.iter().copied().filter(|l| !l.starts_with("**New "))) {
+            let _ = writeln!(text, "{line}\n");
+        }
+    }
+    let p = page("patchnotes".into(), "changelog/index.html".into(), "Changelog", String::new(), text);
     layout(&p, ctx, &body, &nav, "")
 }
 
@@ -781,6 +794,66 @@ fn is_key(k: &str) -> bool {
     NAMED.contains(&k) || function || (k.len() == 1 && k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
 }
 
+/// A page's address, with a folder's index page as the folder.
+fn address(out: &str) -> String {
+    format!("{SITE}{}", out.strip_suffix("index.html").unwrap_or(out))
+}
+
+/// The text before a page's first section, whole paragraphs up to about 200 characters, for search results and link previews.
+fn description(text: &str) -> String {
+    let mut out = String::new();
+    let mut part = String::new();
+    let mut title = false;
+    for ev in Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_GFM) {
+        match ev {
+            Event::Start(Tag::Heading { level, .. }) if level as usize == 1 => title = true,
+            Event::End(TagEnd::Heading(_)) => title = false,
+            Event::Start(Tag::Heading { .. } | Tag::Table(_) | Tag::CodeBlock(_)) => break,
+            Event::Start(Tag::Image { .. }) => title = true,
+            Event::End(TagEnd::Image) => title = false,
+            Event::Text(t) | Event::Code(t) if !title => part.push_str(&t),
+            Event::SoftBreak if !title => part.push(' '),
+            Event::End(TagEnd::Paragraph | TagEnd::Item) => {
+                let next = part.trim();
+                if !out.is_empty() && out.len() + next.len() > 240 {
+                    break;
+                }
+                if !out.is_empty() && !next.is_empty() {
+                    out.push(' ');
+                }
+                out.push_str(next);
+                part.clear();
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// What search engines and link previews, such as Discord's, read: the page's address, description and first picture.
+fn preview(p: &Page, body: &str) -> String {
+    // On the changelog, only the top version's pictures.
+    let top = body.split("</details>\n<details class=\"release\"").next().unwrap_or(body);
+    let img = top.split("<img ").nth(1).and_then(|i| i.split('>').next()).unwrap_or_default();
+    let dir = p.out.rsplit_once('/').map_or("", |(d, _)| d);
+    let own = attr(img, "src").and_then(|src| normalize(&format!("{dir}/{src}"))).zip(attr(img, "width").zip(attr(img, "height")));
+    let (image, (width, height)) = own.unwrap_or_else(|| ("assets/hero-cenote.webp".into(), ("2000", "1319")));
+    let (url, title, about) = (address(&p.out), esc(&p.title), esc(&description(&p.text)));
+    let about = if about.is_empty() { title.clone() } else { about };
+    format!(
+        r#"<link rel="canonical" href="{url}">
+<meta name="description" content="{about}">
+<meta property="og:site_name" content="MapCraft">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{about}">
+<meta property="og:url" content="{url}">
+<meta property="og:image" content="{SITE}{image}">
+<meta property="og:image:width" content="{width}">
+<meta property="og:image:height" content="{height}">
+<meta name="twitter:card" content="summary_large_image">"#
+    )
+}
+
 /// `own_nav` replaces the sidebar's page list; `toc`, the page's sections, goes under the page in
 /// that list, or is the sidebar of a section with one page.
 fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
@@ -855,7 +928,8 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} | MapCraft</title>
+<title>{title}</title>
+{preview}
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#0c0d0f">
 <link rel="icon" href="{base}assets/mapcraft.svg" type="image/svg+xml">
@@ -934,7 +1008,8 @@ fn layout(p: &Page, ctx: &Ctx, body: &str, own_nav: &str, toc: &str) -> String {
 </body>
 </html>
 "##,
-        title = esc(&p.title),
+        title = if p.title.contains("MapCraft") { esc(&p.title) } else { format!("{} | MapCraft", esc(&p.title)) },
+        preview = preview(p, body),
         src = p.src,
         keys = if p.src == SHORTCUTS { format!("\n<script src=\"{base}keys.js\" defer></script>") } else { String::new() },
         kind = p.section.to_lowercase(),
@@ -1350,6 +1425,20 @@ mod tests {
         assert!(html.contains("Click, as in <a href=\"../guide/tools.html#clip\">") && !html.contains("More.") && !html.contains("id=\"measure\""), "{html}");
         assert!(html.contains("<a href=\"../guide/tools.html#measure\">Measure it</a> in the User Guide"), "{html}");
         assert!(html.contains("<li class=\"change\">See the <a href=\"../guide/index.html\">"), "{html}");
+    }
+
+    #[test]
+    fn link_previews_describe_the_page() {
+        let text = "# Tools \"A\"\n\nPick `one`.\nThen use it.\n\n![A picture](img/a.webp)\n\n## Select\n\nClick.\n";
+        assert_eq!(description(text), "Pick one. Then use it.");
+        let html = preview(&ctx_page("docs/guide/tools.md", "guide/tools.html", text), "<img src=\"img/a.webp\" alt=\"\" width=\"8\" height=\"4\">");
+        assert!(html.contains("og:image\" content=\"https://mapcraft.site/guide/img/a.webp\"") && html.contains("og:image:width\" content=\"8\""), "{html}");
+        assert!(html.contains("og:url\" content=\"https://mapcraft.site/guide/tools.html\"") && html.contains("Tools &quot;A&quot;"), "{html}");
+        let rel = |v: &str, text: &str| Release { version: v.into(), date: Some("2026-11-06".into()), text: text.into() };
+        let list = [rel("v2.0.0", "## Maps\n\n- Faster.\n- **New Feature:** The [fog](https://mapcraft.site/x) rolls.\n"), rel("v1.0.0", "- Old.\n")];
+        let html = changelog(&list, &Ctx { root: Path::new("."), pages: &[], repo: "r" });
+        assert!(html.contains("<title>MapCraft 2.0.0 patch notes</title>") && html.contains("og:description\" content=\"The fog rolls. Faster.\""), "{html}");
+        assert!(html.contains("canonical\" href=\"https://mapcraft.site/changelog/\"") && html.contains("https://mapcraft.site/assets/hero-cenote.webp"));
     }
 
     #[test]
