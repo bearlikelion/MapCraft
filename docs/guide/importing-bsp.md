@@ -54,10 +54,12 @@ Surf, race and slide maps for Quake come in the same way.
 2. Choose **File > Import > Source or Quake BSP** and pick the file.
 3. **Look for the start and the finish** in the **Entities** group.
    Race and slide maps often bring their own.
-   If yours does not, make them as [above](#finish-the-port).
+   If yours does not, make them as in [Finish the port](#finish-the-port).
 4. **Walk the route once.**
    Lifts, doors and trains stand still in SurfsUp, so a route that needs one needs a teleport or a ramp instead.
 5. **Press `Alt+P`** and fix what it lists.
+
+![Two Quake maps in the 3D view: a surf map with green ramps, and a race map through a metal base](img/bsp-quake.webp)
 
 ## Something looks wrong
 

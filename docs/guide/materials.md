@@ -212,6 +212,8 @@ A curved wall or a ramp is a row of blocks, and you can select the same side of 
 2. Hold `Shift` and click the side of the last one.
    The sides in between are selected too.
 
+![A curved ramp of twelve blocks: the first side clicked (1), and the whole row selected after a click on the last one (2)](img/mat-row.webp)
+
 For the whole row, double click a side near the edge where the next block starts.
 The row stops where it turns a sharp corner, where it splits in two, and at a block that is hidden or locked.
 On a closed ring, `Shift`+click takes the shorter way around.

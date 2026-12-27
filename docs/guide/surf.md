@@ -205,6 +205,8 @@ A clip cuts the whole ramp along its length, such as to flatten the peak or to r
 2. Type the corners of the shape in **Shape**, such as `-416 384, 416 384, 416 512, -416 512`.
    Each corner is two numbers: how far across, and how far up from the middle of the ramp's base.
 
+![The Clip setting on Cut away (1) and the corners in Shape (2), a ramp with a groove down its side, and one with its peak cut flat](img/surf-clip.webp)
+
 The shape has to be convex, which means without dents.
 **Keep as trim** leaves the removed part in place, in the trim material, but players pass through it.
 

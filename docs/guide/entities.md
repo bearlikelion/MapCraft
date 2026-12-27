@@ -26,7 +26,7 @@ In a surf or bhop map, players race the clock, so the map needs a start and a fi
    The timer stops there.
 3. Set the zone's **Height** in the inspector to 256, so nobody jumps over it.
 
-![Generate Zone open in the right click menu of a many sided platform, with Start in its list (1), and the zone it makes, which follows the platform's corners, with Height under Zone Shape in the inspector (3)](img/ent-generate-zone.webp)
+![Generate Zone open in the right click menu of a many sided platform, with Start (1) and Finish (2) in its list, and the zone it makes, which follows the platform's corners, with Height under Zone Shape in the inspector (3)](img/ent-generate-zone.webp)
 
 ### Which zone do I need?
 

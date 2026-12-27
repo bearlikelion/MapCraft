@@ -93,6 +93,8 @@ A smaller number is sharper, but it takes longer and makes the map file bigger.
   If the room takes on the color of its walls, lower **Bounce color**.
 - For the whole map, select nothing and make **Minimum light** a little brighter.
 
+![The same closed room with dark brick walls: Bounce scale at 1 on the left, and raised on the right](img/light-bounce.webp)
+
 ## More detail
 
 - A map without a `light_environment` gets a clear daytime sky.
