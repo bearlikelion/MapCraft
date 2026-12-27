@@ -838,6 +838,7 @@ impl MapCraftApp {
     }
 
     pub(crate) fn mark_changed(&mut self) {
+        self.tree_search.map_changed();
         self.follow_paths();
         self.ruler.clear();
         let touched = self.session.take_touched();

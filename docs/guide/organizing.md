@@ -70,6 +70,17 @@ The **Scene** tab (`Ctrl+1`) lists everything in your map.
 
 Drag a row onto a group to put it inside.
 
+## See only props, lights or one kind of entity
+
+1. Click the funnel next to the search box.
+2. Pick what you want to see, such as **Props** or `zone_split`.
+   Pick more to see them together.
+3. Pick **Show Everything** to get the whole list back.
+
+![The funnel (1), zone_split picked in its menu (2) and Show Everything (3), beside the list with only the two splits left](img/org-filter.webp)
+
+This changes only the list: everything stays visible in the views.
+
 ## Split a map into layers
 
 <a id="layers"></a>
@@ -162,6 +173,8 @@ To undo the last change to one wall, click the wall and press `Ctrl+Alt+Z`.
 
 - Right click a row for copy, paste, duplicate and delete, and a brush for [Generate Zone](entities.md#make-a-zone).
 - `Ctrl+Shift+F` jumps to the search box from anywhere, `Enter` goes to the next match, and `Escape` brings the whole list back.
+- The funnel is orange while it hides rows.
+  Pick as many kinds as you like; the search box then looks only through those.
 - `Shift`+click selects a range of rows, and `Ctrl+Shift`+click adds one.
 - **Paste** in the right click menu puts things inside that row, or beside it when it cannot hold them.
 - Drop on the middle of a row to go inside it, and near its edge to go before or after it.

@@ -320,8 +320,16 @@ impl crate::project::Project {
     /// or a file a loaded plugin reads.
     pub fn model_path(&self, e: &Entity) -> Option<String> {
         let fixed = self.game.class(&e.classname).and_then(|c| c.model());
-        let raw = fixed.or_else(|| e.get(&self.models.key).map(str::to_string))?;
-        model_file(&raw).or_else(|| {
+        fixed.map_or_else(|| self.own_model(e), |m| self.readable_model(&m))
+    }
+
+    /// The model `e` names in its model key.
+    pub fn own_model(&self, e: &Entity) -> Option<String> {
+        self.readable_model(e.get(&self.models.key)?)
+    }
+
+    fn readable_model(&self, raw: &str) -> Option<String> {
+        model_file(raw).or_else(|| {
             let path = raw.trim().replace('\\', "/");
             self.plugins.iter().any(|p| p.reads_model(&path)).then_some(path)
         })

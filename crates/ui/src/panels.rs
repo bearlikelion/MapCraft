@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use egui::{Align, Color32, Layout, Rect, RichText};
 use mapcraft_engine::{BlendFill, FractalType, HeightNoise, NoiseType, Severity};
@@ -187,10 +188,74 @@ pub(crate) struct FindState {
 #[derive(Default)]
 pub(crate) struct TreeSearch {
     text: String,
+    /// What the filter lists; everything when empty.
+    show: BTreeSet<Show>,
     /// Set by the shortcut; the field takes focus when next drawn.
     pub(crate) focus: bool,
     /// How many times Enter has stepped through the current matches.
     next: usize,
+    /// What the search and filter left at an edit, until the map changes.
+    hits: Option<(u64, String, BTreeSet<Show>, Rc<TreeHits>)>,
+}
+
+impl TreeSearch {
+    pub(crate) fn map_changed(&mut self) {
+        self.hits = None;
+    }
+}
+
+/// A node, its depth, and which of its model's nodes it is when it is a mesh.
+type TreeRow = (NodeId, usize, Option<usize>);
+
+/// What a search or filter leaves of the scene tree.
+#[derive(Default)]
+struct TreeHits {
+    /// The matches, labeled where the search names what it found them by.
+    found: BTreeMap<NodeId, Option<String>>,
+    /// The matches and everything they are in.
+    shown: BTreeSet<NodeId>,
+    rows: Vec<TreeRow>,
+}
+
+/// One kind of node the scene tree's filter lists.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Show {
+    Brushes,
+    Entities,
+    Props,
+    Lights,
+    Groups,
+    Prefabs,
+    Paths,
+    Class(String),
+}
+
+static SHOW_KINDS: [(Show, &str, &str); 7] = [
+    (Show::Brushes, "cube", "Brushes"),
+    (Show::Entities, "diamond", "Entities"),
+    (Show::Props, "box", "Props"),
+    (Show::Lights, "lightbulb", "Lights"),
+    (Show::Groups, "folder", "Groups"),
+    (Show::Prefabs, "PackedScene", "Prefabs"),
+    (Show::Paths, "itinerary", "Paths"),
+];
+
+impl Show {
+    fn lists(&self, project: &crate::project::Project, map: &mapcraft_map::Map, id: NodeId, n: &mapcraft_map::Node) -> bool {
+        match (self, &n.kind) {
+            (Show::Brushes, NodeKind::Brush(_))
+            | (Show::Entities, NodeKind::Entity(_))
+            | (Show::Prefabs, NodeKind::Prefab(_))
+            | (Show::Paths, NodeKind::Path(_)) => true,
+            // A terrain's brushes have no rows of their own.
+            (Show::Brushes, NodeKind::Group(_)) => map.is_terrain(id),
+            (Show::Groups, NodeKind::Group(_)) => !map.is_terrain(id),
+            (Show::Props, NodeKind::Entity(e)) => n.children.is_empty() && (e.classname.starts_with("prop") || project.own_model(e).is_some()),
+            (Show::Lights, NodeKind::Entity(e)) => e.classname == "light" || e.classname.starts_with("light_"),
+            (Show::Class(c), NodeKind::Entity(e)) => e.classname == *c,
+            _ => false,
+        }
+    }
 }
 
 /// The Add and Subtract switch of what takes part in a boolean group; the operation it was switched to.
@@ -306,7 +371,7 @@ impl MapCraftApp {
     }
 
     /// The tree's rows, with the model node of an editable prop's mesh rows; with `shown`, only those nodes, all unfolded.
-    fn scene_rows(&self, shown: Option<&BTreeSet<NodeId>>) -> Vec<(NodeId, usize, Option<usize>)> {
+    fn scene_rows(&self, shown: Option<&BTreeSet<NodeId>>) -> Vec<TreeRow> {
         let mut rows = Vec::new();
         let mut stack = vec![(ROOT, 0usize)];
         while let Some((id, depth)) = stack.pop() {
@@ -424,7 +489,7 @@ impl MapCraftApp {
     }
 
     /// The selected nodes without those inside another selected node, in tree order.
-    fn dragged_selection(&self, rows: &[(NodeId, usize, Option<usize>)]) -> Vec<NodeId> {
+    fn dragged_selection(&self, rows: &[TreeRow]) -> Vec<NodeId> {
         let sel = &self.session.selection;
         let mut ids: Vec<NodeId> = sel.iter().copied().filter(|id| *id != ROOT && !self.session.map.ancestors(*id).iter().any(|a| sel.contains(a))).collect();
         ids.sort_by_key(|id| rows.iter().position(|(r, _, _)| r == id).unwrap_or(usize::MAX));
@@ -458,6 +523,67 @@ impl MapCraftApp {
         fits(siblings).then_some((parent, if f < 0.5 { at } else { at + 1 }, false))
     }
 
+    /// What the scene tree lists: kinds of nodes, and the entity classes in the map.
+    fn tree_filter_menu(&mut self, ui: &mut egui::Ui) {
+        let show = &mut self.tree_search.show;
+        if ui.add_enabled(!show.is_empty(), icons::button(None, "Show Everything")).clicked() {
+            show.clear();
+        }
+        ui.separator();
+        let mut classes: BTreeSet<String> =
+            self.session.map.nodes().filter_map(|(_, n)| if let NodeKind::Entity(e) = &n.kind { Some(e.classname.clone()) } else { None }).collect();
+        classes.extend(show.iter().filter_map(|s| if let Show::Class(c) = s { Some(c.clone()) } else { None }));
+        let mut toggled = None;
+        egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+            for (kind, icon, label) in &SHOW_KINDS {
+                if ui.add(icons::check_item(show.contains(kind), Some(icon), label)).clicked() {
+                    toggled = Some(kind.clone());
+                }
+            }
+            if !classes.is_empty() {
+                ui.separator();
+            }
+            for class in classes {
+                let kind = Show::Class(class.clone());
+                if ui.add(icons::check_item(show.contains(&kind), Some("diamond"), &class)).clicked() {
+                    toggled = Some(kind);
+                }
+            }
+        });
+        if let Some(kind) = toggled
+            && !show.remove(&kind)
+        {
+            show.insert(kind);
+        }
+    }
+
+    /// What the lowercase `query` and the filter leave of the tree.
+    fn tree_hits(&mut self, query: &str) -> Rc<TreeHits> {
+        let serial = self.session.current_serial();
+        if let Some((at, q, show, hits)) = &self.tree_search.hits
+            && (*at, q.as_str(), show) == (serial, query, &self.tree_search.show)
+        {
+            return hits.clone();
+        }
+        let (map, show) = (&self.session.map, &self.tree_search.show);
+        let listed = map.nodes().filter(|(id, n)| show.is_empty() || show.iter().any(|s| s.lists(&self.project, map, *id, n)));
+        let found: BTreeMap<NodeId, Option<String>> =
+            listed.filter_map(|(id, n)| Some((id, if query.is_empty() { None } else { Some(search_label(&n.kind, query)?) }))).collect();
+        let mut shown = BTreeSet::new();
+        for id in found.keys() {
+            let mut at = Some(*id);
+            while let Some(a) = at
+                && shown.insert(a)
+            {
+                at = map.get(a).and_then(|n| n.parent);
+            }
+        }
+        let rows = self.scene_rows(Some(&shown));
+        let hits = Rc::new(TreeHits { found, shown, rows });
+        self.tree_search.hits = Some((serial, query.into(), show.clone(), hits.clone()));
+        hits
+    }
+
     fn scene_tree(&mut self, ui: &mut egui::Ui) {
         let mut enter = false;
         ui.horizontal(|ui| {
@@ -469,6 +595,9 @@ impl MapCraftApp {
             if group.on_hover_text(format!("Group the selection  ({})", self.chord("tools.group"))).clicked() {
                 self.run_command("tools.group");
             }
+            let filter = icon_button(ui, "filter", "Filter", 22.0, !self.tree_search.show.is_empty());
+            let filter = filter.on_hover_text("List only brushes, props, lights or the entity classes you pick");
+            egui::Popup::menu(&filter).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| self.tree_filter_menu(ui));
             ui.spacing_mut().text_edit_width = f32::INFINITY;
             let tip = format!(
                 "Name, class, targetname, model or material; Enter steps through the matches, Down leaves the box  ({})",
@@ -505,23 +634,9 @@ impl MapCraftApp {
             }
         });
         let query = self.tree_search.text.trim().to_lowercase();
-        let found: BTreeMap<NodeId, String> = if query.is_empty() {
-            BTreeMap::new()
-        } else {
-            self.session.map.nodes().filter_map(|(id, n)| Some((id, search_label(&n.kind, &query)?))).collect()
-        };
-        let shown: Option<BTreeSet<NodeId>> = (!query.is_empty()).then(|| {
-            let mut shown = BTreeSet::new();
-            for id in found.keys() {
-                let mut at = Some(*id);
-                while let Some(a) = at
-                    && shown.insert(a)
-                {
-                    at = self.session.map.get(a).and_then(|n| n.parent);
-                }
-            }
-            shown
-        });
+        let filtered = !query.is_empty() || !self.tree_search.show.is_empty();
+        let hits = if filtered { self.tree_hits(&query) } else { Rc::default() };
+        let (found, shown) = (&hits.found, filtered.then_some(&hits.shown));
         let reveal = self.session.selection != self.tree_revealed;
         if reveal {
             for id in &self.session.selection {
@@ -529,7 +644,8 @@ impl MapCraftApp {
             }
             self.tree_revealed = self.session.selection.clone();
         }
-        let rows = self.scene_rows(shown.as_ref());
+        let all = if filtered { Vec::new() } else { self.scene_rows(None) };
+        let rows: &[TreeRow] = if filtered { &hits.rows } else { &all };
         if shown.is_some() && rows.is_empty() {
             ui.label(RichText::new("Nothing matches").color(crate::chrome::TEXT_WEAK));
         }
@@ -586,7 +702,7 @@ impl MapCraftApp {
                 }
                 let Some(n) = self.session.map.get(id) else { continue };
                 let hit = found.get(&id);
-                let label = hit.cloned().unwrap_or_else(|| n.kind.label());
+                let label = hit.cloned().flatten().unwrap_or_else(|| n.kind.label());
                 let terrain = self.session.map.is_terrain(id);
                 let selected = self.session.selection.contains(&id)
                     || (id == ROOT && world_shown)
@@ -603,7 +719,7 @@ impl MapCraftApp {
                 let chevron = Rect::from_min_size(egui::pos2(row.left() + 2.0 + depth as f32 * 14.0, row.top()), egui::vec2(16.0, ROW));
                 let meshes = shown.is_none() && n.children.is_empty() && self.editable_children(id) && self.prop_model(id).is_some();
                 let kids = !n.children.is_empty() && !terrain;
-                let unfolded = match &shown {
+                let unfolded = match shown {
                     Some(s) => kids && n.children.iter().any(|c| s.contains(c)),
                     None => self.expanded.contains(&id) && (kids || meshes),
                 };
@@ -676,7 +792,7 @@ impl MapCraftApp {
                 let font = egui::TextStyle::Body.resolve(ui.style());
                 let mut job = highlight(&label, if hit.is_some() { &query } else { "" }, font.clone(), color);
                 // A brush has no name, so the material most of its faces show tells it apart.
-                if let (NodeKind::Brush(b), None) = (&n.kind, hit) {
+                if let (NodeKind::Brush(b), None | Some(None)) = (&n.kind, hit) {
                     let most = b.faces.iter().max_by_key(|f| b.faces.iter().filter(|o| o.material == f.material).count());
                     let name = most.and_then(|f| f.material.rsplit('/').next()).unwrap_or_default();
                     job.append(name, 8.0, egui::TextFormat::simple(font, color.gamma_multiply(0.7)));
@@ -698,7 +814,7 @@ impl MapCraftApp {
                     ));
                 }
                 if resp.drag_started() && id != ROOT {
-                    self.tree_drag = if selected { self.dragged_selection(&rows) } else { vec![id] };
+                    self.tree_drag = if selected { self.dragged_selection(rows) } else { vec![id] };
                 }
                 if !self.tree_drag.is_empty()
                     && let Some(p) = pointer.filter(|p| row.contains(*p))
@@ -821,7 +937,9 @@ impl MapCraftApp {
                     self.session.selection.clear();
                 }
                 let range = rows.get(from.min(to)..=from.max(to)).unwrap_or_default();
-                self.session.selection.extend(range.iter().filter(|r| r.2.is_none() && r.0 != ROOT).map(|r| r.0));
+                // The groups that only lead to a match would take everything in them along.
+                let listed = |id: &NodeId| *id != ROOT && (!filtered || found.contains_key(id));
+                self.session.selection.extend(range.iter().filter(|r| r.2.is_none()).map(|r| r.0).filter(listed));
                 self.tree_revealed = self.session.selection.clone();
             }
             "frame" if id == ROOT => {

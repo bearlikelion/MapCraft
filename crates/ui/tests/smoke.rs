@@ -791,6 +791,74 @@ fn scene_tree_scrolls_to_the_selection() {
 }
 
 #[test]
+fn scene_tree_filter_lists_kinds_and_classes() {
+    use egui_kittest::kittest::NodeT;
+    use mapcraft_geom::{Aabb, DVec3};
+    fn rows(h: &Harness<MapCraftApp>) -> Vec<(String, Pos2)> {
+        let nodes = h.query_all_by(|n| n.label().is_some()).filter(|n| n.rect().right() < 320.0 && n.rect().width() > 200.0);
+        nodes.filter_map(|n| Some((n.accesskit_node().label()?, n.rect().center()))).collect()
+    }
+    let (mut h, _settings) = editor();
+    let s = h.state_mut().session_for_test();
+    let brush = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(32.0))).unwrap();
+    s.selection = [brush].into();
+    s.group_selection().unwrap();
+    let lamps = [64.0, 128.0].map(|x| s.create_point_entity("light_spot", DVec3::splat(x), Vec::new()).unwrap());
+    let prop = s.create_point_entity("prop_static", DVec3::splat(200.0), Vec::new()).unwrap();
+    s.create_point_entity("info_target", DVec3::splat(260.0), Vec::new()).unwrap();
+    s.selection.clear();
+    h.run_steps(3);
+    let names = |h: &Harness<MapCraftApp>| rows(h).into_iter().map(|r| r.0).collect::<Vec<_>>();
+    let all = names(&h);
+
+    let pick = |h: &mut Harness<MapCraftApp>, item: &str| {
+        h.get_by_label(item).click();
+        h.run_steps(2);
+    };
+    pick(&mut h, "Filter");
+    pick(&mut h, "Props");
+    assert_eq!(names(&h).iter().filter(|n| n.contains("light_spot") || n.contains("info_target") || *n == "Brush").count(), 0, "{:?}", names(&h));
+    assert!(names(&h).iter().any(|n| n.contains("prop_static")));
+    pick(&mut h, "Props");
+    pick(&mut h, "Brushes");
+    assert!(names(&h).iter().any(|n| n == "Brush") && names(&h).iter().any(|n| n.contains("Group")), "a match keeps the group it is in");
+    pick(&mut h, "Brushes");
+    pick(&mut h, "Lights");
+    pick(&mut h, "Props");
+    assert_eq!(names(&h).iter().filter(|n| n.contains("light_spot") || n.contains("prop_static")).count(), 3, "picks add up");
+    let props = |h: &Harness<MapCraftApp>| names(h).iter().filter(|n| n.contains("prop_static")).count();
+    h.state_mut().session_for_test().selection = [prop].into();
+    for (command, left) in [("edit.delete", 0), ("edit.undo", 1)] {
+        h.state_mut().run_command_for_test(command);
+        h.run_steps(2);
+        assert_eq!(props(&h), left, "{command} shows in the filtered list");
+    }
+    pick(&mut h, "Show Everything");
+    assert_eq!(names(&h), all);
+
+    for item in ["Brushes", "Lights", "Props"] {
+        pick(&mut h, item);
+    }
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    let ends = rows(&h);
+    let last = ends.iter().rfind(|r| r.0.contains("prop_static")).unwrap().1;
+    let first = ends.iter().find(|r| r.0 == "Brush").unwrap().1;
+    for (at, modifiers) in [(first, Modifiers::NONE), (last, Modifiers::SHIFT)] {
+        h.event(Event::ModifiersChanged(modifiers));
+        h.hover_at(at);
+        h.run_steps(1);
+        h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers });
+        h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers });
+        h.run_steps(2);
+    }
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    let selected = h.state_mut().session_for_test().selection.clone();
+    assert!(selected.contains(&brush) && selected.contains(&prop) && lamps.iter().all(|l| selected.contains(l)));
+    assert_eq!(selected.len(), 4, "a range leaves out the group that only leads to a match");
+}
+
+#[test]
 fn scene_tree_search_filters_and_steps_through_matches() {
     use mapcraft_geom::{Aabb, DVec3};
     use std::collections::BTreeSet;
