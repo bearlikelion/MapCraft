@@ -2363,6 +2363,45 @@ fn middle_drag_turns_a_view_that_looks_down_an_axis_and_pans_any_other() {
 }
 
 #[test]
+fn looking_around_locks_the_mouse_and_goes_on_without_the_pointer() {
+    use egui::{CursorGrab, ViewportCommand};
+    use mapcraft_geom::DVec3;
+    let (mut h, _settings) = editor();
+    let grabs = |h: &Harness<MapCraftApp>| -> Vec<CursorGrab> {
+        let commands = h.output().viewport_output.values().flat_map(|v| &v.commands);
+        commands.filter_map(|c| if let ViewportCommand::CursorGrab(g) = c { Some(*g) } else { None }).collect()
+    };
+    // The harness gives each queued event a frame of its own, and a mouse move is two events in one.
+    let frame = |h: &mut Harness<MapCraftApp>, events: &[Event]| {
+        h.input_mut().events.extend_from_slice(events);
+        h.step();
+    };
+    let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+    let raw = |x| Event::MouseMoved(egui::vec2(x, 0.0));
+    let at = h.state().screen_for_test(0, DVec3::ZERO);
+    frame(&mut h, &[Event::PointerMoved(at)]);
+    // This desktop moves the pointer 2 points for each unit of the mouse.
+    for k in 1..=60 {
+        frame(&mut h, &[Event::PointerMoved(at + egui::vec2((k % 2) as f32 * 4.0, 0.0)), raw(2.0)]);
+        assert_eq!(grabs(&h), []);
+    }
+    frame(&mut h, &[button(at, true)]);
+    frame(&mut h, &[Event::PointerMoved(at + egui::vec2(20.0, 0.0)), raw(10.0)]);
+    assert_eq!(grabs(&h), [CursorGrab::Locked]);
+    let yaw = |h: &Harness<MapCraftApp>| h.state().camera_for_test(0).1;
+    let before = yaw(&h);
+    for _ in 0..10 {
+        frame(&mut h, &[raw(10.0)]);
+        assert_eq!(grabs(&h), []);
+        assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::None);
+    }
+    assert!((before - yaw(&h) - 50.0).abs() < 2.0, "it turns as far as the pointer would: {}", before - yaw(&h));
+    frame(&mut h, &[button(at + egui::vec2(20.0, 0.0), false)]);
+    assert_eq!(grabs(&h), [CursorGrab::None]);
+    assert_ne!(h.output().platform_output.cursor_icon, egui::CursorIcon::None);
+}
+
+#[test]
 fn f3_searches_and_runs_commands() {
     use mapcraft_geom::{Aabb, DVec3};
     let (mut h, _settings) = editor();

@@ -38,6 +38,7 @@ While you hold the right mouse button in the 3D view:
 - `E` goes up, and `Q` goes down.
 - `Shift` goes faster.
 - The mouse wheel sets how fast you fly.
+- The pointer hides and stays where it is, so you can keep turning.
 
 To circle around something, point at it, hold `Alt`, and drag with the right button.
 

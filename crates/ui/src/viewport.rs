@@ -2165,10 +2165,12 @@ impl MapCraftApp {
             self.orbit = None;
         }
         let pivot = self.orbit.filter(|(v, _)| *v == index).map(|(_, p)| p);
+        let looking = response.dragged_by(egui::PointerButton::Secondary);
+        self.looking |= looking;
+        let d = if looking && self.mouse_lock.is_some() { response.drag_motion() * self.mouse_ratio } else { response.drag_delta() };
         let Some(pane) = self.panes.get_mut(index) else { return };
         let cam = &mut pane.camera;
         if let Some(pivot) = pivot {
-            let d = response.drag_delta();
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             let yaw = -f64::from(d.x) * 0.25;
             let pitch = (cam.pitch - f64::from(d.y) * 0.25).clamp(-89.0, 89.0) - cam.pitch;
@@ -2181,9 +2183,7 @@ impl MapCraftApp {
             cam.pitch += pitch;
             return;
         }
-        let looking = response.dragged_by(egui::PointerButton::Secondary);
         if looking {
-            let d = response.drag_delta();
             cam.yaw -= f64::from(d.x) * 0.25;
             cam.pitch = (cam.pitch - f64::from(d.y) * 0.25).clamp(-89.0, 89.0);
             let dt = f64::from(ui.input(|i| i.stable_dt)).min(0.1);
@@ -2203,7 +2203,6 @@ impl MapCraftApp {
             ui.ctx().request_repaint();
         }
         if response.dragged_by(egui::PointerButton::Middle) {
-            let d = response.drag_delta();
             let (r, up) = (cam.right(), cam.right().cross(cam.forward()));
             cam.position += (-r * f64::from(d.x) + up * f64::from(d.y)) * 2.0;
         }
@@ -2218,6 +2217,29 @@ impl MapCraftApp {
         } else if scroll != 0.0 && response.hovered() {
             cam.position += cam.forward() * f64::from(scroll) * 2.0;
         }
+    }
+
+    /// Hides the mouse and holds it where it is while the 3D view turns with it, so looking around never stops at the edge of the screen.
+    pub(crate) fn lock_mouse(&mut self, ctx: &egui::Context) {
+        let (at, moved, motion, focused) = ctx.input(|i| (i.pointer.interact_pos(), i.pointer.delta().length(), i.pointer.motion(), i.focused));
+        // Without raw motion, as over a remote desktop, a locked mouse would turn nothing.
+        let looking = std::mem::take(&mut self.looking) && focused && motion.is_some();
+        let lock = if looking { self.mouse_lock.or(at) } else { None };
+        if lock.is_some() != self.mouse_lock.is_some() {
+            let grab = if lock.is_some() { egui::CursorGrab::Locked } else { egui::CursorGrab::None };
+            ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(grab));
+        }
+        let raw = motion.map_or(0.0, egui::Vec2::length);
+        if let Some(at) = lock {
+            ctx.set_cursor_icon(egui::CursorIcon::None);
+            // X11 cannot lock the mouse, so it is put back every frame.
+            if cfg!(target_os = "linux") {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(at));
+            }
+        } else if self.mouse_lock.is_none() && moved > 0.0 && raw > 0.0 {
+            self.mouse_ratio += ((moved / raw).clamp(0.05, 20.0) - self.mouse_ratio) * 0.1;
+        }
+        self.mouse_lock = lock;
     }
 
     /// Where the pointer is in view `index`: on the view plane in 2D, on the face or ground under it in 3D, where `skip` nodes are no face.

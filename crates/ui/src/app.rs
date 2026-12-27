@@ -334,6 +334,12 @@ pub struct MapCraftApp {
     pub(crate) pointfile: Option<Pointfile>,
     /// The view being orbited with Alt+right drag, and the point it turns about.
     pub(crate) orbit: Option<(usize, DVec3)>,
+    /// Whether a 3D view turned with the right mouse button held this frame.
+    pub(crate) looking: bool,
+    /// Where the mouse is held while a 3D view turns with it.
+    pub(crate) mouse_lock: Option<egui::Pos2>,
+    /// How far the desktop moves the pointer for each unit of raw mouse motion, which a view turning with a locked mouse goes by.
+    pub(crate) mouse_ratio: f32,
     /// The view whose fly speed the wheel last changed, and when.
     pub(crate) fly_speed_changed: Option<(usize, Instant)>,
     /// An autosave opened from the recovery dialog, deleted once the map is saved.
@@ -536,6 +542,9 @@ impl MapCraftApp {
             control: None,
             pointfile: None,
             orbit: None,
+            looking: false,
+            mouse_lock: None,
+            mouse_ratio: 1.0,
             fly_speed_changed: None,
             recovered: None,
         };
@@ -2886,6 +2895,7 @@ impl eframe::App for MapCraftApp {
         self.bevel_window(&ctx);
         self.handle_drops(&ctx);
         self.material_gestures(&ctx);
+        self.lock_mouse(&ctx);
         self.thumbs.poll(&ctx);
         self.uv_images.poll(&ctx);
         if self.frame_pending && self.panes.iter().all(|p| p.rect.is_positive()) {
