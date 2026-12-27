@@ -34,10 +34,15 @@ jobs:
       - name: Linux packages
         if: runner.os == 'Linux' && runner.environment == 'github-hosted'
         run: sudo apt-get update && sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev mesa-vulkan-drivers
-      # The build server keeps its target folder between runs, and its software Vulkan crashes on parallel UI tests.
+      # The build server keeps its target folder between runs.
+      # Its software Vulkan crashes when UI tests share a process, and nextest gives each its own.
       - name: Build server settings
         if: runner.environment == 'self-hosted'
-        run: echo -e "CARGO_TARGET_DIR=/build/ci-cache/target-ci\nRUST_TEST_THREADS=1" >> "$GITHUB_ENV"
+        run: |
+          echo "CARGO_TARGET_DIR=/build/ci-cache/target-ci" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL https://get.nexte.st/0.9.154/linux | tar -xz -C "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: cargo xtask ci
 
   # The build server cross-compiles for macOS, so pushes never wait for one of GitHub's Macs; it cannot run the tests.
@@ -92,6 +97,9 @@ jobs:
       - name: Tools
         if: runner.environment == 'github-hosted'
         run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build server settings
+        if: runner.environment == 'self-hosted'
+        run: echo -e "CCACHE_DIR=/build/ci-cache/ccache-linux\nCMAKE_C_COMPILER_LAUNCHER=ccache\nCMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
       - name: Build the extension
         run: godot/build.sh linux template_debug
       - name: Godot
