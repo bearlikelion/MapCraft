@@ -6,6 +6,9 @@ use std::path::PathBuf;
 
 use mapcraft_ui::{MapCraftApp, Options};
 
+#[cfg(target_os = "linux")]
+mod desktop;
+
 const ICON: &[u8] = include_bytes!("../assets/mapcraft-256.png");
 
 fn main() -> eframe::Result<()> {
@@ -19,6 +22,12 @@ fn main() -> eframe::Result<()> {
             "--screenshot" => options.screenshot = args.next().map(PathBuf::from),
             _ => options.open = Some(PathBuf::from(a)),
         }
+    }
+    #[cfg(target_os = "linux")]
+    if options.screenshot.is_none()
+        && let Err(e) = desktop::install(ICON)
+    {
+        log::warn!("desktop entry: {e}");
     }
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(mapcraft_ui::BRAND)

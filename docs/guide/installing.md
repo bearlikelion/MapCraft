@@ -24,6 +24,8 @@ If Windows says the app comes from an unknown publisher, click **More info**, th
    In a terminal, `chmod +x MapCraft-x86_64.AppImage` does the same.
 3. Double click it.
 
+The first start also adds MapCraft to your app menu, which gives its window the right icon in the taskbar.
+
 > [!TIP]
 > Nothing happens?
 > Your system may lack FUSE.
