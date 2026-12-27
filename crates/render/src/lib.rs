@@ -148,6 +148,10 @@ struct Material {
     pixelated: bool,
     /// Its picture has clear pixels.
     clear_pixels: bool,
+    /// Its picture has pixels between clear and solid, which the game blends instead of cutting out.
+    soft_pixels: bool,
+    /// Soft pixels or a tint alpha below 1, so a bake blends it as glass.
+    glass: bool,
     /// Clear pixels or a tint alpha below 1, so it draws after solid surfaces and hides nothing behind it.
     see_through: bool,
 }
@@ -301,6 +305,7 @@ pub struct Renderer {
     lightmap_sampler: wgpu::Sampler,
     /// Baked face pipelines by fragment entry point and anti-tiling; a variant the device rejected is missing.
     baked_pipelines: HashMap<(&'static str, AntiTile, u32), wgpu::RenderPipeline>,
+    glass_pipelines: HashMap<&'static str, wgpu::RenderPipeline>,
     baked_sky_pipeline: wgpu::RenderPipeline,
     bake: Vec<BakedBatch>,
     bake_linear: bool,
@@ -447,7 +452,12 @@ impl Renderer {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
-                vertex: wgpu::VertexState { module: &shader, entry_point: Some(vs), compilation_options: Default::default(), buffers },
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(vs),
+                    compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
+                    buffers,
+                },
                 primitive: wgpu::PrimitiveState { topology, cull_mode: None, ..Default::default() },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
@@ -575,7 +585,13 @@ impl Renderer {
             ("fs_baked_prelit", &baked_layout, 2),
             ("fs_baked_unlit", &plain_layout, 1),
         ];
+        let mut glass_pipelines = HashMap::new();
         for (fs, layout, most) in baked {
+            let constants = [("LAYERS", 1.0), ("ANTI_TILE", f64::from(AntiTile::Off as u32)), ("CULL_BACK", 1.0)];
+            let make = || pipeline(fs, layout, "vs_baked", fs, &baked_buffers, triangles, (false, true), none, &constants);
+            if let Some(p) = checked(format!("the {fs} shader for glass"), &make) {
+                glass_pipelines.insert(fs, p);
+            }
             for (mode, layers) in [AntiTile::Off, AntiTile::Macro, AntiTile::Hex].into_iter().flat_map(|m| (1..=most).map(move |l| (m, l))) {
                 let constants = [("LAYERS", f64::from(layers)), ("ANTI_TILE", f64::from(mode as u32))];
                 let make = || pipeline(fs, layout, "vs_baked", fs, &baked_buffers, triangles, (true, true), none, &constants);
@@ -628,6 +644,7 @@ impl Renderer {
             lightmap_layout,
             lightmap_sampler,
             baked_pipelines,
+            glass_pipelines,
             baked_sky_pipeline,
             bake: Vec::new(),
             bake_linear: false,
@@ -877,9 +894,22 @@ impl Renderer {
         let albedo = texture(&self.device, &self.queue, w, h, rgba, wgpu::TextureFormat::Rgba8UnormSrgb);
         let (bind_group, parameters) =
             material_bind_group(&self.device, &self.texture_layout, self.sampler_for(pixelated), &albedo, &self.flat, &self.rough, None);
-        let clear_pixels = rgba.chunks(4).any(|p| p.get(3).is_some_and(|a| *a < 255));
+        let alpha = |range: std::ops::Range<u8>| rgba.chunks(4).any(|p| p.get(3).is_some_and(|a| range.contains(a)));
+        // As Godot's `Image::detect_alpha` tells them apart.
+        let (clear_pixels, soft_pixels) = (alpha(0..255), alpha(2..254));
         let data = raw_view(&self.device, &albedo);
-        let material = Material { bind_group, parameters, size: [w, h], albedo, data, pixelated, clear_pixels, see_through: clear_pixels };
+        let material = Material {
+            bind_group,
+            parameters,
+            size: [w, h],
+            albedo,
+            data,
+            pixelated,
+            clear_pixels,
+            soft_pixels,
+            glass: soft_pixels,
+            see_through: clear_pixels,
+        };
         self.materials.insert(name.to_string(), material);
         true
     }
@@ -908,7 +938,18 @@ impl Renderer {
         let near = texture(&self.device, &self.queue, half, h, &layer(0), wgpu::TextureFormat::Rgba8UnormSrgb);
         let (bind_group, parameters) = material_bind_group(&self.device, &self.texture_layout, self.sampler_for(pixelated), &far, &near, &self.rough, None);
         let data = raw_view(&self.device, &far);
-        let material = Material { bind_group, parameters, size: [w, h], albedo: far, data, pixelated, clear_pixels: false, see_through: false };
+        let material = Material {
+            bind_group,
+            parameters,
+            size: [w, h],
+            albedo: far,
+            data,
+            pixelated,
+            clear_pixels: false,
+            soft_pixels: false,
+            glass: false,
+            see_through: false,
+        };
         self.materials.insert(name.to_string(), material);
         self.skies.insert(name.to_string());
         true
@@ -936,7 +977,7 @@ impl Renderer {
             return false;
         }
         let Some(m) = self.materials.get_mut(name) else { return false };
-        m.see_through = m.clear_pixels || values.tint[3] < 1.0;
+        (m.see_through, m.glass) = (m.clear_pixels || values.tint[3] < 1.0, m.soft_pixels || values.tint[3] < 1.0);
         let linear = |(w, h, rgba)| texture(&self.device, &self.queue, w, h, rgba, wgpu::TextureFormat::Rgba8Unorm);
         let emitted = texture(&self.device, &self.queue, emission.0, emission.1, emission.2, wgpu::TextureFormat::Rgba8UnormSrgb);
         let sampler = if m.pixelated || self.pixelated { &self.nearest } else { &self.sampler };
@@ -952,7 +993,7 @@ impl Renderer {
         if !uniform.as_flattened().iter().all(|v| v.is_finite()) {
             return false;
         }
-        m.see_through = m.clear_pixels || values.tint[3] < 1.0;
+        (m.see_through, m.glass) = (m.clear_pixels || values.tint[3] < 1.0, m.soft_pixels || values.tint[3] < 1.0);
         self.queue.write_buffer(&m.parameters, 0, bytemuck::cast_slice(&uniform));
         true
     }
@@ -1426,27 +1467,37 @@ impl Renderer {
             };
             draw_batches(&mut pass, false, true);
             draw_batches(&mut pass, false, false);
-            for batch in self.bake.iter().filter(|_| baked) {
-                let lightmap = batch.lightmap.and_then(|l| self.lightmaps.get(l));
-                let pipeline = match lightmap {
-                    _ if self.skies.contains(&batch.material) => Some(&self.baked_sky_pipeline),
-                    Some(_) if self.bake_unshaded.is_some() => self.baked_pipeline("fs_baked_prelit", batch),
-                    Some(_) if self.bake_linear => self.baked_pipeline("fs_baked_linear", batch),
-                    Some(_) => self.baked_pipeline("fs_baked", batch),
-                    None => self.baked_pipeline("fs_baked_unlit", batch),
-                };
-                let Some(pipeline) = pipeline else { continue };
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(1, self.materials.get(&batch.material).map_or(&self.missing, |m| &m.bind_group), &[]);
-                if let Some(l) = lightmap.filter(|_| !self.skies.contains(&batch.material)) {
-                    pass.set_bind_group(2, l, &[]);
-                    pass.set_bind_group(3, self.materials.get(&batch.blend).map_or(&self.white, |m| &m.bind_group), &[]);
+            let draw_bake = |pass: &mut wgpu::RenderPass<'_>, glass: bool| {
+                let is_glass = |b: &BakedBatch| b.blend.is_empty() && self.materials.get(&b.material).is_some_and(|m| m.glass);
+                for batch in self.bake.iter().filter(|b| baked && is_glass(b) == glass) {
+                    let lightmap = batch.lightmap.and_then(|l| self.lightmaps.get(l));
+                    let fs = match lightmap {
+                        Some(_) if self.bake_unshaded.is_some() => "fs_baked_prelit",
+                        Some(_) if self.bake_linear => "fs_baked_linear",
+                        Some(_) => "fs_baked",
+                        None => "fs_baked_unlit",
+                    };
+                    let pipeline = if self.skies.contains(&batch.material) {
+                        Some(&self.baked_sky_pipeline)
+                    } else if glass {
+                        self.glass_pipelines.get(fs)
+                    } else {
+                        self.baked_pipeline(fs, batch)
+                    };
+                    let Some(pipeline) = pipeline else { continue };
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(1, self.materials.get(&batch.material).map_or(&self.missing, |m| &m.bind_group), &[]);
+                    if let Some(l) = lightmap.filter(|_| !self.skies.contains(&batch.material)) {
+                        pass.set_bind_group(2, l, &[]);
+                        pass.set_bind_group(3, self.materials.get(&batch.blend).map_or(&self.white, |m| &m.bind_group), &[]);
+                    }
+                    pass.set_vertex_buffer(0, batch.buffer.slice(..));
+                    for run in batch.runs(&shaded_brushes) {
+                        pass.draw(run, 0..1);
+                    }
                 }
-                pass.set_vertex_buffer(0, batch.buffer.slice(..));
-                for run in batch.runs(&shaded_brushes) {
-                    pass.draw(run, 0..1);
-                }
-            }
+            };
+            draw_bake(&mut pass, false);
             if !shaded.is_empty() {
                 drop(pass);
                 encoder.copy_texture_to_texture(target.texture.as_image_copy(), target.screen.as_image_copy(), target.texture.size());
@@ -1470,6 +1521,7 @@ impl Renderer {
                 pass.set_vertex_buffer(0, batch.buffer.slice(..));
                 pass.draw(0..batch.count, 0..1);
             }
+            draw_bake(&mut pass, true);
             draw_batches(&mut pass, true, false);
             // Triggers and other tool faces do not show in the game a bake stands for, unless asked to.
             let see_through = self.parts.iter().filter_map(|p| if baked { p.zones.as_ref().filter(|_| self.triggers_in_lit) } else { p.translucent.as_ref() });
@@ -2180,6 +2232,44 @@ mod tests {
     }
 
     #[test]
+    fn a_bake_shows_what_is_behind_glass_in_the_light_of_the_glass() {
+        let Ok(adapter) = pollster::block_on(wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default())) else {
+            eprintln!("skipped: no GPU adapter");
+            return;
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
+        let mut r = Renderer::new(&device, &queue);
+        // The pane's top and bottom, listed before the red floor under it.
+        let quad = |material: &str, z: f32, lightmap: usize, indices: Vec<u32>| BakePart {
+            material: material.into(),
+            lightmap: Some(lightmap),
+            positions: vec![[-1000.0, -1000.0, z], [1000.0, -1000.0, z], [1000.0, 1000.0, z], [-1000.0, 1000.0, z]],
+            uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            lightmap_uvs: vec![[0.5, 0.5]; 4],
+            indices,
+            ..BakePart::default()
+        };
+        let (up, down) = (vec![0, 1, 2, 0, 2, 3], vec![0, 2, 1, 0, 3, 2]);
+        let parts = vec![quad("pane", 1.0, 1, up.clone()), quad("pane", 0.0, 2, down), quad("floor", -10.0, 0, up)];
+        let light = |rgb: [u8; 3]| Picture { width: 1, height: 1, rgba: vec![rgb[0], rgb[1], rgb[2], 255] };
+        let bake = Bake { parts, lightmaps: vec![light([128; 3]), light([0, 128, 0]), light([0, 0, 128])], ..Bake::default() };
+        r.upload_material("floor", 1, 1, &[255, 0, 0, 255]);
+        r.set_bake(Some(&bake));
+        let target = r.target([4, 4]);
+        let camera = Camera { position: DVec3::new(0.0, 0.0, 100.0), pitch: -89.0, ..Camera::new(View::Perspective) };
+        let mut shot = |alpha: [u8; 2]| {
+            r.upload_material("pane", 2, 1, &[255, 255, 255, alpha[0], 255, 255, 255, alpha[1]]);
+            r.render(&target, &camera, RenderMode::Lit, None, &[]);
+            let rgba = r.read_rgba(&target).unwrap();
+            [rgba[40], rgba[41], rgba[42]]
+        };
+        let [red, green, blue] = shot([102; 2]);
+        assert!(red > 150 && green > 100 && blue < 10, "the lit front over the floor, without the pane's own back: {red} {green} {blue}");
+        let [red, green, _] = shot([255; 2]);
+        assert!(red < 10 && green > 200, "a solid pane hides the floor: {red} {green}");
+    }
+
+    #[test]
     fn a_bake_keeps_the_normal_map() {
         let Ok(adapter) = pollster::block_on(wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default())) else {
             eprintln!("skipped: no GPU adapter");
@@ -2203,7 +2293,7 @@ mod tests {
         let target = r.target([4, 4]);
         let camera = Camera { position: DVec3::new(0.0, 0.0, 100.0), pitch: -89.0, ..Camera::new(View::Perspective) };
         fn shade(r: &mut Renderer, target: &Target, camera: &Camera, normal: [u8; 4]) -> Vec<u8> {
-            r.upload_material("m", 1, 1, &[200; 4]);
+            r.upload_material("m", 1, 1, &[200, 200, 200, 255]);
             assert!(r.set_material_maps("m", (1, 1, &normal), (1, 1, &[255, 255, 0, 255])));
             r.render(target, camera, RenderMode::Lit, None, &[]);
             r.read_rgba(target).unwrap()[(2 * 4 + 2) * 4..(2 * 4 + 2) * 4 + 3].to_vec()

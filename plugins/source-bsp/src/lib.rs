@@ -1,4 +1,4 @@
-//! Imports Valve Source BSP maps (versions 19 to 21) as brushes, entities and their materials.
+//! Imports BSP maps, Source's (versions 19 to 21) and Quake's (29, BSP2 and 2PSB), as brushes, entities and their materials.
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
@@ -12,6 +12,7 @@ mod light;
 mod material;
 mod model;
 mod overlay;
+mod quake;
 mod sky;
 #[cfg(test)]
 mod tests;
@@ -61,7 +62,12 @@ impl Guest for SourceBsp {
             version: env!("CARGO_PKG_VERSION").into(),
             commands: Vec::new(),
             materials: true,
-            importers: vec![ImporterSpec { id: "bsp".into(), label: "Source BSP".into(), extensions: vec!["bsp".into()], sdk: Some("cstrike".into()) }],
+            importers: vec![ImporterSpec {
+                id: "bsp".into(),
+                label: "Source or Quake BSP".into(),
+                extensions: vec!["bsp".into()],
+                sdk: Some("cstrike".into()),
+            }],
             exporters: Vec::new(),
             validates: false,
             models: vec!["mdl".into()],
@@ -75,6 +81,14 @@ impl Guest for SourceBsp {
     fn import_file(importer: String, name: String, mut data: Vec<u8>, _context: Context) -> Result<Output, String> {
         if importer != "bsp" {
             return Err(format!("unknown importer {importer}"));
+        }
+        if quake::bsp::is_quake(&data) {
+            PAK.take();
+            let map = quake::import(&data, &name, &HostFiles).map_err(|e| format!("{name}: {e}"))?;
+            for line in &map.log {
+                host::log(&format!("{name}: {line}"));
+            }
+            return Ok(map.output);
         }
         let mut map = import::import(&data, &HostFiles).map_err(|e| format!("{name}: {e}"))?;
         map.output.entities.push(import::world_entity(&map.world, &name));

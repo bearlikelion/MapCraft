@@ -518,7 +518,7 @@ fn vs_baked(v: BakedIn) -> BakedOut {
     var o: BakedOut;
     o.clip = globals.view_proj * vec4<f32>(v.pos, 1.0);
     if dot(v.normal, globals.eye.xyz - v.pos) < 0.0 {
-        o.clip.z *= BACK_DEPTH;
+        o.clip.z *= select(BACK_DEPTH, -1.0, CULL_BACK);
     }
     o.normal = vec3<f32>(0.0, 0.0, 1.0);
     o.uv = v.uv;
@@ -596,6 +596,14 @@ fn baked_layers(i: BakedOut) -> Layer {
     return a;
 }
 
+// Glass keeps its picture's alpha; everything else is cut out where that is low.
+fn baked_alpha(a: f32) -> f32 {
+    if !CULL_BACK && a < 0.5 {
+        discard;
+    }
+    return select(1.0, a, CULL_BACK);
+}
+
 // The depth prepass writes no color.
 @fragment
 fn fs_depth() -> @location(0) vec4<f32> {
@@ -608,11 +616,9 @@ fn fs_baked(i: BakedOut) -> @location(0) vec4<f32> {
     let c = varied(a.color, i.world);
     let s = baked_surface(i, a.hex);
     let light = textureSample(lightmap_tex, lightmap_samp, i.lightmap).rgb * 2.0 * s.relief;
-    if c.a < 0.5 {
-        discard;
-    }
+    let alpha = baked_alpha(c.a);
     let emitted = (layer(emission_map, samp, i.uv).color.rgb + material.emission.rgb) * material.emission.a;
-    return vec4<f32>(environment_color(to_linear(min(to_srgb(c.rgb) * light, vec3<f32>(1.0))) + emitted, i.world), 1.0);
+    return vec4<f32>(environment_color(to_linear(min(to_srgb(c.rgb) * light, vec3<f32>(1.0))) + emitted, i.world), alpha);
 }
 
 // MapCraft's baker stores linear light the way Godot applies it: the albedo times the lightmap, occluded, plus the sky's reflection.
@@ -621,9 +627,7 @@ fn fs_baked_linear(i: BakedOut) -> @location(0) vec4<f32> {
     let a = baked_layers(i);
     let c = varied(a.color, i.world);
     let s = baked_surface(i, a.hex);
-    if c.a < 0.5 {
-        discard;
-    }
+    let alpha = baked_alpha(c.a);
     let light = textureSample(lightmap_tex, lightmap_samp, i.lightmap).rgb * s.relief;
     let v = normalize(globals.eye.xyz - i.world);
     let rough = clamp(s.orm.g, 0.05, 1.0);
@@ -631,23 +635,22 @@ fn fs_baked_linear(i: BakedOut) -> @location(0) vec4<f32> {
     let r = normalize(mix(reflect(-v, s.n), s.n, rough * rough));
     let shine = env_brdf(f0, rough, max(dot(s.n, v), 1e-4)) * hemisphere(r);
     let emitted = (layer(emission_map, samp, i.uv).color.rgb + material.emission.rgb) * material.emission.a;
-    return vec4<f32>(environment_color((c.rgb * (1.0 - s.orm.b) * light + shine) * s.orm.r + emitted, i.world), 1.0);
+    return vec4<f32>(environment_color((c.rgb * (1.0 - s.orm.b) * light + shine) * s.orm.r + emitted, i.world), alpha);
 }
 
 // A game draws a map whose `lightmap_mode` is `unshaded` as the albedo times so many times its lightmap, and nothing else.
 @fragment
 fn fs_baked_prelit(i: BakedOut) -> @location(0) vec4<f32> {
     let c = varied(baked_layers(i).color, i.world);
-    if c.a < 0.5 {
-        discard;
-    }
+    let alpha = baked_alpha(c.a);
     let light = textureSample(lightmap_tex, lightmap_samp, i.lightmap).rgb * globals.baked.x;
-    return vec4<f32>(environment_color(c.rgb * light, i.world), 1.0);
+    return vec4<f32>(environment_color(c.rgb * light, i.world), alpha);
 }
 
 @fragment
 fn fs_baked_unlit(i: BakedOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(varied(layer(tex, samp, i.uv).color * material.tint, i.world).rgb, 1.0);
+    let c = varied(layer(tex, samp, i.uv).color * material.tint, i.world);
+    return vec4<f32>(c.rgb, baked_alpha(c.a));
 }
 
 // Quake's sky on a face: the view direction flattened toward a dome picks the spot, and the near

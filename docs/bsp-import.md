@@ -1,7 +1,7 @@
 # BSP import
 
-**File > Import > Source BSP** reads a compiled Source map and can turn it into a map for another game.
-This page lists exactly what comes across.
+**File > Import > Source or Quake BSP** reads a compiled map and can turn it into a map for another game.
+This page lists exactly what comes across from a Source map; [Quake maps](#quake-maps) are at the end.
 To bring a map in step by step, see [Bring a CS:S map to SurfsUp](guide/importing-bsp.md) in the User Guide.
 
 ## Before you import
@@ -247,3 +247,69 @@ The sky faces are read from the compiled map, not from the brushes, so they stay
 Import the `.bsp` again after changing the map's sky.
 
 MapCraft's own views draw the sky brushes as they are, and the 3D skybox at its own small size.
+
+## Quake maps
+
+The same menu item reads Quake maps: version 29, BSP2 and 2PSB files.
+Half-Life maps (version 30) are refused with a message that says so.
+
+### Before you import a Quake map
+
+Set **Quake folder** in SDK Settings to the folder that holds `id1`.
+A Quake map carries its textures, but their colors are in the game's `id1/pak0.pak`.
+Without it the textures come in gray; set the folder and use **File > Import > Refresh Port…** to color them.
+
+### Quake brushes
+
+A Quake map keeps no brushes, only the planes that split it into solid and empty space.
+
+- The import rebuilds convex brushes from the solid space, cuts them where the texture changes, and joins them as far as they stay solid, so a ramp comes back as one face.
+- A map compiled with its brush list (`BRUSHLIST`) uses that list instead.
+- Sides that nothing was drawn on get `tools/toolsnodraw`.
+- Walls that only players feel, such as clip brushes, come in as `tools/clip` in the hidden group **Collision**.
+  They are rebuilt from what Quake's players collide with, so they can be split differently than the mapper drew them.
+- Faces with air on both sides, such as cobwebs, become brushes one unit thick that players pass through.
+- Water, slime and lava are brushes players pass through, in the group **Liquids**.
+  Lava also gets a `kill_box`.
+- One unit stays one unit.
+  Gravity, step height and the player's width are the same in Quake and SurfsUp, but SurfsUp's player is 72 units tall and Quake's is 56, so gaps between the two need a crouch.
+
+### Quake textures
+
+- Materials are named `quake/<texture>`, with `_` for signs a map pack cannot hold: `*lava1` is `quake/_lava1`.
+- A `{` texture is cut out where Quake leaves it clear.
+- An entity's `alpha` is part of its material, as in `quake/window_alpha40`.
+  Glass is a little darker in its picture than in Quake, since SurfsUp blends light where Quake blends screen colors.
+- Animated textures, warping liquids and scrolling skies stand still, and pixels that glow in the dark do not glow.
+
+### Quake sky
+
+The two layers of the map's largest sky texture are drawn into six pictures, bent over the player as Quake does.
+Players stand on sky brushes, as in Quake.
+
+### Quake light
+
+The map's lightmaps are kept, in color when the file has them (`RGBLIGHTING`), and are shown as Quake shows them.
+Many Quake clients brighten the picture on top of that; raise `lightmap_gain` on the world to do the same.
+A map without lightmaps is fully bright, as are liquids.
+A `.lit` file beside the map is not read.
+Lights with a `_surface` key are left out, since they only light the faces with that texture, which the lightmaps already show.
+
+### Quake entities
+
+| In Quake | In SurfsUp |
+|---|---|
+| `race_route_start`, or the `info_player_start` nearest the start line | `info_player_start` |
+| `trigger_teleport`, `info_teleport_destination` | `teleport_zone`, `teleport_destination` |
+| `trigger_hurt` | `kill_box` |
+| `trigger_push`, and Slide's `trigger_zip` and `point_zip` | `zone_booster` |
+| Slide's `trigger_start`, `trigger_check`, `trigger_end` and their `point_` forms | `zone_start`, `zone_split`, `zone_finish` |
+| `race_route_start` and its `race_route_marker` chain | The same zones, a course for each route |
+| `func_illusionary`, `func_door`, `func_door_secret` | `func_illusionary`, so players pass through |
+| Every other `func_` with a model | `func_detail`, standing where it was built |
+| `light` and every `light_` class | `light` |
+
+- A zone thinner than 64 units is widened to 64, so fast players do not skip it.
+- A route that starts where another one does is left out.
+- A map not named `surf_`, `bhop_` and so on gets `game_mode` set to `bhop`, since its players run on floors.
+- Anything else, such as items, monsters and sounds, is left out, and the Output panel lists it.

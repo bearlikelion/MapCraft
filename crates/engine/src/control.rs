@@ -877,7 +877,7 @@ A command with a `path_points` parameter, such as a surf ramp along a path, buil
     },
     Tool {
         name: "import",
-        description: "Imports a file, such as a Source .bsp, into a new layer with the SDK plugin that reads its extension and returns the import log. \
+        description: "Imports a file, such as a Source or Quake .bsp, into a new layer with the SDK plugin that reads its extension and returns the import log. \
 The editor also loads game textures and converts the import when the SDK has rules for it; without the editor the map needs an `sdk`, \
 and `vars` gives the SDK's folders the plugin reads, such as {\"serioussam\": \"/games/SeriousSamHD/Content/SeriousSamHD\"}.",
         schema: || object(json!({"path": string(), "vars": {"type": "object", "additionalProperties": string()}}), &["path"]),

@@ -12,9 +12,9 @@ A map brought over like this is called a **port**.
 1. Choose **File > New Map** and pick **SurfsUp** (or **Counter-Strike: Source**, to keep working on it for that game).
 2. In **File > SDK Settings**, set **Counter-Strike: Source game folder** to the game's `cstrike` folder, so the textures can be found.
    You can skip this for maps that carry all their own.
-3. Choose **File > Import > Source BSP** and pick the file.
+3. Choose **File > Import > Source or Quake BSP** and pick the file.
 
-![The File menu with Import open and Source BSP picked (3)](img/bsp-import.webp)
+![The File menu with Import open and Source or Quake BSP picked (3)](img/bsp-import.webp)
 
 Big maps take a moment.
 Then press `Home` to see it all.
@@ -45,13 +45,29 @@ What is left is the start, the finish and a check.
 4. **Press `Alt+P`** and fix what it lists.
 5. **[Play it](godot.md)**.
 
+## Bring in a Quake map
+
+Surf, race and slide maps for Quake come in the same way.
+
+1. In **File > SDK Settings**, set **Quake folder** to the folder that holds `id1`.
+   The colors of the textures are in there, and without them the walls are gray.
+2. Choose **File > Import > Source or Quake BSP** and pick the file.
+3. **Look for the start and the finish** in the **Entities** group.
+   Race and slide maps often bring their own.
+   If yours does not, make them as [above](#finish-the-port).
+4. **Walk the route once.**
+   Lifts, doors and trains stand still in SurfsUp, so a route that needs one needs a teleport or a ramp instead.
+5. **Press `Alt+P`** and fix what it lists.
+
 ## Something looks wrong
 
 | What you see | Why, and what to do |
 |---|---|
+| A Quake map is darker than you know it | Your Quake client brightens the picture; select the world and raise `lightmap_gain` |
+| Gray walls in a Quake map | Set the **Quake folder**, then use **File > Import > Refresh Port…** |
 | Pink or checkered walls | The texture was not found; set the `cstrike` folder and import again |
 | **File > Import** is gray | The map has no game that reads `.bsp`; pick SurfsUp with **File > Switch SDK** |
-| A message about the version | MapCraft reads versions 19 to 21: Counter-Strike: Source, Half-Life 2 and Garry's Mod |
+| A message about the version | MapCraft reads Counter-Strike: Source, Half-Life 2, Garry's Mod and Quake maps, not Half-Life's |
 | Invisible walls everywhere | They are in the hidden group **BrushCollision**; that is how the map was made |
 | You cannot reshape a ramp | It may be a model; use [Collision to Brushes](brush-commands.md#collision-to-brushes) |
 
@@ -69,6 +85,8 @@ Everything lands in a new layer named after the file, sorted into groups:
 | **Props** | Models |
 | **Skybox3D** | The small far away scenery |
 | **SourceEnvironment** | Lights and fog |
+
+A Quake map has the groups **World**, **Liquids**, **Entities** and **Lights** instead.
 
 A folder with the same name appears beside the `.bsp`, with the map's textures, models, light and sky.
 Keep it there: the map needs it, and packs it when you play.
