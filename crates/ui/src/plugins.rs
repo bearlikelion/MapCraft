@@ -1,13 +1,18 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use egui::{Align, Layout};
 use mapcraft_engine::PATH_PARAM;
 use mapcraft_geom::{DMat3, DVec3};
 use mapcraft_map::{Generator, Group, NodeId, NodeKind};
-use mapcraft_plugin_host::{CommandSpec, Context};
+use mapcraft_plugin_host::{CommandSpec, Context, ParamKind, ParamSpec};
 use serde_json::Value;
 
 use crate::app::MapCraftApp;
 use crate::chrome::icon_button;
 use crate::inspect::{self, Action, Note, Prop, Section, Title};
+
+/// Stands for the material being applied while a generator's output tells which faces it goes on.
+const STAND_IN: &str = "mapcraft/applied";
 
 const NO_PATH: &str = "Draw a path with the Path tool, or select one, first";
 
@@ -26,6 +31,12 @@ pub(crate) struct PluginShape {
     pub yaw: f64,
     /// Edges of the output for the parameters it was made from, around the generator's origin.
     ghost: Option<(Value, Vec<[DVec3; 2]>)>,
+}
+
+/// The setting a material goes to when it is applied to all of a generator: the first under Materials, else the first there is.
+fn main_material(c: &CommandSpec) -> Option<&ParamSpec> {
+    let materials = || c.params.iter().filter(|p| p.kind == ParamKind::Material);
+    materials().find(|p| p.group.is_empty() || p.group == "Materials").or_else(|| materials().next())
 }
 
 /// Whether `c` builds along a path instead of where it is placed.
@@ -852,12 +863,87 @@ impl MapCraftApp {
         self.edit_generator(id, Generator { params, ..generator });
     }
 
+    /// Gives `material` to every selected brush, but in generators only to the part their main material setting is for:
+    /// as that setting where the whole generator is selected, else on the selected brushes' faces.
+    pub(crate) fn apply_to_brushes(&mut self, material: &str, label: &str) {
+        const KEY: &str = "apply-material";
+        let map = &self.session.map;
+        let mut picks = BTreeSet::new();
+        let mut generators: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
+        for id in self.session.selected_brushes() {
+            match mapcraft_engine::generator_group(map, id) {
+                Some(group) => drop(generators.entry(group).or_default().insert(id)),
+                None => picks.extend(map.get(id).and_then(|n| n.kind.brush()).into_iter().flat_map(|b| &b.faces).map(|f| (id, f.id))),
+            }
+        }
+        let specs = self.commands();
+        let mut told = None;
+        for (group, brushes) in generators {
+            let Some(NodeKind::Group(Group { generator: Some(g), .. })) = self.session.map.get(group).map(|n| n.kind.clone()) else { continue };
+            let spec = specs.iter().find(|(p, c)| *p == g.plugin && c.id == g.command).map(|(_, c)| c);
+            let Some((spec, main)) = spec.and_then(|c| Some((c, main_material(c)?))) else {
+                picks.extend(self.session.faces_of_parts(&brushes, Vec::new(), ""));
+                continue;
+            };
+            let with = |g: Generator, material: &str| {
+                let mut params = g.params;
+                if let Some(p) = params.as_object_mut() {
+                    p.insert(main.id.clone(), material.into());
+                }
+                Generator { params, ..g }
+            };
+            let made = self.rebuild(group, with(g, STAND_IN)).and_then(|(g, frags)| {
+                let whole = std::iter::once(group).chain(self.session.map.ancestors(group)).any(|id| self.session.selection.contains(&id));
+                if !whole {
+                    picks.extend(self.session.faces_of_parts(&brushes, frags, STAND_IN));
+                    return Ok(());
+                }
+                let others = spec.params.iter().filter(|p| p.kind == ParamKind::Material).count() > 1;
+                told = others.then(|| format!("{} of {} changed; its other parts keep theirs, see Materials in the inspector", main.label, spec.label));
+                // An empty setting shows the material it was placed with.
+                let shown = if material.is_empty() { g.texture.as_ref().map(|t| t.material.clone()).unwrap_or_default() } else { material.to_string() };
+                self.session.fill_part(group, with(g, material), frags, (STAND_IN, &shown), label, KEY).map_err(|e| e.to_string())
+            });
+            if let Err(e) = made {
+                self.status = e;
+            }
+        }
+        if !picks.is_empty()
+            && let Err(e) = self.session.edit_face_set(&picks, label, Some(KEY), |f| f.material = material.to_string())
+        {
+            self.status = e.to_string();
+        }
+        self.session.end_coalesce();
+        if let Some(told) = told {
+            self.status = told;
+        }
+        self.mark_changed();
+    }
+
+    /// `params` for the next one of `g`, without a main material that was there before this edit: a click on a material is for that one only.
+    fn without_applied(&self, id: NodeId, g: &Generator) -> Value {
+        let mut params = g.params.clone();
+        let specs = self.commands();
+        let Some(spec) = specs.iter().find(|(p, c)| *p == g.plugin && c.id == g.command).map(|(_, c)| c) else { return params };
+        let (Some(main), Some(NodeKind::Group(Group { generator: Some(was), .. }))) = (main_material(spec), self.session.map.get(id).map(|n| &n.kind)) else {
+            return params;
+        };
+        if params.get(&main.id) == was.params.get(&main.id)
+            && let Some(p) = params.as_object_mut()
+        {
+            let last = self.start_params(&g.plugin, spec).get(&main.id).cloned();
+            p.insert(main.id.clone(), last.unwrap_or_else(|| "".into()));
+        }
+        params
+    }
+
     /// Builds generator group `id` again for the parameters of `g`; a run of these is one undo step.
     pub(crate) fn edit_generator(&mut self, id: NodeId, g: Generator) {
         let g = self.session.follow_path(id, g);
+        let next = self.without_applied(id, &g);
         match self.rebuild(id, g) {
             Ok((g, frags)) => {
-                self.remember_params(&g.plugin, &g.command, &g.params);
+                self.remember_params(&g.plugin, &g.command, &next);
                 if let Err(e) = self.session.regenerate(id, g, frags, Some(&format!("gen:{}", id.0))) {
                     self.status = e.to_string();
                 }
@@ -889,8 +975,8 @@ impl MapCraftApp {
                     continue;
                 }
             };
-            let (plugin, command, fitted) = (g.plugin.clone(), g.command.clone(), params.clone());
             let g = self.session.follow_path(id, Generator { params, stretch: None, ..g });
+            let (plugin, command, fitted) = (g.plugin.clone(), g.command.clone(), self.without_applied(id, &g));
             let made = self.rebuild(id, g).and_then(|(g, frags)| self.session.refit(id, g, frags).map_err(|e| e.to_string()));
             match made {
                 Ok(_) => self.remember_params(&plugin, &command, &fitted),

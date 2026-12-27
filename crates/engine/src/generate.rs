@@ -4,7 +4,7 @@ use mapcraft_format::Fragment;
 use mapcraft_geom::{DMat4, DVec3};
 use mapcraft_map::{Changes, Edit, FaceId, Generator, Group, Map, Node, NodeId, NodeKind, Path};
 
-use crate::hand_paint::{keep, placed};
+use crate::hand_paint::{faces_in, fill as fill_faces, keep, placed};
 use crate::ops::{insert_fragments, placed_kind};
 use crate::{EngineError, Session};
 
@@ -164,7 +164,7 @@ impl Session {
     /// Replaces a generator group's contents with new output for `generator`'s parameters; what was painted on it by hand stays.
     pub fn regenerate(&mut self, group: NodeId, generator: Generator, frags: Vec<Fragment>, coalesce: Option<&str>) -> Result<(), EngineError> {
         let before = coalesce.and_then(|key| self.before_joined(Some(key)));
-        let (c, lost) = self.regeneration(group, generator, frags, before, &BTreeSet::new())?;
+        let (c, lost) = self.regeneration(group, generator, frags, before, &BTreeSet::new(), None)?;
         self.apply_built("Edit generator", c, coalesce);
         self.tell_lost_paint(lost);
         Ok(())
@@ -172,7 +172,7 @@ impl Session {
 
     /// Like [`Session::regenerate`] for a group in [`Session::stretched`] or [`Session::repathed`], as part of the edit that put it there.
     pub fn refit(&mut self, group: NodeId, generator: Generator, frags: Vec<Fragment>) -> Result<(), EngineError> {
-        let (c, lost) = self.regeneration(group, generator, frags, self.before_joined(None), &BTreeSet::new())?;
+        let (c, lost) = self.regeneration(group, generator, frags, self.before_joined(None), &BTreeSet::new(), None)?;
         self.amend("Edit generator", c);
         self.tell_lost_paint(lost);
         Ok(())
@@ -180,8 +180,27 @@ impl Session {
 
     /// Like [`Session::regenerate`], with `faces` painted by the parameters again; one step for several groups until [`Session::end_coalesce`].
     pub fn reset_paint(&mut self, group: NodeId, generator: Generator, frags: Vec<Fragment>, faces: &BTreeSet<(NodeId, FaceId)>) -> Result<(), EngineError> {
-        let (c, lost) = self.regeneration(group, generator, frags, None, faces)?;
+        let (c, lost) = self.regeneration(group, generator, frags, None, faces, None)?;
         self.apply_built("Reset painted faces", c, Some("reset-paint"));
+        if lost > 0 {
+            self.tell_lost_paint(lost);
+        }
+        Ok(())
+    }
+
+    /// Like [`Session::regenerate`], with `material` on the faces that `frags` has in `stand_in`; one step with others under `key`.
+    /// Paint stays, unless all of those faces were painted by hand.
+    pub fn fill_part(
+        &mut self,
+        group: NodeId,
+        generator: Generator,
+        frags: Vec<Fragment>,
+        (stand_in, material): (&str, &str),
+        label: &str,
+        key: &str,
+    ) -> Result<(), EngineError> {
+        let (c, lost) = self.regeneration(group, generator, frags, None, &BTreeSet::new(), Some((stand_in, material)))?;
+        self.apply_built(label, c, Some(key));
         if lost > 0 {
             self.tell_lost_paint(lost);
         }
@@ -202,7 +221,8 @@ impl Session {
         }
     }
 
-    /// Changes that put `frags` in `group`, and how many painted faces they lose; `before` holds nodes as they were before the step this joins.
+    /// Changes that put `frags` in `group`, and how many painted faces they lose; `before` holds nodes as they were before the step this joins,
+    /// and `fill` a material in `frags` with the one to put in its place.
     fn regeneration(
         &self,
         group: NodeId,
@@ -210,12 +230,17 @@ impl Session {
         mut frags: Vec<Fragment>,
         before: Option<&Changes>,
         forget: &BTreeSet<(NodeId, FaceId)>,
+        fill: Option<(&str, &str)>,
     ) -> Result<(Changes, usize), EngineError> {
         let Some(node) = self.map.get(group) else { return Err(mapcraft_map::EditError::Missing(group).into()) };
         let mut e = self.map.edit();
         let NodeKind::Group(mut g) = node.kind.clone() else { return Ok((e.finish(), 0)) };
         let was = |id: NodeId| before.and_then(|b| b.nodes.get(&id)).map_or_else(|| self.map.get(id), Option::<Node>::as_ref);
+        let chosen = fill.map(|(stand_in, material)| (faces_in(&mut frags, stand_in), material));
         let lost = keep(&was, group, &mut frags, forget);
+        if let Some((chosen, material)) = chosen {
+            fill_faces(&mut frags, &chosen, material);
+        }
         let m = generator_transform(&generator);
         g.generator = Some(generator);
         e.set_kind(group, NodeKind::Group(g))?;

@@ -219,6 +219,8 @@ A slash in a parameter's label puts it under a heading: `Trim/Depth` is **Depth*
 
 - Headings come in the order their first parameters do, after the parameters without one.
 - Material parameters without a heading go under **Materials**.
+- Applying a material to all of a generator's output fills in the first parameter under **Materials**, or else its first material parameter.
+  While finding its faces, the editor passes the name `mapcraft/applied` for it, so use material names as they come.
 - A heading named after an option of a choice parameter, such as `Spiral`, shows only while that option is picked.
 
 ### Follow a path

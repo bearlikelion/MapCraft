@@ -1323,6 +1323,17 @@ impl MapCraftApp {
     }
 
     pub(crate) fn run_command(&mut self, id: &str) {
+        let material = match id {
+            "tools.apply_material" => Some((self.session.tex.material.clone(), "Apply material")),
+            "tools.clear_material" => Some((String::new(), "Clear material")),
+            _ => None,
+        };
+        if let Some((material, label)) = material
+            && self.session.face_selection.is_empty()
+            && !self.session.selected_brushes().is_empty()
+        {
+            return self.apply_to_brushes(&material, label);
+        }
         if let Err(e) = mapcraft_engine::execute(&mut self.session, id) {
             self.status = e.to_string();
         }

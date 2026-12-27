@@ -146,7 +146,7 @@ For water, lava and other surfaces that move, see [Shaders and skies](shaders.md
 
 | Do this | Changes |
 |---|---|
-| Click a material | The selected sides, or every side of the selected blocks |
+| Click a material | The selected sides, or every side of the selected blocks; on a [surf ramp](surf.md#give-each-part-its-own-material), its surf side |
 | `Shift+T`, or a paint bucket | The same |
 | `Alt`+right click a side | Only that side |
 | Drag a material onto a material field in the inspector | What that field shows |

@@ -44,6 +44,7 @@ The shape bar lists the generators next to the plain shapes.
 While one is picked, its settings are in the inspector and a ghost follows the pointer; click to place it.
 Select a placed one to change its settings at any time, and its brushes are rebuilt live.
 Faces you painted or aligned by hand keep that.
+Applying a material to a whole ramp sets its Surf material and leaves its other parts alone.
 
 ## Ramp parameters
 

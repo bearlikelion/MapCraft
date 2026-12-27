@@ -108,6 +108,29 @@ fn new_brushes<'a>(frags: &'a mut [Fragment], place: &[usize], out: &mut Vec<(Ve
     }
 }
 
+/// Whether each face of `frags` is in `material`, in the order [`fill`] takes them.
+pub(crate) fn faces_in(frags: &mut [Fragment], material: &str) -> Vec<bool> {
+    let mut new = Vec::new();
+    new_brushes(frags, &[], &mut new);
+    new.iter().flat_map(|(_, b)| &b.faces).map(|f| f.material == material).collect()
+}
+
+/// Gives the `chosen` faces of `frags` `material`, all but those painted by hand unless that is every one of them.
+pub(crate) fn fill(frags: &mut [Fragment], chosen: &[bool], material: &str) {
+    let mut new = Vec::new();
+    new_brushes(frags, &[], &mut new);
+    let faces: Vec<&mut Face> = new.into_iter().flat_map(|(_, b)| &mut b.faces).zip(chosen).filter(|(_, c)| **c).map(|(f, _)| f).collect();
+    let by_hand = |f: &Face| marks(f) & MATERIAL != 0;
+    let all = faces.iter().all(|f| by_hand(f));
+    for f in faces.into_iter().filter(|f| all || !by_hand(f)) {
+        f.material = material.into();
+        match marks(f) & !MATERIAL {
+            0 => drop(f.extra.remove(PAINTED)),
+            rest => drop(f.extra.insert(PAINTED.into(), rest.into())),
+        }
+    }
+}
+
 struct Painted {
     /// In the generator's own space.
     face: Face,
@@ -226,6 +249,17 @@ impl Session {
         let local = brush.transformed(&generator_transform(g).inverse(), true).unwrap_or_else(|_| brush.clone());
         let scale = local.faces.iter().find(|f| f.material == material).map(|f| f.u.scale.abs());
         TexDefaults { material: material.into(), scale: scale.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(self.tex.scale) }
+    }
+
+    /// The faces of `brushes`, all from one generator, on the parts that its output `frags` shows in `material`; every face when none is.
+    pub fn faces_of_parts(&self, brushes: &BTreeSet<NodeId>, mut frags: Vec<Fragment>, material: &str) -> BTreeSet<(NodeId, FaceId)> {
+        let mut new = Vec::new();
+        new_brushes(&mut frags, &[], &mut new);
+        let shown = new.iter().flat_map(|(_, b)| &b.faces).filter(|f| f.material == material);
+        let parts: BTreeSet<&str> = shown.filter_map(|f| Some(part(f)?.0)).collect();
+        let faces = || brushes.iter().filter_map(|id| Some((*id, self.map.get(*id)?.kind.brush()?))).flat_map(|(id, b)| b.faces.iter().map(move |f| (id, f)));
+        let on: BTreeSet<_> = faces().filter(|(_, f)| part(f).is_some_and(|p| parts.contains(p.0))).map(|(id, f)| (id, f.id)).collect();
+        if on.is_empty() { faces().map(|(id, f)| (id, f.id)).collect() } else { on }
     }
 
     /// Marks what was painted by hand on `group` from before that was kept, by comparing it to `frags`, its output for the parameters it has.

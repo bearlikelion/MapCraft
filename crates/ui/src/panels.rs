@@ -2217,7 +2217,7 @@ impl MapCraftApp {
             self.run_command("tools.apply_material");
         }
         if let Some(m) = picked.dropped {
-            self.edit_brushes("Apply material", None, move |b| b.faces.iter_mut().for_each(|f| f.material = m.clone()));
+            self.apply_to_brushes(&m, "Apply material");
         }
         if let Some((old, new)) = picked.swap {
             self.edit_brushes("Replace material", None, move |b| b.faces.iter_mut().filter(|f| f.material == old).for_each(|f| f.material = new.clone()));

@@ -2054,6 +2054,106 @@ fn a_ramp_keeps_its_material_and_its_paint() {
     assert_eq!(count(app, "", "second"), 5);
 }
 
+/// A material applied to a whole ramp goes on its surf faces and leaves what its other parts were given.
+#[test]
+fn a_material_on_a_ramp_keeps_its_other_parts() {
+    use mapcraft_geom::{Aabb, DVec3};
+    use mapcraft_map::{Brush, FaceId, Group, NodeId, NodeKind, TexDefaults};
+    let settings = tempfile::tempdir().unwrap();
+    let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdks/surfsup/samples/surf_mapcraft.mcmap");
+    let options = Options { settings_dir: Some(settings.path().to_path_buf()), open: Some(sample.into()), ..Options::default() };
+    let mut h = Harness::builder().with_size(egui::Vec2::new(1600.0, 1000.0)).wgpu().build_eframe(|cc| MapCraftApp::new(cc, options));
+    h.run_steps(3);
+    let app = h.state_mut();
+
+    // The sample's ramps are from an older plugin, which listed the faces in another order.
+    let s = app.session_for_test();
+    let older = s.map.nodes().find(|(_, n)| n.kind.label() == "Ramp 3").unwrap().0;
+    let sides = |s: &mapcraft_engine::Session| {
+        let faces = s.map.subtree(older).into_iter().filter_map(|id| s.map.get(id)?.kind.brush()).flat_map(|b| b.faces.clone());
+        let up = |f: &mapcraft_map::Face| f.plane().unwrap().normal.z;
+        faces.fold([0, 0], |[surf, bottom], f| {
+            [surf + usize::from(up(&f) > 0.1 && f.material == "blue"), bottom + usize::from(up(&f) < -0.9 && f.material.ends_with("grate"))]
+        })
+    };
+    s.selection = [older].into();
+    s.tex.material = "blue".into();
+    app.run_command_for_test("tools.apply_material");
+    let s = app.session_for_test();
+    assert_eq!((sides(s), mapcraft_engine::painted_faces(&s.map, older).len()), ([32, 16], 0));
+
+    app.tool_call_for_test("new", &json!({"path": settings.path().join("ramp.mcmap"), "discard": true})).unwrap();
+    app.session_for_test().tex.material = "first".into();
+    let params = json!({"shape": "Left", "size": 2048, "angle": 90, "smoothness": 16, "back_material": "back", "trim_top": 16, "trim_material": "trim"});
+    app.tool_call_for_test("run_plugin", &json!({"plugin": "surfsup", "command": "surf_ramp", "params": params})).unwrap();
+    let ramp = *app.session_for_test().selection.first().unwrap();
+    let of = |app: &mut MapCraftApp, name: &str| -> Vec<(NodeId, FaceId, String)> {
+        let s = app.session_for_test();
+        let brushes = s.map.subtree(ramp).into_iter().filter_map(|id| Some((id, s.map.get(id)?.kind.brush()?)));
+        let named = brushes
+            .flat_map(|(id, b)| b.faces.iter().map(move |f| (id, f)))
+            .filter(|(_, f)| f.extra.get("part").is_some_and(|p| p.as_str().unwrap().starts_with(name)));
+        named.map(|(id, f)| (id, f.id, f.material.clone())).collect()
+    };
+    let look = |app: &mut MapCraftApp| {
+        ["surf", "back", "bottom", "trim"]
+            .map(|part| of(app, part).into_iter().map(|f| f.2).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(" "))
+    };
+    let apply = |app: &mut MapCraftApp, material: &str| {
+        app.session_for_test().tex.material = material.into();
+        app.run_command_for_test("tools.apply_material");
+    };
+    assert_eq!(look(app), ["first", "back", "first", "trim"]);
+
+    apply(app, "orange");
+    assert_eq!(look(app), ["orange", "back", "first", "trim"]);
+    assert!(app.status_for_test().starts_with("Surf material of Surf Ramp changed"), "{}", app.status_for_test());
+    let s = app.session_for_test();
+    assert!(mapcraft_engine::painted_faces(&s.map, ramp).is_empty(), "nothing counts as painted by hand");
+    assert!(matches!(&s.map.get(ramp).unwrap().kind, NodeKind::Group(Group { generator: Some(g), .. }) if g.params["surf_material"] == "orange"));
+    app.set_params_for_test(ramp, &json!({"size": 2000}));
+    assert_eq!(look(app), ["orange", "back", "first", "trim"], "an edit keeps it");
+    let next = app.start_params_for_test("surfsup", "surf_ramp").unwrap();
+    assert_eq!((&next["surf_material"], &next["size"]), (&json!(""), &json!(2000)), "and the next ramp takes the material picked for it");
+
+    let picks = |app: &mut MapCraftApp, faces: &[(NodeId, FaceId, String)]| {
+        app.session_for_test().face_selection = faces.iter().map(|f| (f.0, f.1)).collect();
+        apply(app, "arrow");
+        app.session_for_test().face_selection.clear();
+    };
+    let surf = of(app, "surf");
+    let back = of(app, "back");
+    picks(app, &[surf[3].clone(), back[5].clone()]);
+    apply(app, "blue");
+    assert_eq!(look(app), ["arrow blue", "arrow back", "first", "trim"], "faces painted by hand stay");
+    picks(app, &surf);
+    apply(app, "green");
+    assert_eq!(look(app), ["green", "arrow back", "first", "trim"], "but a click always shows");
+
+    let block = Brush::cuboid(Aabb::new(DVec3::splat(4000.0), DVec3::splat(4064.0)), &TexDefaults { material: "first".into(), scale: 1.0 });
+    let s = app.session_for_test();
+    let mut e = s.map.edit();
+    let block = e.insert(mapcraft_map::ROOT, NodeKind::Brush(block)).unwrap();
+    let c = e.finish();
+    s.apply("Block", c);
+    s.selection = [ramp, block].into();
+    apply(app, "red");
+    let all = |app: &mut MapCraftApp, m: &str| app.session_for_test().map.get(block).unwrap().kind.brush().unwrap().faces.iter().all(|f| f.material == m);
+    assert_eq!((look(app)[0].as_str(), all(app, "red")), ("red", true), "a block beside it changes on every side");
+    app.run_command_for_test("edit.undo");
+    assert_eq!((look(app)[0].as_str(), all(app, "first")), ("green", true), "as one step");
+
+    let piece = of(app, "surf")[8].0;
+    app.session_for_test().selection = [piece].into();
+    apply(app, "red");
+    assert_eq!(look(app), ["green red", "arrow back", "first", "trim"], "one piece of it changes on its surf face");
+    app.run_command_for_test("edit.undo");
+
+    app.session_for_test().selection = [ramp].into();
+    app.run_command_for_test("tools.clear_material");
+    assert_eq!(look(app), ["first", "arrow back", "first", "trim"], "the eraser empties the one setting");
+}
+
 #[test]
 fn alt_click_transfers_from_the_picked_face() {
     use mapcraft_geom::{Aabb, DVec3};
