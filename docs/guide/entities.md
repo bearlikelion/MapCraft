@@ -123,7 +123,6 @@ For a curtain, a bush or a hologram:
 ### The inspector
 
 - Drag a number to change it, or click it to type.
-  Math works in every number field: `128*3+16` becomes 400, with `+`, `-`, `*`, `/` and parentheses.
 - The pencil, **Only Changed**, hides every setting you did not touch.
 - **Fold All** (the double arrow) folds every section.
   Click a section's bar to fold just that one; MapCraft remembers it.
@@ -138,6 +137,15 @@ For a curtain, a bush or a hologram:
 - **Origin** is where it stands and **Angles** how it is turned.
   Hold `Shift` while you drag a number to go slowly.
 - Right click a row of three numbers for **Copy Value** and **Paste Value**.
+
+### Math in number fields
+
+1. Click a number, and type a sum such as `512*8+64`.
+2. Press `Enter`, and the field has the result.
+
+![A ramp's Length or radius with 512*8+64 typed in (1), and the same field after Enter, with 4160 (2)](img/ent-math.webp)
+
+This works in every number field, with `+`, `-`, `*`, `/` and parentheses.
 
 ### Several at once
 
