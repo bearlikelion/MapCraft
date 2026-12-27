@@ -89,7 +89,18 @@ Quake values are lightmap levels, so Lit adds them up the way ericw-tools fills 
 - **Sun:** worldspawn `_sunlight` adds ericw-tools' sun.
   `_sunlight2`, `_sunlight3`, bounce and dirt are not previewed.
 
-Without shadows, light from the next room shines through walls and floors.
+Baked lighting uses the same math with shadows, and adds:
+
+- **Sky light:** worldspawn `_sunlight2` and `_sunlight3`, from above and from below.
+- **Soft shadows:** `_sunlight_penumbra` on the world and `_deviance` on a light.
+- **Brightness:** worldspawn `_range`, 0.5 unless set.
+- **Suns:** a light with `_sun 1`.
+- **No other light:** a map with Quake lights leaves its `light_environment` to players and models, so no other sun or sky reaches its walls.
+
+Not baked: `_surface` lights, projected textures and `_gamma`.
+A `light` with a Source `_light` key is never read as a Quake light, so the two can stand in one map.
+
+In Lit, without shadows, light from the next room shines through walls and floors.
 So a map whose long inverse falloffs are stopped by walls in the game looks brighter in Lit.
 
 ## The stand-in rig
@@ -195,15 +206,17 @@ On worldspawn it covers the brushes outside entities.
 Faces meeting at up to `_phong_angle` degrees (89 unless set) share their normals, and sharper edges stay hard.
 The Lit view, the baker and the Godot importer all follow it.
 
-### Maps ported from Source
+### Ported maps
 
-A map ported from a `.bsp` keeps its VRAD lightmaps as `vrad.lighting` in its asset folder.
+A map ported from a `.bsp` keeps the lightmaps it was compiled with as `compiled.lighting` in its asset folder: VRAD's for a Source map, and those of ericw-tools or another light tool for a Quake map.
+Ports made before v0.9.5 call the file `vrad.lighting`, which still works.
 
-- Every face that still lies where a lit face of the BSP did takes VRAD's light as it is.
+- Every face that still lies where a lit face of the BSP did takes that light as it is.
 - Only faces that moved, are new, or that the game never drew are baked.
-- The bake reports how many faces kept VRAD's light.
+  In a Quake map they are baked as [Quake lights](#quake-lights), to match the faces around them.
+- The bake reports how many faces kept their light.
 
-Set `_lightmap_scale` to 16, VRAD's usual luxel size, to keep its shadows as sharp as in the game.
+Set `_lightmap_scale` to 16, the usual luxel size of both games, to keep the shadows as sharp as in the game.
 The `.mclight` gets about eight times as big.
 
 ## Material maps

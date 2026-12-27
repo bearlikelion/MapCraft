@@ -1,5 +1,5 @@
-//! Lights read from a map's entities: Source-style `light` and `light_spot`, and the Godot-style
-//! `light_environment` sun and sky the MapCraft Godot addon builds.
+//! Lights read from a map's entities: Source-style `light` and `light_spot`, the Godot-style
+//! `light_environment` sun and sky the MapCraft Godot addon builds, and Quake lights and suns as ericw-tools reads them.
 
 use mapcraft_geom::DVec3;
 use mapcraft_map::{Entity, Map, NodeKind};
@@ -9,6 +9,9 @@ const CUTOFF: f64 = 1.0 / 512.0;
 
 /// The farthest any point light reaches, so a light with no falloff still has a bound.
 const MAX_RANGE: f64 = 65_536.0;
+
+/// Suns standing in for each half of Quake's sky dome.
+const DOME: u32 = 64;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
@@ -36,6 +39,8 @@ pub enum Falloff {
     Distances { c: f64, l: f64, q: f64, fade: f64, end: f64, hard: bool },
     /// Full brightness at the light, easing to nothing at `end`, as a light with only a range reads.
     Range { end: f64 },
+    /// Quake's straight line from full brightness at the light to nothing at `end`.
+    Linear { end: f64 },
     /// EverQuest's `1 / (p + 20 p^2)` with `p = d / end`, capped at 1 and raised to 2.2 since the game adds light in gamma space, ending at `end`.
     EverQuest { end: f64 },
 }
@@ -50,6 +55,7 @@ impl Falloff {
                 let t = (d / end.max(1.0)).min(1.0);
                 (1.0 - t * t).powi(2)
             }
+            Falloff::Linear { end } => (1.0 - d / end.max(1.0)).max(0.0),
             Falloff::EverQuest { end } => {
                 let p = d / end.max(1.0);
                 if p >= 1.0 { 0.0 } else { (1.0 / (p + 20.0 * p * p)).min(1.0).powf(2.2) }
@@ -83,6 +89,8 @@ pub struct Light {
     pub cutoff: Option<f64>,
     /// The light's diameter, which softens its shadows; 0 casts hard ones.
     pub size: f64,
+    /// A Quake light's `_anglescale`, how much it dims on faces it strikes at an angle. Its color is a lightmap level, which adds up in screen space.
+    pub quake: Option<f64>,
 }
 
 impl Light {
@@ -93,6 +101,11 @@ impl Light {
             ((1.0 - t).max(0.0)).powi(2)
         });
         self.falloff.at(d) * window
+    }
+
+    /// The light's fraction left on a face it strikes at `ndl`, the cosine of its angle.
+    pub fn facing(&self, ndl: f64) -> f64 {
+        self.quake.map_or(ndl, |scale| 1.0 - scale + scale * ndl)
     }
 }
 
@@ -122,6 +135,21 @@ pub struct Lights {
     pub minlight: DVec3,
     /// Worldspawn `_minlight_exclude`: materials whose faces take no minlight.
     pub minlight_exclude: Vec<String>,
+    /// The game draws the map's faces at twice their lightmap, as ports do.
+    pub doubled: bool,
+}
+
+impl Lights {
+    /// Whether Quake lights light the map, which its `light_environment` then leaves to players and models.
+    pub fn quake(&self) -> bool {
+        self.lights.iter().any(|l| l.quake.is_some())
+    }
+
+    /// The linear light that shows a face as Quake does at lightmap `level`: 1 is its texture as it is, and 2 the brightest a lightmap holds.
+    pub fn shown(&self, level: DVec3) -> DVec3 {
+        let level = level.max(DVec3::ZERO);
+        (level * (2.0 / level.max_element().max(2.0))).powf(2.2) / if self.doubled { 2.0 } else { 1.0 }
+    }
 }
 
 fn numbers(s: &str) -> Vec<f64> {
@@ -136,6 +164,13 @@ fn number(e: &Entity, key: &str) -> Option<f64> {
 fn srgb(v: &[f64]) -> Option<DVec3> {
     let &[r, g, b, ..] = v else { return None };
     Some(DVec3::new(r, g, b).clamp(DVec3::ZERO, DVec3::splat(255.0)) / 255.0).map(|c| c.powf(2.2))
+}
+
+/// A Quake color key, 0 to 1 or 0 to 255, as fractions of full; white without one.
+fn level(e: &Entity, key: &str) -> DVec3 {
+    let Some(&[r, g, b, ..]) = e.get(key).map(numbers).as_deref() else { return DVec3::ONE };
+    let c = DVec3::new(r, g, b).max(DVec3::ZERO);
+    (if c.max_element() > 1.0 { c / 255.0 } else { c }).min(DVec3::ONE)
 }
 
 /// Unit vector for a yaw and pitch in degrees; pitch -90 points straight down.
@@ -159,6 +194,15 @@ pub fn read(map: &Map) -> (Lights, Vec<String>) {
         }
     }
     let world = map.world();
+    out.lights.extend(quake_suns(world));
+    out.doubled = world.get("lightmap_mode").is_some_and(|m| m.trim().eq_ignore_ascii_case("unshaded"));
+    if out.quake() {
+        out.sky = None;
+        out.lights.retain(|l| l.quake.is_some() || !matches!(l.kind, Kind::Sun { .. }));
+        // A light compiler halves its levels unless `_range` says otherwise.
+        let range = number(world, "_range").filter(|r| *r > 0.0).unwrap_or(0.5) * 2.0;
+        out.lights.iter_mut().filter(|l| l.quake.is_some()).for_each(|l| l.color *= range);
+    }
     if let Some(min) = world.get("_minlight").map(numbers) {
         out.minlight = match min.as_slice() {
             [v] => DVec3::splat(v / 255.0),
@@ -201,6 +245,7 @@ fn environment(e: &Entity, warnings: &mut Vec<String>) -> (Option<Light>, Sky) {
         range: f64::INFINITY,
         cutoff: None,
         size: 0.0,
+        quake: None,
     };
     let sky = match source("_ambient") {
         Some(ambient) => Sky { top: ambient, horizon: ambient, ground: ambient, energy: 1.0 },
@@ -214,8 +259,77 @@ fn environment(e: &Entity, warnings: &mut Vec<String>) -> (Option<Light>, Sky) {
     (Some(sun).filter(|s| s.color.max_element() > 0.0), sky)
 }
 
+/// A sun of Quake lightmap levels.
+fn quake_sun(toward: DVec3, color: DVec3, penumbra: f64, anglescale: f64) -> Light {
+    Light {
+        kind: Kind::Sun { toward, spread: (penumbra.clamp(0.0, 180.0) / 2.0).to_radians(), shadows: true },
+        pos: DVec3::ZERO,
+        color,
+        falloff: Falloff::Quadratic { c: 1.0, l: 0.0, q: 0.0 },
+        range: f64::INFINITY,
+        cutoff: None,
+        size: 0.0,
+        quake: Some(anglescale),
+    }
+}
+
+fn anglescale(e: &Entity) -> f64 {
+    number(e, "_anglescale").or_else(|| number(e, "_anglesense")).unwrap_or(0.5).clamp(0.0, 1.0)
+}
+
+/// Worldspawn's `_sunlight`, and the domes of light `_sunlight2` shines from above and `_sunlight3` from below.
+fn quake_suns(world: &Entity) -> Vec<Light> {
+    let scale = anglescale(world);
+    let mut out = Vec::new();
+    if let Some(sun) = number(world, "_sunlight").filter(|v| *v > 0.0) {
+        let mangle = world.get("_sunlight_mangle").or_else(|| world.get("_sun_mangle")).map(numbers).unwrap_or_default();
+        let toward = if let [yaw, pitch, ..] = mangle.as_slice() { -aim(*yaw, *pitch) } else { DVec3::Z };
+        out.push(quake_sun(toward, level(world, "_sunlight_color") * sun / 255.0, number(world, "_sunlight_penumbra").unwrap_or(0.0), scale));
+    }
+    for (key, colors, up) in [("_sunlight2", ["_sunlight2_color", "_sunlight_color2"], 1.0), ("_sunlight3", ["_sunlight3_color", "_sunlight_color3"], -1.0)] {
+        let Some(dome) = number(world, key).filter(|v| *v > 0.0) else { continue };
+        let color = level(world, if world.get(colors[0]).is_some() { colors[0] } else { colors[1] }) * dome / 255.0 / f64::from(DOME);
+        out.extend((0..DOME).map(|i| {
+            let z = (f64::from(i) + 0.5) / f64::from(DOME);
+            // The golden angle spreads the suns evenly.
+            let (sin, cos) = (f64::from(i) * 2.399_963).sin_cos();
+            let r = (1.0 - z * z).sqrt();
+            quake_sun(DVec3::new(r * cos, r * sin, z * up), color, 0.0, scale)
+        }));
+    }
+    out
+}
+
+/// A Quake light: `light` is its brightness and, with no `delay`, `light / wait` how far it reaches.
+fn quake_light(e: &Entity, pos: DVec3) -> Light {
+    let value = number(e, "light").unwrap_or(300.0);
+    let wait = number(e, "wait").filter(|w| *w > 0.0).unwrap_or(1.0);
+    let color = level(e, "_color") * value / 255.0;
+    let mangle = numbers(e.get("mangle").unwrap_or_default());
+    let dir = if let [yaw, pitch, ..] = mangle.as_slice() { Some(aim(*yaw, *pitch)) } else { None };
+    let deviance = number(e, "_deviance").unwrap_or(0.0).max(0.0);
+    if number(e, "_sun").is_some_and(|v| v > 0.0) {
+        return quake_sun(-dir.unwrap_or(-DVec3::Z), color, deviance, anglescale(e));
+    }
+    let unit = wait / 128.0;
+    let falloff = match number(e, "delay").unwrap_or(0.0) as i64 {
+        1 => Falloff::Quadratic { c: 0.0, l: unit, q: 0.0 },
+        2 => Falloff::Quadratic { c: 0.0, l: 0.0, q: unit * unit },
+        3 => Falloff::Quadratic { c: 1.0, l: 0.0, q: 0.0 },
+        5 => Falloff::Quadratic { c: 1.0, l: 2.0 * unit, q: unit * unit },
+        _ => Falloff::Linear { end: value.abs() / wait },
+    };
+    let kind = dir.map_or(Kind::Point, |dir| {
+        let outer = number(e, "angle").filter(|a| *a > 0.0).unwrap_or(40.0).min(180.0) / 2.0;
+        let inner = number(e, "_softangle").filter(|a| *a > 0.0).map_or(outer, |a| (a / 2.0).min(outer));
+        Kind::Spot { dir, cos_outer: outer.to_radians().cos(), cos_inner: inner.to_radians().cos(), exponent: 1.0 }
+    });
+    let range = reach(&falloff, color.abs().max_element());
+    Light { kind, pos, color, falloff, range, cutoff: None, size: (deviance * 2.0).min(4096.0), quake: Some(anglescale(e)) }
+}
+
 /// A Source-style point or spot light: `_light "r g b brightness"`, brightness meaning the light at 100 units,
-/// with Godot's `range` and `size`.
+/// with Godot's `range` and `size`; or a Quake light, whose brightness is in `light`.
 pub fn entity(e: &Entity, warnings: &mut Vec<String>) -> Option<Light> {
     let name = e.classname.as_str();
     if name != "light" && name != "light_spot" {
@@ -225,6 +339,9 @@ pub fn entity(e: &Entity, warnings: &mut Vec<String>) -> Option<Light> {
         warnings.push(format!("{name} has no origin and was skipped"));
         return None;
     };
+    if name == "light" && e.get("light").is_some() && e.get("_light").is_none() {
+        return Some(quake_light(e, pos));
+    }
     let raw = numbers(e.get("_light").unwrap_or("255 255 255 200"));
     let (color, brightness) = match raw.as_slice() {
         [v] => (DVec3::ONE, *v),
@@ -278,12 +395,12 @@ pub fn entity(e: &Entity, warnings: &mut Vec<String>) -> Option<Light> {
     let cutoff = Some(range).filter(|r| *r > 0.0 && !matches!(falloff, Falloff::Range { .. } | Falloff::EverQuest { .. }));
     let range = if range > 0.0 { range } else { reach(&falloff, color.max_element()) };
     let size = number(e, "size").unwrap_or(0.0).clamp(0.0, 4096.0);
-    Some(Light { kind, pos, color, falloff, range, cutoff, size })
+    Some(Light { kind, pos, color, falloff, range, cutoff, size, quake: None })
 }
 
 /// The distance past which a light of peak `brightness` gives less than [`CUTOFF`].
 fn reach(falloff: &Falloff, brightness: f64) -> f64 {
-    if let Falloff::Distances { end, .. } | Falloff::Range { end } | Falloff::EverQuest { end } = falloff {
+    if let Falloff::Distances { end, .. } | Falloff::Range { end } | Falloff::Linear { end } | Falloff::EverQuest { end } = falloff {
         return *end;
     }
     let (mut lo, mut hi) = (1.0, MAX_RANGE);

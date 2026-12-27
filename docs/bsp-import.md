@@ -293,7 +293,15 @@ The map's lightmaps are kept, in color when the file has them (`RGBLIGHTING`), a
 Many Quake clients brighten the picture on top of that; raise `lightmap_gain` on the world to do the same.
 A map without lightmaps is fully bright, as are liquids.
 A `.lit` file beside the map is not read.
-Lights with a `_surface` key are left out, since they only light the faces with that texture, which the lightmaps already show.
+
+Faces you move or add are baked from the map's own lights with the math ericw-tools uses, so they match the faces around them (see [Quake lights](lighting.md#quake-lights)).
+
+- Lights keep their Quake keys: `light`, `wait`, `delay`, `_color`, `mangle`, `angle` and the rest.
+  A light aimed at a `target` gets the `mangle` that points there.
+- The world keeps its sun, sky light, dirt and bounce keys.
+  Light does not bounce unless the map asks for it, as in ericw-tools.
+- In a map without lightmaps, new faces are fully bright too.
+- Lights with a `_surface` key are left out, since they only light the faces with that texture, which the lightmaps already show.
 
 ### Quake entities
 

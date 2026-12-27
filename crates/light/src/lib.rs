@@ -293,6 +293,9 @@ pub fn bake_fingerprint(map: &Map, settings: &Settings, surface: &dyn Fn(&str) -
     h.bytes(b"bands on Godot's axes");
     h.bytes(b"displacements lightmapped");
     h.bytes(b"buried luxels mended");
+    if lights::read(map).0.quake() {
+        h.bytes(b"quake lights add up as levels");
+    }
     h.f64(settings.bias);
     h.f64(settings.luxel);
     h.bytes(&settings.slice.to_le_bytes());

@@ -394,8 +394,8 @@ The editor uses them when a plugin exports them, so plugins built against `plugi
 ## Light from a compiled file
 
 An import's `lighting` carries the light the file was compiled with; empty is none.
-Today it holds VRAD's lightmaps.
-A port keeps them in its asset folder as `vrad.lighting`, and the baker uses them on the faces they still fit.
+Today it holds a Source or Quake map's lightmaps.
+A port keeps them in its asset folder as `compiled.lighting`, and the baker uses them on the faces they still fit.
 
 Everything is little endian, in this order:
 
@@ -418,7 +418,7 @@ Everything is little endian, in this order:
 - **Vertex light:** an entity's `vertex_light` key names its entry by index.
   Its model's `lightmap-uvs` give each vertex's place in the entry as U, and the baker copies the entries into the [`.mclight`](mclight-format.md#vertex-light).
 - **Sky:** when it is there, the vertex light's entry count is always written before it.
-  A port keeps the sky in its asset folder as `sky.mcsky`, apart from `vrad.lighting`, and packs it with the map.
+  A port keeps the sky in its asset folder as `sky.mcsky`, apart from `compiled.lighting`, and packs it with the map.
 
 ## Baked maps
 

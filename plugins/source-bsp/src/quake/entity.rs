@@ -1,6 +1,6 @@
 //! Quake entities as the Source entities a SurfsUp port converts, plus the timer zones Quake race and slide maps carry themselves.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use glam::DVec3;
 
@@ -80,9 +80,9 @@ fn push(speed: f64, dir: DVec3, set: bool) -> Entity {
     point("trigger_push", vec![("speed", number(speed)), ("boost_mode", mode.into()), ("boost_direction", text(dir))])
 }
 
-/// Quake's light value as SurfsUp's brightness, 255 for a surface shown as its texture is.
+/// Quake's light value as SurfsUp's brightness, 128 for a surface shown as its texture is.
 pub(crate) fn brightness(light: f64) -> f64 {
-    ((light / 128.0).max(0.0).powf(2.2) * 127.5).min(4096.0).round()
+    ((light / 255.0).max(0.0).powf(2.2) * 127.5).min(4096.0).round()
 }
 
 /// 0 to 1 or 0 to 255 color keys as 0 to 255.
@@ -131,6 +131,7 @@ pub(crate) fn entities(parsed: Vec<Keys>, models: &[Model]) -> Entities {
     let (mut still, mut opened, mut lost) = (0, 0, 0);
     let destinations: Vec<String> =
         parsed.iter().filter(|k| key(k, "classname") == Some("info_teleport_destination")).filter_map(|k| Some(key(k, "targetname")?.to_string())).collect();
+    let places: HashMap<String, DVec3> = parsed.iter().filter_map(|k| Some((key(k, "targetname")?.to_string(), vector(Some(key(k, "origin")?))))).collect();
     for keys in parsed {
         let class = key(&keys, "classname").unwrap_or_default().to_ascii_lowercase();
         let origin = vector(key(&keys, "origin"));
@@ -187,9 +188,15 @@ pub(crate) fn entities(parsed: Vec<Keys>, models: &[Model]) -> Entities {
             // One that names a texture lights the faces with it, not the place it stands in.
             (c, None) if (c == "light" || c.starts_with("light_")) && key(&keys, "_surface").is_none_or(str::is_empty) => {
                 let light = value(&keys, "light").or_else(|| value(&keys, "_light")).unwrap_or(300.0);
-                let reach = light.abs() / value(&keys, "wait").filter(|w| *w > 0.0).unwrap_or(1.0);
-                let tint = format!("{} {}", color(&keys, "_color"), number(brightness(light)));
-                out.lights.push(point("light", vec![("origin", text(origin)), ("_light", tint), ("range", number(reach))]));
+                let mut list = vec![("origin", text(origin)), ("light", number(light))];
+                list.extend(["wait", "delay", "_color", "_anglescale", "_deviance", "_sun"].into_iter().filter_map(name));
+                let aimed = key(&keys, "target").and_then(|t| places.get(t)).map(|to| (*to - origin).normalize_or_zero()).filter(|d| *d != DVec3::ZERO);
+                let toward = aimed.map(|d| ("mangle", text(DVec3::new(d.y.atan2(d.x).to_degrees(), d.z.asin().to_degrees(), 0.0))));
+                if let Some(mangle) = toward.or_else(|| name("mangle")) {
+                    list.push(mangle);
+                    list.extend(["angle", "_softangle"].into_iter().filter_map(name));
+                }
+                out.lights.push(point("light", list));
             }
             (c, Some(_)) if c.starts_with("func_") => {
                 let Some((model, _)) = model else { continue };

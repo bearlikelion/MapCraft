@@ -20,6 +20,9 @@ const DIM: f64 = 1.0 / 1024.0;
 /// Triangles of faces that cast shadows but hold no chart.
 const NO_CHART: u32 = u32::MAX;
 
+/// Triangles of a Quake map's sky, where its sunlight comes from.
+const SKY: u32 = u32::MAX - 1;
+
 /// Moves a luxel's seed on for each of its sample points, so they aim their rays apart.
 const STEP: DVec2 = DVec2::new(0.618_034, 0.754_878);
 
@@ -35,7 +38,7 @@ struct Luxels {
     buried: Vec<u16>,
     /// The share of its light dirt leaves each luxel; empty without dirt.
     dirt: Vec<f32>,
-    /// The light came from VRAD, so the bake adds nothing to it.
+    /// The light came with the ported map, so the bake adds nothing to it.
     prelit: bool,
 }
 
@@ -75,8 +78,13 @@ fn casts_shadow(material: &str) -> bool {
     .any(|t| m.starts_with(t))
 }
 
-/// Triangles of every face that blocks light, each owned by its chart when it has one.
-fn triangles(map: &Map, charts: &[Chart]) -> Vec<Triangle> {
+fn is_sky(material: &str) -> bool {
+    let m = material.to_ascii_lowercase();
+    m.strip_prefix("tools/").is_some_and(|m| m.strip_prefix("tools").unwrap_or(m).starts_with("skybox"))
+}
+
+/// Triangles of every face that blocks light, each owned by its chart when it has one; with `quake`, the sky's too.
+fn triangles(map: &Map, charts: &[Chart], quake: bool) -> Vec<Triangle> {
     let owner: std::collections::HashMap<(NodeId, usize), u32> = charts.iter().enumerate().map(|(i, c)| ((c.node, c.face), i as u32)).collect();
     let mut tris = Vec::new();
     for (id, node) in map.nodes() {
@@ -88,10 +96,11 @@ fn triangles(map: &Map, charts: &[Chart]) -> Vec<Triangle> {
         let displaced: std::collections::BTreeMap<usize, Vec<DVec3>> = b.displaced(&solid).into_iter().collect();
         for (index, (face, winding)) in b.faces.iter().zip(&solid.faces).enumerate() {
             let Some(w) = winding else { continue };
-            if !casts_shadow(&face.material) {
+            let sky = quake && is_sky(&face.material);
+            if !sky && !casts_shadow(&face.material) {
                 continue;
             }
-            let owner = owner.get(&(id, index)).copied().unwrap_or(NO_CHART);
+            let owner = if sky { SKY } else { owner.get(&(id, index)).copied().unwrap_or(NO_CHART) };
             let normal = face.plane().map(|p| p.normal);
             // Wound counter-clockwise about the face's normal, so a ray can tell a solid's outside from its inside.
             let wound = |a: DVec3, b: DVec3, c: DVec3| match normal {
@@ -262,19 +271,33 @@ impl Scene<'_> {
         let mut total = DVec3::ZERO;
         let bias = self.settings.bias;
         let origin = p + n * bias;
+        // Quake lights add up as lightmap levels, turned into light once all are in.
+        let (mut level, mut from) = (DVec3::ZERO, DVec3::ZERO);
+        let mut add = |l: &Light, light: DVec3, dir: DVec3, ndl: f64| {
+            if l.quake.is_some() {
+                level += light;
+                from += dir * light.max_element().max(0.0);
+            } else {
+                add_direct(&mut sh, light, dir, ndl);
+                total += light;
+            }
+        };
         for l in near {
             match &l.kind {
                 Kind::Sun { toward, spread, shadows } => {
-                    let samples = self.settings.sun_samples.max(1);
+                    let samples = if *spread > 0.0 { self.settings.sun_samples.max(1) } else { 1 };
                     for s in 0..samples {
                         let dir = cone(*toward, *spread, hammersley(s, samples, seed));
                         let ndl = n.dot(dir);
-                        if ndl <= 1e-4 || *shadows && self.bvh.occluded(origin, dir, 1e9) {
+                        // Quake's sun shines from the sky's faces, whatever lies behind them.
+                        let shaded = || match l.quake {
+                            Some(_) => self.bvh.nearest(origin, dir, 1e9).is_some_and(|(_, owner)| owner != SKY),
+                            None => *shadows && self.bvh.occluded(origin, dir, 1e9),
+                        };
+                        if ndl <= 1e-4 || shaded() {
                             continue;
                         }
-                        let light = l.color * (ndl / f64::from(samples));
-                        add_direct(&mut sh, light, dir, ndl);
-                        total += light;
+                        add(l, l.color * (l.facing(ndl) / f64::from(samples)), dir, ndl);
                     }
                 }
                 Kind::Point | Kind::Spot { .. } if l.size > 0.0 => {
@@ -292,9 +315,7 @@ impl Scene<'_> {
                     if lit == 0 {
                         continue;
                     }
-                    let light = light * (lit as f64 / f64::from(samples));
-                    add_direct(&mut sh, light, dir, ndl);
-                    total += light;
+                    add(l, light * (lit as f64 / f64::from(samples)), dir, ndl);
                 }
                 Kind::Point | Kind::Spot { .. } => {
                     let to = l.pos - origin;
@@ -306,10 +327,15 @@ impl Scene<'_> {
                     if self.bvh.occluded(origin, dir, d - bias) {
                         continue;
                     }
-                    add_direct(&mut sh, light, dir, ndl);
-                    total += light;
+                    add(l, light, dir, ndl);
                 }
             }
+        }
+        if level.max_element() > 0.0 {
+            let light = self.lights.shown(level);
+            let dir = from.normalize_or(n);
+            add_direct(&mut sh, light, dir, n.dot(dir).max(1e-4));
+            total += light;
         }
         (sh, total)
     }
@@ -332,8 +358,8 @@ impl Scene<'_> {
             }
             _ => 1.0,
         };
-        let light = l.color * (l.attenuation(d) * spot * ndl);
-        (light.max_element() >= DIM).then_some((light, dir, ndl))
+        let light = l.color * (l.attenuation(d) * spot * l.facing(ndl));
+        (light.abs().max_element() >= DIM).then_some((light, dir, ndl))
     }
 
     /// Light from the glowing faces in `near` at a luxel's sample `points`: what each would shine there with nothing in the way, less the share the rays toward it find blocked.
@@ -423,7 +449,7 @@ impl Scene<'_> {
         for r in 0..rays {
             let Some((p, n)) = points.get(pick(r, points.len())) else { continue };
             let dir = cone(*n, spread, hammersley(r, rays, seed));
-            if let Some((t, _)) = self.bvh.nearest(*p + *n * self.settings.bias, dir, d.depth) {
+            if let Some((t, _)) = self.bvh.nearest(*p + *n * self.settings.bias, dir, d.depth).filter(|hit| hit.1 != SKY) {
                 near += 1.0 - (t / d.depth).min(1.0);
             }
         }
@@ -486,7 +512,7 @@ pub fn bake(
     let luxels: u64 = charts.iter().map(|c| u64::from(c.w) * u64::from(c.h)).sum();
     progress.total.store(luxels * (1 + u64::from(gathers)), Ordering::Relaxed);
     progress.done.store(0, Ordering::Relaxed);
-    let scene = Scene { charts: &charts, surfaces, bvh: Bvh::new(triangles(map, &charts)), lights, settings, progress, vrad };
+    let scene = Scene { charts: &charts, surfaces, bvh: Bvh::new(triangles(map, &charts, lights.quake())), lights, settings, progress, vrad };
     let fingerprint = crate::bake_fingerprint(map, settings, surface, vrad);
     let side = match settings.extra {
         0 | 1 => 1,
@@ -597,12 +623,14 @@ pub fn bake(
     let mut warnings = warnings;
     if vrad.is_some() {
         let kept = totals.iter().filter(|t| t.prelit).count();
-        warnings.push(format!("{kept} of {} faces keep VRAD's light; the rest are baked", charts.len()));
+        warnings.push(format!("{kept} of {} faces keep the light their map was compiled with; the rest are baked", charts.len()));
     }
     let min = scene.lights.minlight;
+    // Quake's dirt darkens lightmap levels, which are screen space.
+    let dirt_curve = if scene.lights.quake() { 2.2 } else { 1.0 };
     for (t, c) in totals.iter_mut().zip(&charts) {
         for (sh, left) in t.sh.iter_mut().zip(&t.dirt) {
-            *sh = sh.map(|v| v * f64::from(*left));
+            *sh = sh.map(|v| v * f64::from(*left).powf(dirt_curve));
         }
         let buried: Vec<bool> = t.buried.iter().map(|m| *m == full).collect();
         mend(&mut t.sh, &buried, c.w as usize, c.h as usize);

@@ -420,9 +420,86 @@ fn a_face_where_vrad_lit_one_keeps_its_light_and_the_rest_bake() {
     let vrad = mapcraft_light::vrad::Vrad::read(&vrad_face([0.0, 0.0, 1.0], 0.0, &floor, [64, 64, 64, 0])).unwrap();
     let settings = Settings::default();
     let (lm, warnings) = bake(&map, &|_| Surface::default(), &BTreeSet::new(), &settings, Some(&vrad), &Progress::default()).unwrap();
-    assert_eq!(warnings, ["1 of 36 faces keep VRAD's light; the rest are baked"]);
+    assert_eq!(warnings, ["1 of 36 faces keep the light their map was compiled with; the rest are baked"]);
     let kept = seen(&lm, &map, walls[0], DVec3::Z, DVec3::new(128.0, 128.0, 0.0));
     assert!((kept - 64.0 / 255.0).abs() < 0.01, "the floor shows VRAD's light: {kept}");
     let baked = seen(&lm, &map, walls[1], -DVec3::Z, DVec3::new(128.0, 128.0, 256.0));
     assert!(baked > 0.05, "the ceiling is baked from the light: {baked}");
+}
+
+/// The lightmap byte ericw-tools 0.18.1's `light` leaves at `level`, as a port draws it at twice its light.
+fn quake_byte(shown: f64) -> f64 {
+    (shown * 2.0).powf(1.0 / 2.2) * 127.5
+}
+
+#[test]
+fn quake_lights_fill_a_floor_as_ericw_tools_does() {
+    fn lamp(keys: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+        [&[("light", "300")], keys].concat()
+    }
+    // Bytes the real tool wrote for these keys under a light 128 units up, at 0, 128 and 256 units from below it.
+    let cases: [(Vec<(&str, &str)>, &[(&str, &str)], [f64; 3]); 9] = [
+        (lamp(&[]), &[], [86.0, 50.0, 5.0]),
+        (lamp(&[("wait", "0.5")]), &[], [118.0, 89.0, 56.0]),
+        (lamp(&[("delay", "1")]), &[], [151.0, 90.0, 48.0]),
+        (lamp(&[("delay", "2")]), &[], [152.0, 64.0, 21.0]),
+        (vec![("light", "100"), ("delay", "3")], &[], [50.0, 42.0, 36.0]),
+        (lamp(&[("delay", "5")]), &[], [37.0, 22.0, 10.0]),
+        (lamp(&[("_anglescale", "1")]), &[], [86.0, 42.0, 3.0]),
+        (lamp(&[("mangle", "0 -90 0"), ("angle", "60")]), &[], [86.0, 0.0, 0.0]),
+        (lamp(&[]), &[("_range", "1")], [173.0, 101.0, 10.0]),
+    ];
+    for (keys, world_keys, bytes) in cases {
+        let mut map = Map::new();
+        world(&mut map, &[&[("lightmap_mode", "unshaded"), ("lightmap_gain", "2")], world_keys].concat());
+        let floor = add(&mut map, NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::new(-512.0, -512.0, -16.0), DVec3::new(512.0, 512.0, 0.0)), &tex())));
+        light(&mut map, DVec3::new(0.0, 0.0, 128.0), &keys);
+        // Players and models see this sun; Quake's faces never did.
+        add(&mut map, NodeKind::Entity(Entity::new("light_environment")));
+        let lm = run(&map, &Settings { luxel: 8.0, bounces: 0, ..Settings::default() });
+        for (x, byte) in [0.0, 128.0, 256.0].into_iter().zip(bytes) {
+            let got = quake_byte(seen(&lm, &map, floor, DVec3::Z, DVec3::new(x, 0.0, 0.0)));
+            assert!((got - byte).abs() < 3.5, "{keys:?} {world_keys:?} at {x}: {got:.1}, ericw-tools {byte}");
+        }
+    }
+}
+
+#[test]
+fn quake_lights_add_up_in_screen_space_with_the_sun_and_sky_dome() {
+    let cases: [(&[&str], &[(&str, &str)], f64); 5] = [
+        (&["300", "200"], &[], 123.0),
+        (&[], &[("_sunlight", "200")], 100.0),
+        (&[], &[("_sunlight", "200"), ("_sun_mangle", "0 -45 0")], 85.0),
+        (&[], &[("_sunlight2", "200")], 77.0),
+        (&["-100"], &[("_sunlight", "200")], 100.0),
+    ];
+    for (lamps, world_keys, byte) in cases {
+        let mut map = Map::new();
+        world(&mut map, &[&[("lightmap_mode", "unshaded")], world_keys].concat());
+        let floor = add(&mut map, NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::new(-512.0, -512.0, -16.0), DVec3::new(512.0, 512.0, 0.0)), &tex())));
+        lamps.iter().for_each(|v| light(&mut map, DVec3::new(0.0, 0.0, 128.0), &[("light", v)]));
+        let got = quake_byte(seen(&run(&map, &Settings { luxel: 8.0, bounces: 0, ..Settings::default() }), &map, floor, DVec3::Z, DVec3::ZERO));
+        assert!((got - byte).abs() < 3.5, "{lamps:?} {world_keys:?}: {got:.1}, ericw-tools {byte}");
+    }
+}
+
+#[test]
+fn quakes_sun_shines_from_the_sky_whatever_is_behind_it() {
+    for (material, byte) in [("tools/toolsskybox", 100.0), ("dev/ceiling", 0.0)] {
+        let mut map = Map::new();
+        world(&mut map, &[("lightmap_mode", "unshaded"), ("_sunlight", "200")]);
+        let parts = room(&mut map, DVec3::splat(-256.0), DVec3::splat(256.0));
+        // Another area right above, as compiled maps pack them.
+        room(&mut map, DVec3::new(-256.0, -256.0, 288.0), DVec3::new(256.0, 256.0, 512.0));
+        let mut brush = map.get(parts[1]).unwrap().kind.brush().unwrap().clone();
+        brush.faces.iter_mut().for_each(|f| f.material = "tools/toolsnodraw".into());
+        brush.faces.iter_mut().filter(|f| f.plane().unwrap().normal.z < -0.9).for_each(|f| f.material = material.into());
+        let mut e = map.edit();
+        e.set_kind(parts[1], NodeKind::Brush(brush)).unwrap();
+        let changes = e.finish();
+        map.apply(changes);
+        let lm = run(&map, &Settings { bounces: 0, ..Settings::default() });
+        let got = quake_byte(seen(&lm, &map, parts[0], DVec3::Z, DVec3::new(0.0, 0.0, -256.0)));
+        assert!((got - byte).abs() < 3.5, "{material}: {got:.1}, not {byte}");
+    }
 }

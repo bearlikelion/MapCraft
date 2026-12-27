@@ -51,13 +51,20 @@ pub(crate) struct BakeState {
 
 type Glow = std::collections::HashMap<String, [f32; 3]>;
 
-/// The first of `files` that holds VRAD's lightmaps.
+/// The first of `files` that holds compiled lightmaps.
 fn read_vrad(files: &[PathBuf]) -> Option<mapcraft_light::vrad::Vrad> {
     files.iter().find_map(|f| std::fs::read(f).ok().and_then(|b| mapcraft_light::vrad::Vrad::read(&b)))
 }
 
-/// A ported map's VRAD lightmaps, kept in its asset folder; faces they still fit bake from them.
-pub(crate) const VRAD_FILE: &str = "vrad.lighting";
+/// The lightmaps a ported map was compiled with, kept in its asset folder; faces they still fit bake from them.
+pub(crate) const LIGHT_FILE: &str = "compiled.lighting";
+/// What ports made before v0.9.5 call [`LIGHT_FILE`].
+const OLD_LIGHT_FILE: &str = "vrad.lighting";
+
+/// The compiled lightmaps an asset folder holds.
+pub(crate) fn light_file(assets: &std::path::Path) -> Option<PathBuf> {
+    [LIGHT_FILE, OLD_LIGHT_FILE].iter().map(|f| assets.join(f)).find(|f| f.is_file())
+}
 
 /// `material` as the bake's fingerprint reads it: by the light it gives off.
 fn glowing(glow: &Glow, material: &str) -> mapcraft_light::Surface {
@@ -225,7 +232,7 @@ impl MapCraftApp {
     }
 
     fn vrad_files(&self) -> Vec<PathBuf> {
-        crate::assets::folders(&self.session.view).into_iter().map(|f| f.join(VRAD_FILE)).filter(|f| f.is_file()).collect()
+        crate::assets::folders(&self.session.view).iter().filter_map(|f| light_file(f)).collect()
     }
 
     /// Bakes the shown map with MapCraft's own baker on a background thread.

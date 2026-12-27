@@ -396,7 +396,7 @@ fn liquids_pass_players_and_lava_kills() {
 #[test]
 fn entities_become_what_a_port_converts() {
     let text = r#"
-{ "classname" "worldspawn" "light" "64" "_dirt" "1" }
+{ "classname" "worldspawn" "light" "64" "_dirt" "1" "_sunlight2" "80" }
 { "classname" "info_player_deathmatch" "origin" "9 9 9" }
 { "classname" "info_player_start" "origin" "100 0 24" "angle" "90" }
 { "classname" "race_route_start" "origin" "0 0 24" "race_route_start_yaw" "45" "target" "a" }
@@ -409,7 +409,8 @@ fn entities_become_what_a_port_converts() {
 { "classname" "trigger_push" "model" "*1" "angle" "-1" "speed" "50" }
 { "classname" "func_illusionary" "model" "*1" "alpha" ".4" }
 { "classname" "func_door" "model" "*1" "angle" "90" }
-{ "classname" "light_torch_small_walltorch" "origin" "1 2 3" "light" "128" }
+{ "classname" "light_torch_small_walltorch" "origin" "1 2 3" "light" "128" "wait" "2" "target" "lit" }
+{ "classname" "info_null" "targetname" "lit" "origin" "1 50 3" }
 { "classname" "light" "origin" "1 2 3" "light" "400" "_surface" "lamp" }
 { "classname" "item_health" "origin" "1 2 3" }"#;
     let mut c = Compiler::new(Kind::V29, text);
@@ -441,10 +442,14 @@ fn entities_become_what_a_port_converts() {
     let lights = &group(&map.output, "Lights").entities;
     assert_eq!(lights.iter().filter(|e| e.classname == "light").count(), 1, "a surface light is no lamp where it stands");
     let lamp = &lights[0];
-    assert_eq!((key(&lamp.properties, "_light"), key(&lamp.properties, "range")), (Some("255 255 255 128"), Some("128")));
+    assert_eq!(["light", "wait", "_light", "mangle"].map(|k| key(&lamp.properties, k)), [Some("128"), Some("2"), None, Some("90 0 0")]);
     assert!(map.log.iter().any(|l| l.contains("1 item_health")), "{:?}", map.log);
     let world = &map.output.entities[1].properties;
-    assert_eq!((key(world, "_minlight"), key(world, "_dirt")), (Some("255 255 255 28"), Some("1")));
+    assert_eq!(["_dirt", "_sunlight2", "_bounce"].map(|k| key(world, k)), [Some("1"), Some("80"), Some("0")]);
+    assert_eq!(key(world, "_minlight"), Some("255 255 255 128"), "a map with no lightmaps is fully bright");
+    c.light = vec![128; 65536];
+    let map = import(&c.file(), "race_test.bsp", &WithPalette).unwrap();
+    assert_eq!(key(&map.output.entities[1].properties, "_minlight"), Some("255 255 255 6"), "64 fills a lightmap with 32");
 }
 
 #[test]

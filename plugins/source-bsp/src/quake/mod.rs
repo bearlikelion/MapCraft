@@ -215,7 +215,7 @@ pub(crate) fn import(file: &[u8], name: &str, files: &dyn valve::Files) -> Resul
     keys.retain(|(k, _)| !k.eq_ignore_ascii_case("skyname"));
     keys.extend(sky.map(|(_, name)| ("skyname".to_string(), name)));
     let mut worldspawn = world_entity(&keys, name);
-    worldspawn.properties.extend(world_keys(&found.world, luxels));
+    worldspawn.properties.extend(world_keys(&found.world, luxels, bright));
     if key(&worldspawn.properties, "game_mode").is_none() {
         // Race and slide maps are run on foot, and SurfsUp's surf mode ends a run at the first floor.
         worldspawn.properties.push(("game_mode".into(), "bhop".into()));
@@ -248,12 +248,37 @@ fn shape(brush: &Brush) -> Option<Brush> {
 }
 
 /// The world's keys a bake reads, and who made the map when its title says so.
-fn world_keys(world: &[(String, String)], luxels: usize) -> Vec<(String, String)> {
-    const SAME: [&str; 6] = ["_bounce", "_dirt", "_dirtdepth", "_dirtscale", "_dirtgain", "_dirtangle"];
+fn world_keys(world: &[(String, String)], luxels: usize, bright: bool) -> Vec<(String, String)> {
+    const SAME: [&str; 19] = [
+        "_bouncescale",
+        "_dirt",
+        "_dirtdepth",
+        "_dirtscale",
+        "_dirtgain",
+        "_dirtangle",
+        "_range",
+        "_anglescale",
+        "_sunlight",
+        "_sunlight_color",
+        "_sunlight_mangle",
+        "_sun_mangle",
+        "_sunlight_penumbra",
+        "_sunlight2",
+        "_sunlight2_color",
+        "_sunlight_color2",
+        "_sunlight3",
+        "_sunlight3_color",
+        "_sunlight_color3",
+    ];
     let text = |k: &str| key(world, k).map(str::trim).filter(|v| !v.is_empty());
     let mut out: Vec<(String, String)> = SAME.iter().filter_map(|k| Some((k.to_string(), text(k)?.to_string()))).collect();
     out.push(("_lightmap_scale".into(), if luxels <= FINE_LUXELS { "16" } else { "32" }.into()));
-    if let Some(light) = text("light").or_else(|| text("_minlight")).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0 && v.is_finite()) {
+    // Quake's light tools bounce no light, and no color, unless a map asks.
+    out.extend(["_bounce", "_bouncecolorscale"].map(|k| (k.to_string(), text(k).unwrap_or("0").to_string())));
+    let value = |k: &str| text(k).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0 && v.is_finite());
+    // A map without lightmaps shows its textures as they are.
+    let least = if bright { Some(255.0) } else { value("light").or_else(|| value("_minlight")).map(|v| v * value("_range").unwrap_or(0.5) * 2.0) };
+    if let Some(light) = least {
         out.push(("_minlight".into(), format!("255 255 255 {}", entity::brightness(light))));
     }
     if let (None, Some((_, by))) = (text("author"), text("message").and_then(|m| m.split_once(" by "))) {

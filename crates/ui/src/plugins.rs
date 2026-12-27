@@ -354,7 +354,7 @@ impl MapCraftApp {
         let (pictures, models) = self.save_port_assets(plugin, assets, imported);
         self.output.push(format!("Kept {pictures} pictures and {models} models from {name} in {}", assets.display()));
         let (light, sky) = mapcraft_light::vrad::split_sky(&imported.lighting);
-        for (file, bytes, what) in [(crate::bake::VRAD_FILE, light, "lightmaps"), (mapcraft_format::pack::SKY_ENTRY, sky, "sky")] {
+        for (file, bytes, what) in [(crate::bake::LIGHT_FILE, light, "lightmaps"), (mapcraft_format::pack::SKY_ENTRY, sky, "sky")] {
             let file = assets.join(file);
             if bytes.is_empty() {
                 continue;
@@ -389,7 +389,7 @@ impl MapCraftApp {
             return;
         }
         let vertex_light = |bytes: &[u8]| Vrad::read(bytes).map(|v| v.vertex_light).unwrap_or_default();
-        let old = std::fs::read(assets.join(crate::bake::VRAD_FILE)).map(|b| vertex_light(&b)).unwrap_or_default();
+        let old = crate::bake::light_file(&assets).and_then(|f| std::fs::read(f).ok()).map(|b| vertex_light(&b)).unwrap_or_default();
         let Some((name, mut imported)) = self.read_import(plugin, importer, path) else { return };
         self.keep_port(plugin, &name, &assets, &mut imported);
         let new = vertex_light(split_sky(&imported.lighting).0);

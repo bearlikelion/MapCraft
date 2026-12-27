@@ -1,4 +1,4 @@
-//! VRAD's lightmaps from a ported Source map, which a bake keeps on the faces they still fit.
+//! The lightmaps a ported map was compiled with, by VRAD or a Quake light tool, which a bake keeps on the faces they still fit.
 //!
 //! The layout, little endian: `MCVR`, u32 version 1, u32 face count, then per face the plane
 //! (normal and distance, 4 x f32), two rows (8 x f32) taking a point to its luxel (luxel centers
@@ -91,7 +91,7 @@ impl Vrad {
             .collect()
     }
 
-    /// VRAD's light at `p` from the nearest of `faces` within `reach` of it; a displacement takes its own before a flat face buried under it.
+    /// The compiled light at `p` from the nearest of `faces` within `reach` of it; a displacement takes its own before a flat face buried under it.
     pub(crate) fn light(&self, faces: &[usize], p: DVec3, reach: f64, displaced: bool) -> Option<DVec3> {
         let near = faces.iter().filter_map(|&i| self.faces.get(i)).map(|f| (f.displaced() != displaced, outside(f, p), f)).filter(|(_, d, _)| *d <= reach);
         near.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|(_, _, f)| sample(f, p))
