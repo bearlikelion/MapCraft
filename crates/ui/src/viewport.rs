@@ -213,7 +213,7 @@ pub(crate) fn closest_on_axis(center: DVec3, axis: DVec3, origin: DVec3, dir: DV
     let w = center - origin;
     let (a, b, c, d, e) = (axis.dot(axis), axis.dot(dir), dir.dot(dir), axis.dot(w), dir.dot(w));
     let denom = a * c - b * b;
-    (denom.abs() > 1e-9).then(|| (b * e - c * d) / denom)
+    (denom.abs() > 1e-9).then_some((b * e - c * d) / denom)
 }
 
 pub(crate) const PREVIEW: [f32; 4] = [1.0, 1.0, 0.2, 1.0];
