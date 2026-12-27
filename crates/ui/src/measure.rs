@@ -1,7 +1,11 @@
 //! Size labels on boxes being drawn or resized and on the selection, and highlights on the faces a drag moves.
 
+use std::collections::BTreeMap;
+
 use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, Vec2};
+use mapcraft_engine::ExtrudeMode;
 use mapcraft_geom::{Aabb, DVec3, Plane};
+use mapcraft_map::{Face, NodeId};
 
 use crate::app::MapCraftApp;
 use crate::viewport::{Drag, Tool, dvec};
@@ -44,7 +48,9 @@ impl MapCraftApp {
         match &self.drag {
             Drag::Block { start, end, .. } => Some(self.block_box(*start, *end)),
             Drag::Resize { applied, .. } => Some(*applied),
-            Drag::Extrude { created, .. } if !created.is_empty() => created.iter().filter_map(|id| self.node_bounds(*id)).reduce(|a, b| a.union(&b)),
+            Drag::Extrude { created, .. } if !created.is_empty() => {
+                self.selected(|s| &mut s.extruded_box, || created.iter().filter_map(|id| self.node_bounds(*id)).reduce(|a, b| a.union(&b)))
+            }
             Drag::Extrude { .. } => self.selection_bounds(),
             _ => {
                 self.block_3d_box().or_else(|| self.selection_bounds().filter(|_| matches!(self.tool, Tool::Select | Tool::Move | Tool::Rotate | Tool::Scale)))
@@ -65,29 +71,7 @@ impl MapCraftApp {
                     .collect()
             }
             Drag::Scale { axis, low, axes, applied, .. } => vec![box_face(applied, *axis, !*low).into_iter().map(|p| *axes * p).collect()],
-            Drag::Extrude { faces, created, offset, .. } => {
-                // Where each face is now, on its own brush or on the one a split or stamp made.
-                let moved: Vec<Plane> = faces
-                    .iter()
-                    .filter_map(|(_, b, face)| b.faces.iter().find(|f| f.id == *face)?.plane())
-                    .map(|p| Plane { normal: p.normal, dist: p.dist + offset.dot(p.normal) })
-                    .collect();
-                faces
-                    .iter()
-                    .map(|(id, ..)| *id)
-                    .chain(created.iter().copied())
-                    .filter_map(|id| {
-                        let brush = self.session.map.get(id)?.kind.brush()?;
-                        let solid = brush.solid().ok()?;
-                        brush
-                            .faces
-                            .iter()
-                            .zip(solid.faces)
-                            .find_map(|(f, w)| w.filter(|_| f.plane().is_some_and(|p| moved.iter().any(|m| p.approx_eq(m, 1e-3)))))
-                    })
-                    .map(|w| w.0)
-                    .collect()
-            }
+            Drag::Extrude { .. } => (*self.selected(|s| &mut s.extruded, || std::rc::Rc::new(self.extruded_faces()))).clone(),
             Drag::Transfer { done, .. } => {
                 let brushes = done.iter().map(|(id, _)| *id).collect();
                 mapcraft_engine::face_polygons(&self.session.map, &brushes).into_iter().filter(|(p, ..)| done.contains(p)).map(|(.., w)| w).collect()
@@ -95,6 +79,36 @@ impl MapCraftApp {
             Drag::None => self.extrude_hover.as_ref().map(|h| h.polygons.clone()).unwrap_or_default(),
             _ => Vec::new(),
         }
+    }
+
+    /// Where the faces of a face drag are now, on their own brushes or on those a split or stamp made.
+    fn extruded_faces(&self) -> Vec<Vec<DVec3>> {
+        let Drag::Extrude { faces, created, offset, normal, mode, .. } = &self.drag else { return Vec::new() };
+        let each = self.extrudes_picks() && *mode != ExtrudeMode::Slide;
+        let by = |n: DVec3| if each { offset.dot(*normal) } else { offset.dot(n) };
+        let mut own: BTreeMap<NodeId, Vec<Plane>> = BTreeMap::new();
+        let mut moved: Vec<Plane> = Vec::new();
+        for (id, b, face) in faces {
+            let Some(p) = b.faces.iter().find(|f| f.id == *face).and_then(Face::plane) else { continue };
+            let p = Plane { normal: p.normal, dist: p.dist + by(p.normal) };
+            moved.push(p);
+            if *mode != ExtrudeMode::Stamp {
+                own.entry(*id).or_default().push(p);
+            }
+        }
+        // A step makes one brush per face, in the same order, unless some faces had none to make.
+        let made = created.iter().enumerate().map(|(i, id)| (*id, moved.get(i..=i).filter(|_| created.len() == moved.len()).unwrap_or(&moved)));
+        let on = |(id, planes): (NodeId, &[Plane])| {
+            let brush = self.session.map.get(id)?.kind.brush()?;
+            let sides = brush.faces.iter().zip(brush.solid().ok()?.faces);
+            Some(
+                sides
+                    .filter(|(f, _)| f.plane().is_some_and(|p| planes.iter().any(|m| p.approx_eq(m, 1e-3))))
+                    .filter_map(|(_, w)| Some(w?.0))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        own.iter().map(|(id, planes)| (*id, planes.as_slice())).chain(made).filter_map(on).flatten().collect()
     }
 
     pub(crate) fn draw_measurements(&self, ui: &egui::Ui, index: usize, rect: Rect) {

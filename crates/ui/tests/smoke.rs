@@ -1859,6 +1859,94 @@ fn shift_click_picks_a_face_from_the_select_tool() {
     assert!(h.state_mut().session_for_test().face_selection.is_empty(), "now in the Face tool, Ctrl+Shift+click toggles faces");
 }
 
+/// Shift+click on the first and the last top of a curved ramp picks the row between them, and a stamp covers it without joining the ramp.
+#[test]
+fn a_row_of_ramp_faces_is_picked_and_covered() {
+    use mapcraft_geom::DVec3;
+    use mapcraft_map::{FaceId, NodeId, ROOT};
+    let settings = tempfile::tempdir().unwrap();
+    let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdks/surfsup/samples/surf_mapcraft.mcmap");
+    let options = Options { settings_dir: Some(settings.path().to_path_buf()), open: Some(sample.into()), ..Options::default() };
+    let mut h = Harness::builder().with_size(egui::Vec2::new(1600.0, 1000.0)).wgpu().build_eframe(|cc| MapCraftApp::new(cc, options));
+    h.run_steps(3);
+    let app = h.state_mut();
+    app.tool_call_for_test("new", &json!({"path": settings.path().join("ramp.mcmap")})).unwrap();
+    let params = json!({"shape": "Down", "size": 5399, "angle": 74, "smoothness": 64, "style": "Wedge", "width": 480, "ridge": 256});
+    app.tool_call_for_test("run_plugin", &json!({"plugin": "surfsup", "command": "surf_ramp", "params": params})).unwrap();
+    let s = app.session_for_test();
+    let ramp = *s.selection.first().unwrap();
+    // Each piece's flat top: its middle and which way it faces.
+    let tops: Vec<(NodeId, FaceId, DVec3, DVec3)> = s
+        .selected_brushes()
+        .into_iter()
+        .enumerate()
+        .map(|(i, id)| {
+            let (b, a) = (s.map.get(id).unwrap().kind.brush().unwrap(), (74.0 * (i as f64 + 0.5) / 64.0).to_radians());
+            let solid = b.solid().unwrap();
+            let up = DVec3::new(-a.sin(), 0.0, a.cos());
+            let (f, w) = b.faces.iter().zip(&solid.faces).find(|(f, _)| f.plane().unwrap().normal.dot(up) > 0.999).unwrap();
+            (id, f.id, w.as_ref().unwrap().center(), up)
+        })
+        .collect();
+    assert_eq!(tops.len(), 64);
+    let row: std::collections::BTreeSet<_> = tops.iter().map(|t| (t.0, t.1)).collect();
+    let before = s.map.clone();
+    let middle = tops[32].2;
+    h.state_mut().look_for_test(0, middle + DVec3::new(-0.7, 0.0, 0.75) * 9000.0, middle);
+    h.run_steps(2);
+    let click = |h: &mut Harness<MapCraftApp>, p: DVec3, modifiers: Modifiers| {
+        let at = h.state().screen_for_test(0, p);
+        h.event(Event::ModifiersChanged(modifiers));
+        h.hover_at(at);
+        h.run_steps(1);
+        h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers });
+        h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers });
+        h.run_steps(2);
+        h.event(Event::ModifiersChanged(Modifiers::NONE));
+    };
+    click(&mut h, tops[0].2, Modifiers::SHIFT);
+    assert_eq!(h.state_mut().session_for_test().face_selection, [(tops[0].0, tops[0].1)].into());
+    click(&mut h, tops[63].2, Modifiers::SHIFT);
+    assert_eq!(h.state_mut().session_for_test().face_selection, row, "the last click brings those between");
+    assert_eq!(h.state().status_for_test(), "Picked 64 faces in a row");
+    click(&mut h, tops[40].2, Modifiers::COMMAND);
+    assert_eq!(h.state_mut().session_for_test().face_selection.len(), 63, "Ctrl+click still takes one out");
+    click(&mut h, tops[40].2, Modifiers::SHIFT);
+    assert_eq!(h.state_mut().session_for_test().face_selection, row, "and Shift+click puts it back");
+
+    let up = tops[32].3;
+    h.state_mut().look_for_test(0, middle + up * 700.0 - DVec3::Y * 1500.0, middle);
+    h.run_steps(2);
+    let (from, to) = (h.state().screen_for_test(0, middle), h.state().screen_for_test(0, middle + up * 250.0));
+    drag_with(&mut h, from, to, Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT);
+    assert_eq!(h.state().tool_for_test(), "Select");
+    let s = h.state_mut().session_for_test();
+    assert_eq!((s.selection.len(), s.undo_label()), (64, Some("Stamp")), "the cover is selected and one step");
+    assert!(s.selection.iter().all(|id| s.map.get(*id).unwrap().parent == Some(ROOT)), "beside the ramp, which would wipe it on its next edit");
+    assert_eq!(s.map.get(ramp), before.get(ramp), "the ramp is as it was");
+    let thick = s
+        .selection
+        .iter()
+        .zip(&tops)
+        .map(|(id, (.., p, n))| s.map.get(*id).unwrap().kind.brush().unwrap().vertices().unwrap().iter().map(|v| (*v - *p).dot(*n)).fold(0.0, f64::max));
+    let thick: Vec<f64> = thick.collect();
+    assert!(thick.iter().all(|t| (t - thick[0]).abs() < 1e-6 && (t / s.grid - (t / s.grid).round()).abs() < 1e-6), "all as thick, on the grid: {thick:?}");
+    assert!(thick[0] > 200.0);
+    h.state_mut().run_command_for_test("edit.undo");
+    assert_eq!(h.state_mut().session_for_test().map.len(), before.len());
+
+    click(&mut h, middle, Modifiers::SHIFT);
+    h.state_mut().session_for_test().face_selection = row.clone();
+    h.state_mut().run_command_for_test("tool.extrude");
+    h.run_steps(2);
+    assert_eq!(h.state_mut().session_for_test().face_selection, row, "the picks go along to the Extrude tool");
+    drag_with(&mut h, from, to, Modifiers::NONE);
+    let s = h.state_mut().session_for_test();
+    assert_eq!((s.map.len(), s.undo_label(), s.face_selection.len()), (before.len(), Some("Extrude"), 64), "a plain drag makes the ramp itself taller");
+    let changed = tops.iter().filter(|t| s.map.get(t.0) != before.get(t.0)).count();
+    assert_eq!(changed, 64);
+}
+
 #[test]
 fn alt_click_transfers_from_the_picked_face() {
     use mapcraft_geom::{Aabb, DVec3};

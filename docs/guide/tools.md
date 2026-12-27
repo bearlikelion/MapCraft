@@ -73,6 +73,7 @@ The Extrude tool pushes or pulls one side, and leaves the rest where it is.
 ![Extrude: the top of a crate in red (2), then the crate pulled taller (3)](img/tools-extrude.webp)
 
 Hold `Ctrl` while you drag, and a new block grows out of that side.
+To pull a whole row of sides out at once, see [Several sides at once](#more-about-extrude).
 
 ## Cut a corner off
 
@@ -262,6 +263,17 @@ Good to know:
 - With **Snap** on, the drag stops where a corner of the side meets the grid.
 - `Escape` cancels, and a drag that would leave nothing is refused.
 
+Several sides at once:
+
+1. In the Face tool, [select the sides](materials.md#select-a-row-of-sides), such as the outside of a curved wall.
+2. Hold `Shift` and drag one of them.
+   Hold `Ctrl+Shift` for new blocks, or `Ctrl+Alt+Shift` to stamp them.
+
+- Each side moves straight out, and all go equally far; with **Snap** on, that goes in grid steps.
+- Neighbors meet in a clean corner, with no gap and no overlap, on the inside of a bend as well as on the outside.
+- The inside of a bend closes up at some point, and MapCraft tells you how far you can go.
+- `E` keeps the sides selected, so you can drag them with the Extrude tool's own keys too.
+
 ### More about Clip
 
 - Drag a point to move it, or press `Escape` to take the last one back.
@@ -280,10 +292,13 @@ Good to know:
 - In Select, `Shift`+click a side in the 3D view to come straight here with that side selected.
 - The inspector lines up textures ([Paint with materials](materials.md#line-a-texture-up)) and makes [terrain](displacements.md).
 - Switching to Face with blocks selected selects all their sides, except those hidden between touching blocks.
+- `Ctrl`+click adds one side, or takes it out again.
+- `Shift`+click selects the whole row from the last side you clicked to this one, across blocks that touch.
 - Double click a side to select the ring of sides around the block, such as the four walls of a room.
   The ring crosses the edge nearest to your mouse.
+  Where another block carries on across that edge, you get the row through all the blocks instead.
 - `Ctrl+C` copies a side's look, and `Ctrl+V` puts it on the ones you selected; see [Paint with materials](materials.md#copy-the-look-of-a-face).
-- Leaving the tool deselects the sides, except when you go to Sculpt, which then only changes those.
+- Leaving the tool deselects the sides, except when you go to Extrude or Sculpt, which then only change those.
 
 ### What the right click menu holds
 

@@ -1,11 +1,18 @@
 use glam::DVec3;
 
-const NEAR: f64 = 1e-4;
+/// Corners of touching brushes this close are one, as imported and twisted pieces meet only roughly.
+pub const JOIN: f64 = 0.05;
+
+/// How far `p` is from the segment `a`-`b`.
+pub fn segment_gap(p: DVec3, a: DVec3, b: DVec3) -> f64 {
+    let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0.0, 1.0);
+    p.distance(a + (b - a) * t)
+}
 
 /// Where edge `a`-`b` starts in polygon `w`, in either direction.
 pub fn edge_index(w: &[DVec3], a: DVec3, b: DVec3) -> Option<usize> {
     let n = w.len();
-    let near = |p: DVec3, q: DVec3| p.distance_squared(q) < NEAR;
+    let near = |p: DVec3, q: DVec3| p.distance_squared(q) < JOIN * JOIN;
     (0..n).find(|&i| {
         let (p, q) = (w[i], w[(i + 1) % n]);
         (near(p, a) && near(q, b)) || (near(p, b) && near(q, a))

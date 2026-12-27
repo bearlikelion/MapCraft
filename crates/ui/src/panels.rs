@@ -2684,7 +2684,7 @@ impl MapCraftApp {
         let faces = self.picked_faces();
         let Some((_, first)) = faces.first().cloned() else {
             ui.add_space(4.0);
-            inspect::note(ui, Note::Info, "Click faces in the 3D view; Ctrl+click adds more.");
+            inspect::note(ui, Note::Info, "Click faces in the 3D view; Ctrl+click adds one more, Shift+click the row up to it.");
             inspect::note(ui, Note::Info, "Alt+click picks a face's material, Alt+right click applies the current one.");
             return;
         };

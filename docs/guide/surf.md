@@ -101,6 +101,24 @@ A ramp that stops in a flat wall looks unfinished, and players who come in low r
 **Cap length** is how far it sticks out; 0 fits the width of the ramp.
 Set **Placement** to **Cut** when the ramp must stay as long as it is.
 
+## Cover a ramp
+
+You can pull blocks out of a whole ramp at once, for a wall along its ridge or the cover of a covered surf.
+
+1. Press `Q`, hold `Shift`, and click a side of the first piece, such as its flat top.
+2. Still holding `Shift`, click the same side of the last piece.
+   The pieces in between are selected too.
+3. Hold `Ctrl+Alt+Shift`, and drag one of the selected sides out.
+
+![A curved ramp with its first (1) and last top clicked (2), and the blocks pulled out of all the tops (3)](img/surf-cover.webp)
+
+The new blocks meet in clean corners all along the curve.
+They do not belong to the ramp, so they stay when you change its settings, but they do not follow it: finish the ramp first.
+Press `Ctrl+G` to keep them together.
+
+> [!TIP]
+> Give the ramp a **Ridge** for a flat top to build on.
+
 ## Place bhop platforms
 
 1. Press `B`, and click **Bhop Platforms** on the top bar.

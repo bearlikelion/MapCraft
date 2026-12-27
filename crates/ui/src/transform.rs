@@ -1,7 +1,9 @@
 //! Extrude, rotate and scale tools (TrenchBroom's extrude tool with Godot-style transform modes).
 
+use std::collections::BTreeSet;
+
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
-use mapcraft_engine::{ExtrudeMode, Push};
+use mapcraft_engine::{ExtrudeMode, FacePick, Push};
 use mapcraft_geom::{Aabb, DMat3, DMat4, DQuat, DVec3, Solid, snap_travel};
 use mapcraft_map::{Brush, FaceId, NodeId, share_edge};
 use mapcraft_render::{Camera, EntityStyle, LineVertex, box_lines};
@@ -187,27 +189,63 @@ impl MapCraftApp {
         (0..3).filter(|k| k != axis).all(|k| size[k] > 1e-9).then_some(b)
     }
 
-    /// Extrude takes over from the select tools while Shift is held, as in TrenchBroom.
-    pub(crate) fn extrude_wanted(&self, shift: bool) -> bool {
-        self.tool == Tool::Extrude || (matches!(self.tool, Tool::Select | Tool::Move) && shift)
+    /// Extrude takes over from the select tools while Shift is held, as in TrenchBroom, and from the Face tool where Alt+Shift transfers a look.
+    pub(crate) fn extrude_wanted(&self, mods: egui::Modifiers) -> bool {
+        match self.tool {
+            Tool::Extrude => true,
+            Tool::Select | Tool::Move => mods.shift,
+            Tool::Face => mods.shift && (mods.command || !mods.alt),
+            _ => false,
+        }
+    }
+
+    /// Whether a face drag moves the picked faces, each along its own normal, instead of faces of the selected brushes.
+    pub(crate) fn extrudes_picks(&self) -> bool {
+        self.tool == Tool::Face || (self.tool == Tool::Extrude && !self.session.face_selection.is_empty())
+    }
+
+    /// The picked faces, when one of them is under the pointer in the 3D view or edge-on beside it in a 2D view.
+    fn picks_hit(&self, index: usize, rect: Rect, pos: Pos2) -> Option<ExtrudeHover> {
+        let cam = self.panes.get(index)?.camera;
+        let picks = &self.session.face_selection;
+        let (id, face, anchor) = if cam.is_2d() {
+            let ids: BTreeSet<NodeId> = picks.iter().map(|(id, _)| *id).collect();
+            let brushes = self.solids(ids);
+            let (id, i) = self.edge_on_face(&cam, rect, pos, &brushes, picks)?;
+            (id, brushes.iter().find(|(b, ..)| *b == id)?.1.faces.get(i)?.id, DVec3::ZERO)
+        } else {
+            let (origin, dir) = cam.ray(dvec(pos - rect.min), dvec(rect.size()));
+            self.pick_face(origin, dir, false).filter(|(id, face, _)| picks.contains(&(*id, *face))).map(|(id, face, t)| (id, face, origin + dir * t))?
+        };
+        let normal = self.session.map.get(id)?.kind.brush()?.faces.iter().find(|f| f.id == face)?.plane()?.normal;
+        Some(ExtrudeHover { view: index, faces: picks.iter().copied().collect(), polygons: Vec::new(), normal, anchor, reference: None })
+    }
+
+    /// The brushes a face drag reshapes, selected or not.
+    pub(crate) fn extruding(&self) -> BTreeSet<NodeId> {
+        let Drag::Extrude { faces, created, mode, .. } = &self.drag else { return BTreeSet::new() };
+        faces.iter().filter(|_| *mode != ExtrudeMode::Stamp).map(|f| f.0).chain(created.iter().copied()).collect()
+    }
+
+    fn solids(&self, ids: impl IntoIterator<Item = NodeId>) -> Vec<(NodeId, Brush, Solid)> {
+        let solid = |id: NodeId| {
+            let b = self.session.map.get(id)?.kind.brush()?.clone();
+            let solid = b.solid().ok()?;
+            Some((id, b, solid))
+        };
+        ids.into_iter().filter_map(solid).collect()
     }
 
     /// The faces a drag would move: the face hit or the hidden face at an outline edge in 3D, the nearest edge-on face in 2D.
     /// A stamp takes only the faces on its own side, since the other side of a seam is inside a neighbor.
     pub(crate) fn extrude_hit(&self, index: usize, rect: Rect, pos: Pos2, stamp: bool) -> Option<ExtrudeHover> {
+        if self.extrudes_picks() {
+            return self.picks_hit(index, rect, pos);
+        }
         let cam = self.panes.get(index)?.camera;
-        let brushes: Vec<(NodeId, Brush, Solid)> = self
-            .session
-            .selected_brushes()
-            .into_iter()
-            .filter_map(|id| {
-                let b = self.session.map.get(id)?.kind.brush()?.clone();
-                let solid = b.solid().ok()?;
-                Some((id, b, solid))
-            })
-            .collect();
+        let brushes = self.solids(self.session.selected_brushes());
         let (id, i, anchor, reference) = if cam.is_2d() {
-            self.edge_on_face(&cam, rect, pos, &brushes).map(|(id, i)| (id, i, DVec3::ZERO, None))?
+            self.edge_on_face(&cam, rect, pos, &brushes, &Default::default()).map(|(id, i)| (id, i, DVec3::ZERO, None))?
         } else {
             self.face_3d(&cam, rect, pos, &brushes, stamp)?
         };
@@ -221,15 +259,15 @@ impl MapCraftApp {
         Some(ExtrudeHover { view: index, faces: group.iter().map(|(b, f, _)| (*b, *f)).collect(), polygons, normal, anchor, reference })
     }
 
-    /// The edge-on face nearest the pointer in a 2D view; off the selection the Extrude tool reaches it from any distance.
-    fn edge_on_face(&self, cam: &Camera, rect: Rect, pos: Pos2, brushes: &[(NodeId, Brush, Solid)]) -> Option<(NodeId, usize)> {
+    /// The edge-on face nearest the pointer in a 2D view, one of `picks` if there are any; off the selection the Extrude tool reaches it from any distance.
+    fn edge_on_face(&self, cam: &Camera, rect: Rect, pos: Pos2, brushes: &[(NodeId, Brush, Solid)], picks: &BTreeSet<FacePick>) -> Option<(NodeId, usize)> {
         let (r, u, depth) = cam.view.axes();
         let cursor = cam.plane_point(dvec(pos - rect.min), dvec(rect.size()));
         let (mut near, mut any): (Option<(f64, NodeId, usize)>, Option<(f64, NodeId, usize)>) = (None, None);
         for (id, b, solid) in brushes {
             for (i, (f, w)) in b.faces.iter().zip(&solid.faces).enumerate() {
                 let (Some(w), Some(n)) = (w, f.plane().map(|p| p.normal)) else { continue };
-                if n.dot(depth).abs() > 1e-6 {
+                if n.dot(depth).abs() > 1e-6 || !(picks.is_empty() || picks.contains(&(*id, f.id))) {
                     continue;
                 }
                 let pts: Vec<Pos2> = w.0.iter().filter_map(|p| to_screen(cam, rect, *p)).collect();
@@ -316,7 +354,9 @@ impl MapCraftApp {
         let Some(start) = self.extrude_point(index, rect, pos, h.normal, h.anchor, h.reference) else { return false };
         let faces: Vec<(NodeId, Brush, FaceId)> =
             h.faces.iter().filter_map(|(id, f)| Some((*id, self.session.map.get(*id)?.kind.brush()?.clone(), *f))).collect();
-        let seam = faces.iter().any(|(_, b, f)| b.faces.iter().find(|x| x.id == *f).and_then(|x| x.plane()).is_some_and(|p| p.normal.dot(h.normal) < 0.0));
+        let picks = self.extrudes_picks();
+        let seam =
+            !picks && faces.iter().any(|(_, b, f)| b.faces.iter().find(|x| x.id == *f).and_then(|x| x.plane()).is_some_and(|p| p.normal.dot(h.normal) < 0.0));
         let mode = match (mods.command, mods.alt) {
             (true, true) => ExtrudeMode::Stamp,
             // Faces across a seam point both ways, so there is no single side to split off.
@@ -326,12 +366,15 @@ impl MapCraftApp {
             _ => ExtrudeMode::Resize,
         };
         let paths = match mode {
+            // Corners of a bent row are all off the grid by other amounts, so the distance snaps instead.
+            _ if picks => vec![(DVec3::ZERO, DVec3::X)],
             ExtrudeMode::Resize | ExtrudeMode::Split => faces.iter().flat_map(|(_, b, f)| b.corner_paths(*f, h.normal)).collect(),
             ExtrudeMode::AlongNormal | ExtrudeMode::Stamp => h.polygons.iter().flatten().map(|c| (*c, h.normal)).collect(),
             ExtrudeMode::Slide => Vec::new(),
         };
         self.session.end_coalesce();
         self.extrude_hover = None;
+        self.selected.take();
         self.drag = Drag::Extrude {
             view: index,
             faces,
@@ -348,8 +391,9 @@ impl MapCraftApp {
     }
 
     pub(crate) fn update_extrude(&mut self, index: usize, rect: Rect, pos: Pos2) {
-        let Drag::Extrude { view, faces, normal, anchor, reference, start, paths, mode, created, offset } = self.drag.clone() else { return };
-        let Some(p) = self.extrude_point(index, rect, pos, normal, anchor, reference) else { return };
+        let Drag::Extrude { faces, normal, anchor, reference, start, paths, mode, created, offset, .. } = &self.drag else { return };
+        let (normal, start, mode, offset) = (*normal, *start, *mode, *offset);
+        let Some(p) = self.extrude_point(index, rect, pos, normal, *anchor, *reference) else { return };
         let snap = self.prefs.get().view.snap_grid;
         let g = self.session.grid;
         let raw = p - start;
@@ -360,14 +404,17 @@ impl MapCraftApp {
             if snap { mapcraft_geom::snap(v, g) } else { v }
         } else {
             let d = raw.dot(normal);
-            normal * if snap { snap_travel(&paths, d, g) } else { d }
+            normal * if snap { snap_travel(paths, d, g) } else { d }
         };
         if (moved - offset).length() < 1e-9 {
             return;
         }
-        match self.session.extrude(&faces, Push::Offset(moved), mode, &created, Some("drag-extrude")) {
+        let push = if self.extrudes_picks() && mode != ExtrudeMode::Slide { Push::Distance(moved.dot(normal)) } else { Push::Offset(moved) };
+        match self.session.extrude(faces, push, mode, created, Some("drag-extrude")) {
             Ok(made) => {
-                self.drag = Drag::Extrude { view, faces, normal, anchor, reference, start, paths, mode, created: made, offset: moved };
+                if let Drag::Extrude { created, offset, .. } = &mut self.drag {
+                    (*created, *offset) = (made, moved);
+                }
                 self.mark_changed();
             }
             Err(e) => self.status = format!("Cannot extrude there: {e}"),
@@ -376,15 +423,19 @@ impl MapCraftApp {
 
     /// Ends a face drag as one undo step, or none if it changed nothing; splits and stamps select what they made, inward splits add it.
     pub(crate) fn end_extrude(&mut self, drag: Drag) {
-        let Drag::Extrude { normal, mode, created, offset, .. } = drag else { return };
+        let Drag::Extrude { faces, normal, mode, created, offset, .. } = drag else { return };
         if created.is_empty() && (offset.length() < 1e-9 || matches!(mode, ExtrudeMode::Split | ExtrudeMode::Stamp)) {
             self.cancel_extrude();
             return;
         }
         self.session.end_coalesce();
         if !created.is_empty() {
+            let picks = self.extrudes_picks();
+            if picks {
+                self.set_tool(Tool::Select);
+            }
             if mode == ExtrudeMode::Split && offset.dot(normal) < 0.0 {
-                self.session.selection.extend(created);
+                self.session.selection.extend(faces.iter().filter(|_| picks).map(|f| f.0).chain(created));
             } else {
                 self.session.selection = created.into_iter().collect();
             }

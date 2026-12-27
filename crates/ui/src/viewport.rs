@@ -1161,7 +1161,7 @@ impl MapCraftApp {
         if matches!(self.drag, Drag::None) {
             let mods = ctx.input(|i| i.modifiers);
             match hover {
-                Some(h) if self.extrude_wanted(mods.shift) => self.extrude_hover = self.extrude_hit(index, rect, h, mods.command && mods.alt),
+                Some(h) if self.extrude_wanted(mods) => self.extrude_hover = self.extrude_hit(index, rect, h, mods.command && mods.alt),
                 _ if self.extrude_hover.as_ref().is_some_and(|x| x.view == index) => self.extrude_hover = None,
                 _ => {}
             }
@@ -1310,7 +1310,9 @@ impl MapCraftApp {
             } else if response.double_clicked() && matches!(self.tool, Tool::Select | Tool::Move) && self.double_click_select(index, rect, p) {
                 self.mark_changed();
             } else {
-                self.click(index, rect, p, mods.command || (mods.shift && self.tool != Tool::Sculpt));
+                if !(self.tool == Tool::Face && mods.shift && !mods.command && self.row_click(index, rect, p)) {
+                    self.click(index, rect, p, mods.command || (mods.shift && self.tool != Tool::Sculpt));
+                }
                 looped = response.double_clicked() && self.loop_click(index, rect, p);
             }
         }
@@ -1514,6 +1516,18 @@ impl MapCraftApp {
         self.mark_changed();
     }
 
+    /// Picks every face from the active one to the one under the pointer; false when they are not in one row.
+    fn row_click(&mut self, index: usize, rect: Rect, pos: Pos2) -> bool {
+        let Some(cam) = self.panes.get(index).map(|p| p.camera) else { return false };
+        let (origin, dir) = cam.ray(dvec(pos - rect.min), dvec(rect.size()));
+        let count = self.pick_face(origin, dir, false).map_or(0, |(id, face, _)| self.session.select_faces_to((id, face)));
+        if count > 0 {
+            self.status = format!("Picked {count} faces in a row");
+            self.mark_changed();
+        }
+        count > 0
+    }
+
     /// Adds the loop through the edge handle or face under a double click; false when there is none.
     fn loop_click(&mut self, index: usize, rect: Rect, pos: Pos2) -> bool {
         let looped = match self.tool {
@@ -1521,7 +1535,11 @@ impl MapCraftApp {
             Tool::Face => {
                 let Some(cam) = self.panes.get(index).map(|p| p.camera) else { return false };
                 let (origin, dir) = cam.ray(dvec(pos - rect.min), dvec(rect.size()));
-                self.pick_face(origin, dir, false).is_some_and(|(id, face, t)| self.session.select_face_loop((id, face), origin + dir * t) > 0)
+                let count = self.pick_face(origin, dir, false).map_or(0, |(id, face, t)| self.session.select_face_loop((id, face), origin + dir * t));
+                if count > 0 {
+                    self.status = format!("Picked a loop of {count} faces");
+                }
+                count > 0
             }
             _ => false,
         };
@@ -1595,6 +1613,9 @@ impl MapCraftApp {
                     _ => 0,
                 };
                 self.last_click = Some((index, pos));
+                if self.tool == Tool::Extrude {
+                    self.session.face_selection.clear();
+                }
                 self.session.click(hits.get(i).copied(), additive);
                 let prop = hits.get(i).copied().filter(|h| !additive && self.session.selection.len() == 1 && self.session.selection.contains(h));
                 self.picked_mesh = prop.filter(|h| self.editable_children(*h)).and_then(|h| Some((h, self.pick_mesh(h, origin, dir)?)));
@@ -1660,6 +1681,10 @@ impl MapCraftApp {
     fn begin_drag(&mut self, index: usize, rect: Rect, pos: Pos2, mods: egui::Modifiers) {
         let Some(cam) = self.panes.get(index).map(|p| p.camera) else { return };
         let size = dvec(rect.size());
+        // Off the picked faces Ctrl+Alt+Shift still transfers the material.
+        if self.tool == Tool::Face && self.extrude_wanted(mods) && self.begin_extrude(index, rect, pos, mods) {
+            return;
+        }
         if !cam.is_2d()
             && let Some((last, mode)) = self.transfer_mode(mods)
         {
@@ -1672,7 +1697,7 @@ impl MapCraftApp {
         if self.begin_path_drag(index, rect, pos, mods) {
             return;
         }
-        if self.extrude_wanted(mods.shift) && self.begin_extrude(index, rect, pos, mods) {
+        if self.extrude_wanted(mods) && self.begin_extrude(index, rect, pos, mods) {
             return;
         }
         if self.tool == Tool::Rotate {

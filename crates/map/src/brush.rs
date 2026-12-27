@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use mapcraft_geom::{Aabb, DAffine2, DMat3, DMat4, DVec2, DVec3, EPSILON, Plane, Side, Solid, SolidError, convex_hull};
+use mapcraft_geom::{Aabb, DAffine2, DMat3, DMat4, DVec2, DVec3, EPSILON, JOIN, Plane, Side, Solid, SolidError, Winding, convex_hull};
 use serde::{Deserialize, Serialize};
 
 use crate::boolean::Operation;
@@ -484,56 +484,66 @@ impl Brush {
             .collect()
     }
 
-    /// Face `id` moved `distance` along its normal, dropping faces that stop bounding the brush; `lock` keeps its texture in place.
-    pub fn extrude_face(&self, id: FaceId, distance: f64, lock: bool) -> Option<Self> {
+    /// Faces moved along their normals by the distance beside each, dropping faces that stop bounding the brush; `lock` keeps their textures in place.
+    pub fn extrude_faces(&self, moves: &[(FaceId, f64)], lock: bool) -> Option<Self> {
         let mut b = self.clone();
-        let face = b.faces.iter_mut().find(|f| f.id == id)?;
-        let t = face.plane()?.normal * distance;
-        face.points = face.points.map(|p| p + t);
-        if lock {
-            face.lock_texture(t);
+        for (id, distance) in moves {
+            let face = b.faces.iter_mut().find(|f| f.id == *id)?;
+            let t = face.plane()?.normal * *distance;
+            face.points = face.points.map(|p| p + t);
+            if lock {
+                face.lock_texture(t);
+            }
         }
         Self::pruned(b.faces).ok().map(|n| n.like(self))
     }
 
-    /// Face `id` pushed `distance` along its normal keeping its shape: outward the brush gains the
-    /// volume the face sweeps through, with new sides square to it; inward it is cut at the moved face.
-    pub fn sweep_face(&self, id: FaceId, distance: f64, lock: bool) -> Option<Self> {
-        if distance <= 0.0 {
-            return self.extrude_face(id, distance, lock);
-        }
-        let solid = self.solid().ok()?;
-        let i = self.faces.iter().position(|f| f.id == id)?;
-        let face = self.faces.get(i)?;
-        let n = face.plane()?.normal;
-        let mut pts: Vec<DVec3> = solid.vertices().collect();
-        pts.extend(solid.faces.get(i)?.as_ref()?.0.iter().map(|p| *p + n * distance));
-        let tex = TexDefaults { material: face.material.clone(), scale: face.u.scale };
-        let mut b = Self::from_vertices(&pts, &self.faces, &tex).ok()?;
-        let moved = b.faces.iter_mut().find(|f| f.plane().is_some_and(|p| p.normal.dot(n) > 1.0 - 1e-9))?;
-        *moved = Face { points: moved.points, ..face.clone() };
-        if lock {
-            moved.lock_texture(n * distance);
+    /// Faces pushed out to the corners beside each: the brush gains the volume they sweep through, with new sides around it.
+    pub fn sweep_faces(&self, moves: &[(FaceId, &[DVec3])], lock: bool) -> Option<Self> {
+        let mut pts: Vec<DVec3> = self.solid().ok()?.vertices().collect();
+        pts.extend(moves.iter().flat_map(|(_, top)| top.iter().copied()));
+        let faces: Vec<(&Face, &[DVec3])> = moves.iter().map(|(id, top)| Some((self.faces.iter().find(|f| f.id == *id)?, *top))).collect::<Option<_>>()?;
+        let first = faces.first()?.0;
+        let mut b = Self::from_vertices(&pts, &self.faces, &TexDefaults { material: first.material.clone(), scale: first.u.scale }).ok()?;
+        for (face, top) in faces {
+            b.dress(face, top, lock)?;
         }
         let solid = b.solid().ok()?;
         (solid.volume() > EPSILON).then_some(b.like(self))
     }
 
-    /// Face `id` moved by `delta` keeping its shape while the faces around it tilt; `None` when a moved corner would be swallowed.
-    pub fn slide_face(&self, id: FaceId, delta: DVec3, lock: bool) -> Option<Self> {
+    /// Faces moved by `delta` keeping their shape while the faces around them tilt; `None` when a moved corner would be swallowed.
+    pub fn slide_faces(&self, ids: &[FaceId], delta: DVec3, lock: bool) -> Option<Self> {
         let solid = self.solid().ok()?;
-        let i = self.faces.iter().position(|f| f.id == id)?;
-        let face = self.faces.get(i)?;
-        let plane = face.plane()?;
-        let moved: Vec<DVec3> = solid.faces.get(i)?.as_ref()?.0.iter().map(|p| *p + delta).collect();
-        let pts: Vec<DVec3> = solid.vertices().filter(|v| plane.distance(*v).abs() > EPSILON).chain(moved.iter().copied()).collect();
-        let tex = TexDefaults { material: face.material.clone(), scale: face.u.scale };
+        let faces: Vec<(&Face, &Winding)> =
+            self.faces.iter().zip(&solid.faces).filter(|(f, _)| ids.contains(&f.id)).filter_map(|(f, w)| Some((f, w.as_ref()?))).collect();
+        let first = faces.first()?.0;
+        let old: Vec<DVec3> = faces.iter().flat_map(|(_, w)| w.0.iter().copied()).collect();
+        let moved: Vec<DVec3> = old.iter().map(|p| *p + delta).collect();
+        let still = |v: &DVec3| old.iter().all(|p| p.distance_squared(*v) > EPSILON * EPSILON);
+        let pts: Vec<DVec3> = solid.vertices().filter(still).chain(moved.iter().copied()).collect();
+        let tex = TexDefaults { material: first.material.clone(), scale: first.u.scale };
         let mut b = Self::from_vertices(&pts, &self.faces, &tex).ok()?;
         let corners = b.vertices().ok()?;
         if !moved.iter().all(|m| corners.iter().any(|c| c.distance_squared(*m) < 1e-4)) {
             return None;
         }
-        b.adopt_face(face, delta, lock).then(|| b.like(self))
+        faces.iter().all(|(f, _)| b.adopt_face(f, delta, lock)).then(|| b.like(self))
+    }
+
+    /// Gives the faces over `top`, the corners `face` moved to, its look, and the first of them its id; `None` when there are none.
+    fn dress(&mut self, face: &Face, top: &[DVec3], lock: bool) -> Option<()> {
+        let plane = face.plane()?;
+        let t = plane.normal * plane.distance(*top.first()?);
+        let over = |f: &Face| f.plane().is_some_and(|p| p.normal.dot(plane.normal) > 0.9 && top.iter().filter(|c| p.distance(**c).abs() < JOIN).count() > 2);
+        let mut id = Some(face.id);
+        for slot in self.faces.iter_mut().filter(|f| over(f)) {
+            *slot = Face { points: slot.points, id: id.take().unwrap_or_default(), ..face.clone() };
+            if lock {
+                slot.lock_texture(t);
+            }
+        }
+        id.is_none().then_some(())
     }
 
     /// Gives the face lying on `face`'s plane moved by `t` the id and texture of `face`; false when there is none.
@@ -565,17 +575,14 @@ impl Brush {
         out
     }
 
-    /// A new brush between face `id` and a copy of it moved `distance` along its normal
-    /// (TrenchBroom's stamp); faces keep the textures of the planes they share with this brush.
-    pub fn stamp_face(&self, id: FaceId, distance: f64) -> Option<Self> {
-        let solid = self.solid().ok()?;
-        let i = self.faces.iter().position(|f| f.id == id)?;
-        let face = self.faces.get(i)?;
-        let n = face.plane()?.normal;
-        let poly = solid.faces.get(i)?.as_ref()?;
-        let pts: Vec<DVec3> = poly.0.iter().flat_map(|p| [*p, *p + n * distance]).collect();
+    /// A new brush between `face`, whose polygon is `base`, and the corners `top` it moved to
+    /// (TrenchBroom's stamp); the moved face keeps its texture, the others those of the planes they share with this brush.
+    pub fn stamp_face(&self, face: &Face, base: &[DVec3], top: &[DVec3]) -> Option<Self> {
+        let pts: Vec<DVec3> = base.iter().chain(top).copied().collect();
         let tex = TexDefaults { material: face.material.clone(), scale: face.u.scale };
-        Self::from_vertices(&pts, &self.faces, &tex).ok().map(Self::with_new_ids)
+        let mut b = Self::from_vertices(&pts, &self.faces, &tex).ok()?;
+        b.dress(&Face { disp: None, ..face.clone() }, top, true)?;
+        Some(b.with_new_ids())
     }
 
     /// One brush around all of `brushes` (Hammer and TrenchBroom's convex merge).
@@ -871,6 +878,11 @@ impl Brush {
 
 /// Whether an edge of `a` and an edge of `b` lie along each other for some length.
 pub fn share_edge(a: &[DVec3], b: &[DVec3]) -> bool {
+    share_edge_within(a, b, EPSILON)
+}
+
+/// [`share_edge`] for edges up to `gap` apart.
+pub(crate) fn share_edge_within(a: &[DVec3], b: &[DVec3], gap: f64) -> bool {
     let edges = |p: &[DVec3]| p.iter().copied().zip(p.iter().copied().cycle().skip(1)).collect::<Vec<_>>();
     let eb = edges(b);
     edges(a).into_iter().any(|(a0, a1)| {
@@ -882,7 +894,7 @@ pub fn share_edge(a: &[DVec3], b: &[DVec3]) -> bool {
         let off = |p: DVec3| (p - a0).reject_from_normalized(d).length();
         eb.iter().any(|&(b0, b1)| {
             let (t0, t1) = ((b0 - a0).dot(d), (b1 - a0).dot(d));
-            off(b0) < EPSILON && off(b1) < EPSILON && t0.max(t1).min(len) - t0.min(t1).max(0.0) > EPSILON
+            off(b0) < gap && off(b1) < gap && t0.max(t1).min(len) - t0.min(t1).max(0.0) > gap
         })
     })
 }
@@ -1060,16 +1072,17 @@ mod tests {
             f.id = FaceId(i as u64 + 1);
         }
         let top = b.faces.iter().find(|f| f.plane().unwrap().normal.z > 0.99).unwrap().id;
-        let taller = b.extrude_face(top, 32.0, false).unwrap();
+        let taller = b.extrude_faces(&[(top, 32.0)], false).unwrap();
         assert_eq!(taller.bounds().unwrap().max.z, 96.0);
-        assert!(b.extrude_face(top, -64.0, false).is_none(), "pushing a face through the brush is refused");
+        assert!(b.extrude_faces(&[(top, -64.0)], false).is_none(), "pushing a face through the brush is refused");
         let mut w = Brush::wedge(Aabb::new(DVec3::ZERO, DVec3::splat(64.0)), &TexDefaults::default()).unwrap();
         for (i, f) in w.faces.iter_mut().enumerate() {
             f.id = FaceId(i as u64 + 1);
         }
         let bottom = w.faces.iter().find(|f| f.plane().unwrap().normal.z < -0.99).unwrap().id;
-        assert!(w.extrude_face(bottom, 16.0, false).is_some());
-        let stamp = b.stamp_face(top, 16.0).unwrap();
+        assert!(w.extrude_faces(&[(bottom, 16.0)], false).is_some());
+        let (base, up) = lifted(&b, top, 16.0);
+        let stamp = b.stamp_face(b.faces.iter().find(|f| f.id == top).unwrap(), &base, &up).unwrap();
         assert_eq!(stamp.bounds().unwrap(), Aabb::new(DVec3::new(0.0, 0.0, 64.0), DVec3::new(64.0, 64.0, 80.0)));
     }
 
@@ -1083,13 +1096,12 @@ mod tests {
         }
         let slope = w.faces.iter().find(|f| f.plane().is_some_and(|p| p.normal.x > 0.1 && p.normal.z > 0.1)).unwrap().clone();
         let area = 64.0 * 64.0 * 2f64.sqrt();
-        let swept = w.sweep_face(slope.id, 16.0, false).unwrap();
+        let swept = w.sweep_faces(&[(slope.id, &lifted(&w, slope.id, 16.0).1)], false).unwrap();
         assert_eq!(swept.vertices().unwrap().len(), 10, "a wedge with a slab on its slope has five sides");
         let gain = swept.solid().unwrap().volume() - w.solid().unwrap().volume();
         assert!((gain - area * 16.0).abs() < 1e-6, "it grows by the face's area times the distance");
         let moved = swept.faces.iter().find(|f| f.id == slope.id).unwrap();
         assert_eq!((moved.u.offset, moved.material.as_str()), (7.0, slope.material.as_str()), "the moved face keeps its texture");
-        assert_eq!(w.sweep_face(slope.id, -8.0, false), w.extrude_face(slope.id, -8.0, false), "inward it cuts like a plain face drag");
     }
 
     #[test]
@@ -1101,7 +1113,7 @@ mod tests {
         let chamfered = numbered(Brush::from_vertices(&[corners, cut.to_vec()].concat(), &[], &tex).unwrap());
         assert_eq!(chamfered.faces.len(), 7);
         let top = chamfered.faces.iter().find(|f| f.plane().unwrap().normal.z > 0.99).unwrap().clone();
-        let lower = chamfered.extrude_face(top.id, -24.0, false).unwrap();
+        let lower = chamfered.extrude_faces(&[(top.id, -24.0)], false).unwrap();
         assert_eq!(lower.faces.len(), 6, "pushing the top below the chamfer drops it");
         assert!((volume(&[lower]) - 64.0 * 64.0 * 40.0).abs() < 1e-6);
 
@@ -1110,8 +1122,8 @@ mod tests {
         let id = b.faces[4].id;
         let p = DVec3::new(10.0, 20.0, 64.0);
         let face = |b: &Brush| b.faces.iter().find(|f| f.id == id).unwrap().clone();
-        assert!(face(&b.extrude_face(id, 16.0, true).unwrap()).texel(p + DVec3::Z * 16.0).abs_diff_eq(face(&b).texel(p), 1e-9));
-        assert!(!face(&b.extrude_face(id, 16.0, false).unwrap()).texel(p + DVec3::Z * 16.0).abs_diff_eq(face(&b).texel(p), 1e-9));
+        assert!(face(&b.extrude_faces(&[(id, 16.0)], true).unwrap()).texel(p + DVec3::Z * 16.0).abs_diff_eq(face(&b).texel(p), 1e-9));
+        assert!(!face(&b.extrude_faces(&[(id, 16.0)], false).unwrap()).texel(p + DVec3::Z * 16.0).abs_diff_eq(face(&b).texel(p), 1e-9));
     }
 
     #[test]
@@ -1119,7 +1131,7 @@ mod tests {
         let w = numbered(Brush::wedge(Aabb::new(DVec3::ZERO, DVec3::splat(64.0)), &TexDefaults::default()).unwrap());
         let slope = w.faces.iter().find(|f| f.plane().is_some_and(|p| p.normal.x > 0.1 && p.normal.z > 0.1)).unwrap().clone();
         let n = slope.plane().unwrap().normal;
-        let slid = w.slide_face(slope.id, n * 16.0, false).unwrap();
+        let slid = w.slide_faces(&[slope.id], n * 16.0, false).unwrap();
         assert_eq!(slid.vertices().unwrap().len(), 6, "no faces are added");
         let i = slid.faces.iter().position(|f| f.id == slope.id).unwrap();
         let area = slid.solid().unwrap().faces[i].as_ref().unwrap().area();
@@ -1129,10 +1141,10 @@ mod tests {
 
         let c = numbered(cube(0.0, 64.0));
         let side = c.faces[0].id;
-        let sheared = c.slide_face(side, DVec3::Z * 16.0, false).unwrap();
+        let sheared = c.slide_faces(&[side], DVec3::Z * 16.0, false).unwrap();
         assert!((volume(std::slice::from_ref(&sheared)) - 64.0f64.powi(3)).abs() < 1e-6);
         assert!(sheared.faces.iter().any(|f| f.id == side));
-        assert!(c.slide_face(c.faces[4].id, DVec3::Z * -80.0, false).is_none(), "the face cannot pass through the brush");
+        assert!(c.slide_faces(&[c.faces[4].id], DVec3::Z * -80.0, false).is_none(), "the face cannot pass through the brush");
     }
 
     #[test]
@@ -1141,7 +1153,7 @@ mod tests {
         let slope = w.faces.iter().find(|f| f.plane().is_some_and(|p| p.normal.x > 0.1 && p.normal.z > 0.1)).unwrap();
         let d = mapcraft_geom::snap_travel(&w.corner_paths(slope.id, slope.plane().unwrap().normal), 10.0, 16.0);
         assert!((d - 16.0 / 2f64.sqrt()).abs() < 1e-9, "{d}");
-        let moved = w.extrude_face(slope.id, d, false).unwrap();
+        let moved = w.extrude_faces(&[(slope.id, d)], false).unwrap();
         assert!(moved.vertices().unwrap().iter().any(|v| v.distance(DVec3::new(80.0, 0.0, 0.0)) < 1e-6), "the low edge lands on X 80");
     }
 
@@ -1174,6 +1186,13 @@ mod tests {
         }
         let n = side.plane().unwrap().normal;
         assert!(side.u.axis.dot(n).abs() < 1e-9 && side.v.axis.dot(n).abs() < 1e-9);
+    }
+
+    /// The polygon of face `id` and that polygon `distance` out from it.
+    fn lifted(b: &Brush, id: FaceId, distance: f64) -> (Vec<DVec3>, Vec<DVec3>) {
+        let i = b.faces.iter().position(|f| f.id == id).unwrap();
+        let (n, w) = (b.faces[i].plane().unwrap().normal, b.solid().unwrap().faces[i].clone().unwrap().0);
+        (w.clone(), w.iter().map(|p| *p + n * distance).collect())
     }
 
     fn numbered(mut b: Brush) -> Brush {

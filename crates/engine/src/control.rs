@@ -363,7 +363,7 @@ and with `scale` that texture scale (units per texel). Both become the defaults 
     Tool {
         name: "pick_faces",
         description: "Picks faces of the selected brushes as the Face tool does: all of them, or those facing top, bottom, sides, +x, -x, +y or -y; \
-`add` keeps earlier picks. Sweeps, spins, the uv.* commands, displace, extrude and face_texture act on the picks.",
+`add` keeps earlier picks, and after picking two neighbors in a row of brushes run_command `face.select_loop` picks the whole row. Sweeps, spins, the uv.* commands, displace, extrude and face_texture act on the picks.",
         schema: || object(json!({"faces": sides(), "add": {"type": "boolean"}}), &[]),
         run: |s, a| {
             let picked = faces_facing(s, a)?;
@@ -422,7 +422,8 @@ and with `scale` that texture scale (units per texel). Both become the defaults 
     Tool {
         name: "extrude",
         description: "Pushes each picked face `distance` along its normal. `mode` resize moves the face (the default), normal keeps its shape adding square sides, \
-split adds a brush in the swept volume (or cuts when negative), stamp adds a brush between the face and its moved copy (outward only), \
+split adds a brush in the swept volume (or cuts when negative), stamp adds a brush between the face and its moved copy (outward only; \
+picked neighbors meet in mitered joints, so a bent row stays closed), \
 slide moves the face's corners by `offset` instead, keeping its shape while the faces around it tilt.",
         schema: || {
             let mode = json!({"type": "string", "enum": ["resize", "normal", "split", "stamp", "slide"]});

@@ -204,6 +204,18 @@ Double click near a side edge for the walls, or near the top edge for the front,
 **Edit > Select Face Loop** does the same from two neighboring sides.
 The ring stops at a side that does not have four edges.
 
+### Select a row of sides
+
+A curved wall or a ramp is a row of blocks, and you can select the same side of all of them.
+
+1. In the Face tool, click the side of the first block.
+2. Hold `Shift` and click the side of the last one.
+   The sides in between are selected too.
+
+For the whole row, double click a side near the edge where the next block starts.
+The row stops where it turns a sharp corner, where it splits in two, and at a block that is hidden or locked.
+On a closed ring, `Shift`+click takes the shorter way around.
+
 ### Run a texture around a corner by hand
 
 1. Hold `Alt` and click the side that looks right.

@@ -460,7 +460,7 @@ impl MapCraftApp {
                 edit = ui.button("Edit in Preferences").clicked();
             });
             let needle = self.dialogs.shortcut_filter.to_lowercase();
-            const FIXED: [(&str, &str); 47] = [
+            const FIXED: [(&str, &str); 49] = [
                 ("Copy, or copy the active face in the Face tool", "Ctrl+C"),
                 ("Cut", "Ctrl+X"),
                 ("Paste, or paste a face on the picked faces in the Face tool", "Ctrl+V"),
@@ -510,6 +510,8 @@ impl MapCraftApp {
                 ("Pick a face from the Select or Move tool", "Shift+Click in the 3D view"),
                 ("Select the loop of edges through an edge in the Edge tool", "Double-click the edge"),
                 ("Select the loop of faces through a face in the Face tool, across its edge nearest the pointer", "Double-click the face"),
+                ("Select the row of faces from the active face to another, in the Face tool", "Shift+Click the other face"),
+                ("Extrude the picked faces together, in the Face tool; Ctrl or Ctrl+Alt makes new brushes", "Shift+Drag"),
                 ("Orbit the 3D camera around the point under the pointer", "Alt+Right Drag"),
             ];
             let bound = crate::shortcuts::actions().filter_map(|(id, label)| Some((label, crate::shortcuts::chord(id, prefs.keymap, &prefs.shortcuts)?)));

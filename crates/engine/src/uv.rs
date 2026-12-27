@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use mapcraft_geom::{Aabb, DAffine2, DVec2, DVec3, EPSILON};
+use mapcraft_geom::{Aabb, DAffine2, DVec2, DVec3, EPSILON, JOIN, Plane, edge_index, segment_gap};
 use mapcraft_map::{CONTENT_FLAGS, Face, FaceId, Map, NodeId, TexAxis, TexDefaults, share_edge};
 
 use crate::{EngineError, Session};
@@ -89,29 +89,131 @@ pub fn uv_islands(map: &Map, picks: &BTreeSet<FacePick>, active: Option<FacePick
     out
 }
 
+/// The least dot product of two normals a row of faces runs on across, a bend of 66 degrees, so it follows arcs of six sides but not a box's corners.
+const ROW_BEND: f64 = 0.4;
+/// The least dot product of two triangles that stand for one twisted side.
+const TWISTED: f64 = 0.8;
+
+/// One step of a row: a face, or the two triangles a twisted side is made of.
+#[derive(Clone)]
+struct Panel {
+    faces: Vec<FacePick>,
+    corners: Vec<DVec3>,
+    normal: DVec3,
+}
+
+/// The faces of brush `id` as panels.
+fn panels(map: &Map, id: NodeId) -> Vec<Panel> {
+    let faces: Vec<(FacePick, DVec3, Vec<DVec3>)> =
+        face_polygons(map, &BTreeSet::from([id])).into_iter().filter_map(|(p, f, w)| Some((p, f.plane()?.normal, w))).collect();
+    let mut out: Vec<Panel> = Vec::new();
+    for (pick, n, w) in &faces {
+        if out.iter().any(|p| p.faces.contains(pick)) {
+            continue;
+        }
+        let mut panel = Panel { faces: vec![*pick], corners: w.clone(), normal: *n };
+        let triangle = |w: &[DVec3]| w.len() == 3;
+        let other = faces.iter().filter(|(p, m, o)| p != pick && triangle(w) && triangle(o) && m.dot(*n) > TWISTED);
+        let joined = other.filter_map(|(p, m, o)| {
+            let i = (0..3).find(|i| edge_index(o, w[*i], w[(i + 1) % 3]).is_some())?;
+            let tip = o.iter().find(|q| segment_gap(**q, w[i], w[(i + 1) % 3]) > JOIN)?;
+            Some((*p, *m, i, *tip))
+        });
+        if let Some((p, m, i, tip)) = joined.max_by(|a, b| a.1.dot(*n).total_cmp(&b.1.dot(*n))) {
+            panel.faces.push(p);
+            panel.corners.insert(i + 1, tip);
+            panel.normal = (*n + m).normalize_or(*n);
+        }
+        out.push(panel);
+    }
+    out
+}
+
 impl Session {
+    /// The brushes a row of faces may run through, which are those a click can pick, with their planes.
+    fn row_brushes(&self) -> Vec<(NodeId, Vec<Plane>)> {
+        let reach = self.map.editable_nodes();
+        self.map.nodes().filter(|(id, _)| reach.contains(id)).filter_map(|(id, n)| Some((id, n.kind.brush()?.planes().ok()?))).collect()
+    }
+
+    /// The panels a row runs through from `start` over its edge `side`, up to one holding `stop`, an end, a sharp bend or its start.
+    fn row(&self, brushes: &[(NodeId, Vec<Plane>)], start: &Panel, mut side: usize, stop: Option<FacePick>) -> Vec<Panel> {
+        let mut out: Vec<Panel> = Vec::new();
+        let mut seen: BTreeSet<FacePick> = start.faces.iter().copied().collect();
+        loop {
+            let at = out.last().unwrap_or(start);
+            let n = at.corners.len();
+            if (!out.is_empty() && n != 4) || stop.is_some_and(|s| at.faces.contains(&s)) {
+                return out;
+            }
+            let (Some(a), Some(b)) = (at.corners.get(side).copied(), at.corners.get((side + 1) % n).copied()) else { return out };
+            let (mid, center) = ((a + b) / 2.0, at.corners.iter().sum::<DVec3>() / n as f64);
+            let ahead = (mid - center).reject_from((b - a).normalize_or(DVec3::X));
+            let next = brushes
+                .iter()
+                .filter(|(_, planes)| planes.iter().all(|p| p.distance(mid) < JOIN))
+                .flat_map(|(id, _)| panels(&self.map, *id))
+                .filter_map(|p| Some((edge_index(&p.corners, a, b)?, p)))
+                // A face lying over this one, such as trim, shares the edge but runs back.
+                .filter(|(_, p)| p.normal.dot(at.normal) > ROW_BEND && (p.corners.iter().sum::<DVec3>() / p.corners.len() as f64 - mid).dot(ahead) > 0.0)
+                .max_by(|(_, p), (_, q)| {
+                    let wanted = |p: &Panel| stop.is_some_and(|s| p.faces.contains(&s));
+                    wanted(p).cmp(&wanted(q)).then(p.normal.dot(at.normal).total_cmp(&q.normal.dot(at.normal)))
+                });
+            let Some((entry, next)) = next.filter(|(_, p)| p.faces.iter().all(|f| seen.insert(*f))) else { return out };
+            side = (entry + 2) % 4;
+            out.push(next);
+        }
+    }
+
+    /// Picks the faces between the active face and `to` too when both lie in one row, the shorter way round a ring; returns how many
+    /// the row holds, or 0 when there is none.
+    pub fn select_faces_to(&mut self, to: FacePick) -> usize {
+        let Some(from) = self.active_pick().filter(|_| !self.face_selection.contains(&to)) else { return 0 };
+        let Some(start) = panels(&self.map, from.0).into_iter().find(|p| p.faces.contains(&from)) else { return 0 };
+        let brushes = self.row_brushes();
+        let rows = (0..start.corners.len()).map(|side| self.row(&brushes, &start, side, Some(to)));
+        let Some(row) = rows.filter(|r| r.last().is_some_and(|p| p.faces.contains(&to))).min_by_key(Vec::len) else { return 0 };
+        self.face_selection.extend(row.iter().chain([&start]).flat_map(|p| p.faces.iter().copied()));
+        self.active_face = Some(to);
+        row.len() + 1
+    }
+
     /// The active face while it is picked, else the first picked face.
     pub fn active_pick(&self) -> Option<FacePick> {
         self.active_face.filter(|a| self.face_selection.contains(a)).or_else(|| self.face_selection.first().copied())
     }
 
-    /// Adds the loop of faces through `pick` that crosses its edge nearest `near` and runs on
-    /// through quads, as Blender's face loop; returns how many faces it holds.
+    /// Adds the loop of faces through `pick` that crosses its edge nearest `near`: the row running on through the brushes beside it,
+    /// or around its own brush when nothing carries on there, as Blender's face loop; returns how many faces it holds.
     pub fn select_face_loop(&mut self, pick: FacePick, near: DVec3) -> usize {
-        let polys: Vec<(FacePick, Vec<DVec3>)> = face_polygons(&self.map, &BTreeSet::from([pick.0])).into_iter().map(|(p, _, w)| (p, w)).collect();
-        let Some((_, w)) = polys.iter().find(|(p, _)| *p == pick) else { return 0 };
-        let gap = |a: DVec3, b: DVec3| {
-            let t = ((near - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0.0, 1.0);
-            near.distance(a + (b - a) * t)
-        };
-        let Some((a, b)) = w.iter().zip(w.iter().cycle().skip(1)).map(|(a, b)| (*a, *b)).min_by(|x, y| gap(x.0, x.1).total_cmp(&gap(y.0, y.1))) else {
+        self.select_loop(pick, near, false)
+    }
+
+    /// [`Self::select_face_loop`], with `around` never leaving the brush.
+    fn select_loop(&mut self, pick: FacePick, near: DVec3, around: bool) -> usize {
+        let own = panels(&self.map, pick.0);
+        let Some(start) = own.iter().find(|p| p.faces.contains(&pick)) else { return 0 };
+        let edges: Vec<(DVec3, DVec3)> = start.corners.iter().copied().zip(start.corners.iter().copied().cycle().skip(1)).collect();
+        let Some(side) = (0..edges.len()).min_by(|i, j| segment_gap(near, edges[*i].0, edges[*i].1).total_cmp(&segment_gap(near, edges[*j].0, edges[*j].1)))
+        else {
             return 0;
         };
-        let faces: Vec<Vec<DVec3>> = polys.iter().map(|(_, w)| w.clone()).collect();
-        let ring: BTreeSet<FacePick> =
-            mapcraft_geom::edge_ring(&faces, a, b).1.into_iter().filter_map(|i| polys.get(i).map(|(p, _)| *p)).chain([pick]).collect();
-        let count = ring.len();
-        self.face_selection.extend(ring);
+        let brushes = if around { Vec::new() } else { self.row_brushes() };
+        let mut row = self.row(&brushes, start, side, None);
+        if edges.len() == 4 {
+            row.extend(self.row(&brushes, start, (side + 2) % 4, None));
+        }
+        let mut picks: BTreeSet<FacePick> = start.faces.iter().copied().collect();
+        if row.iter().flat_map(|p| &p.faces).any(|f| f.0 != pick.0) {
+            picks.extend(row.iter().filter(|p| p.corners.len() == 4).flat_map(|p| p.faces.iter().copied()));
+        } else {
+            let faces: Vec<Vec<DVec3>> = own.iter().map(|p| p.corners.clone()).collect();
+            let ring = mapcraft_geom::edge_ring(&faces, edges[side].0, edges[side].1).1;
+            picks.extend(ring.into_iter().filter_map(|i| own.get(i)).flat_map(|p| p.faces.iter().copied()));
+        }
+        let count = picks.len();
+        self.face_selection.extend(picks);
         self.active_face = Some(pick);
         count
     }
@@ -119,15 +221,14 @@ impl Session {
     /// Selects the loop through the active face and a picked face beside it.
     pub fn select_active_face_loop(&mut self) -> Result<(), EngineError> {
         let active = self.active_pick().ok_or(EngineError::Refused("pick a face first"))?;
-        let polys = face_polygons(&self.map, &BTreeSet::from([active.0]));
-        let shared = |w: &[DVec3], o: &[DVec3]| {
-            w.iter().zip(w.iter().cycle().skip(1)).find(|(a, b)| mapcraft_geom::edge_index(o, **a, **b).is_some()).map(|(a, b)| (*a + *b) / 2.0)
-        };
+        let polys = face_polygons(&self.map, &self.face_selection.iter().map(|(id, _)| *id).collect());
+        let shared =
+            |w: &[DVec3], o: &[DVec3]| w.iter().zip(w.iter().cycle().skip(1)).find(|(a, b)| edge_index(o, **a, **b).is_some()).map(|(a, b)| (*a + *b) / 2.0);
         let mine = polys.iter().find(|(p, ..)| *p == active).map(|(_, _, w)| w);
-        let near = mine
-            .and_then(|w| polys.iter().filter(|(p, ..)| *p != active && self.face_selection.contains(p)).find_map(|(_, _, o)| shared(w, o)))
-            .ok_or(EngineError::Refused("pick a face beside the active face on the same brush to set the loop's direction"))?;
-        self.select_face_loop(active, near);
+        let (beside, near) = mine
+            .and_then(|w| polys.iter().filter(|(p, ..)| *p != active && self.face_selection.contains(p)).find_map(|(p, _, o)| Some((p.0, shared(w, o)?))))
+            .ok_or(EngineError::Refused("pick a face beside the active face to set the loop's direction"))?;
+        self.select_loop(active, near, beside == active.0);
         Ok(())
     }
 
@@ -447,5 +548,76 @@ mod tests {
         s.active_face = Some(front);
         crate::execute(&mut s, "face.select_loop").unwrap();
         assert_eq!(s.face_selection, picks(&s, a, |n| n.x.abs() < 0.5), "front, top, back and bottom");
+    }
+
+    fn arch(s: &mut Session, sides: usize, arc: f64) -> Vec<NodeId> {
+        let shape = crate::Shape::Arch { sides, arc, start: 0.0, thickness: 32.0 };
+        s.create_shape(shape, Aabb::new(DVec3::new(-512.0, -512.0, 0.0), DVec3::new(512.0, 512.0, 64.0))).unwrap()
+    }
+
+    /// The face of `id` that looks away from the Z axis, or toward it.
+    fn round(s: &Session, id: NodeId, out: bool) -> FacePick {
+        let center = s.map.get(id).unwrap().kind.brush().unwrap().bounds().unwrap().center().with_z(0.0).normalize();
+        picks(s, id, |n| n.dot(center) * if out { 1.0 } else { -1.0 } > 0.9).into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn rows_run_on_across_brushes() {
+        let mut s = Session::default();
+        let ids = arch(&mut s, 8, 180.0);
+        for out in [true, false] {
+            let row: BTreeSet<FacePick> = ids.iter().map(|id| round(&s, *id, out)).collect();
+            s.face_selection = BTreeSet::from([round(&s, ids[0], out)]);
+            assert_eq!(s.select_faces_to(round(&s, ids[7], out)), 8);
+            assert_eq!(s.face_selection, row, "the first, the last and those between, without the ends");
+            assert_eq!(s.active_face, Some(round(&s, ids[7], out)));
+            assert_eq!(s.select_faces_to(round(&s, ids[3], out)), 0, "a picked face is left to the click");
+
+            let third = round(&s, ids[3], out);
+            let w = face_polygons(&s.map, &BTreeSet::from([third.0])).into_iter().find(|(p, ..)| *p == third).unwrap().2;
+            let edge = |up: bool| w.iter().zip(w.iter().cycle().skip(1)).find(|(a, b)| ((a.z - b.z).abs() > 1.0) == up).map(|(a, b)| (*a + *b) / 2.0).unwrap();
+            s.face_selection.clear();
+            assert_eq!(s.select_face_loop(third, edge(true)), 8, "from the middle both ways");
+            assert_eq!(s.face_selection, row);
+            s.face_selection.clear();
+            assert_eq!(s.select_face_loop(third, edge(false)), 4, "the other way nothing carries on, so it goes around the brush");
+            assert!(s.face_selection.iter().all(|f| f.0 == ids[3]));
+        }
+        s.face_selection = BTreeSet::from([round(&s, ids[3], true), round(&s, ids[4], true)]);
+        s.active_face = Some(round(&s, ids[3], true));
+        crate::execute(&mut s, "face.select_loop").unwrap();
+        assert_eq!(s.face_selection.len(), 8, "two neighbors set the direction across brushes too");
+
+        s.set_hidden(&[ids[5]], true).unwrap();
+        s.face_selection = BTreeSet::from([round(&s, ids[0], true)]);
+        assert_eq!(s.select_faces_to(round(&s, ids[7], true)), 0, "a hidden brush ends the row");
+    }
+
+    #[test]
+    fn rings_take_the_short_way_and_rows_stop_at_corners_and_forks() {
+        let mut s = Session::default();
+        let ids = arch(&mut s, 16, 360.0);
+        for (to, count) in [(3, 4), (13, 4)] {
+            s.face_selection = BTreeSet::from([round(&s, ids[0], true)]);
+            assert_eq!(s.select_faces_to(round(&s, ids[to], true)), count);
+        }
+
+        let mut s = Session::default();
+        let block = |s: &mut Session, min: [f64; 3], max: [f64; 3]| s.create_brush(Aabb::new(min.into(), max.into())).unwrap();
+        let top = |s: &Session, id| picks(s, id, |n| n.z > 0.5).into_iter().next().unwrap();
+        let a = block(&mut s, [0.0, 0.0, 0.0], [64.0, 64.0, 16.0]);
+        let b = block(&mut s, [64.0, 0.0, 0.0], [128.0, 64.0, 16.0]);
+        let half = [block(&mut s, [128.0, 0.0, 0.0], [192.0, 32.0, 16.0]), block(&mut s, [128.0, 32.0, 0.0], [192.0, 64.0, 16.0])];
+        // A ramp rising from the edge a and b share, and trim lying over b.
+        let ramp = s.create_shape(crate::Shape::Wedge, Aabb::new(DVec3::new(0.0, 0.0, 16.0), DVec3::new(64.0, 64.0, 48.0))).unwrap()[0];
+        block(&mut s, [0.0, 0.0, 15.0], [64.0, 64.0, 16.0]);
+        s.face_selection.clear();
+        assert_eq!(s.select_face_loop(top(&s, b), DVec3::new(66.0, 32.0, 16.0)), 2, "along the flattest way, up to the edge two brushes share");
+        assert!(half.iter().all(|h| !s.face_selection.contains(&top(&s, *h))));
+        s.face_selection = BTreeSet::from([top(&s, b)]);
+        assert_eq!(s.select_faces_to(top(&s, ramp)), 2, "the face clicked settles a fork");
+        s.face_selection = picks(&s, a, |n| n.y < -0.5);
+        let back = picks(&s, a, |n| n.y > 0.5).into_iter().next().unwrap();
+        assert_eq!(s.select_faces_to(back), 0, "a row does not turn a box's corners");
     }
 }

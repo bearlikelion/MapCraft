@@ -930,6 +930,8 @@ const FIXED_GROUPS: &[(&str, &str)] = &[
     ("vertex handle", "Vertex and Edge tools"),
     ("loop of edges", "Vertex and Edge tools"),
     ("loop of faces", "Face tool"),
+    ("row of faces", "Face tool"),
+    ("Extrude the picked", "Face tool"),
     ("active face's", "Face tool"),
     ("Pick a face from", "Face tool"),
     ("Copy,", "Select and undo"),

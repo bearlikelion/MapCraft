@@ -303,14 +303,15 @@ pub fn build_scene(
     colorize: bool,
     slope: Option<Slope>,
 ) -> SceneData {
-    build(map, selection, faces, texture_size, style, colorize, slope, None)
+    build(map, selection, &BTreeSet::new(), faces, texture_size, style, colorize, slope, None)
 }
 
-/// Like [`build_scene`], with the geometry of only the selected nodes or only the rest, so an edit
-/// to the selection rebuilds its share alone. Either share carries the whole map's lights, sky and shaders.
+/// Like [`build_scene`], with the geometry of only the selected and the `live` nodes or only the rest, so an edit
+/// to those rebuilds their share alone. Either share carries the whole map's lights, sky and shaders.
 pub fn build_scene_part(
     map: &Map,
     selection: &BTreeSet<NodeId>,
+    live: &BTreeSet<NodeId>,
     faces: &BTreeSet<(NodeId, FaceId)>,
     texture_size: &dyn Fn(&str) -> Option<[u32; 2]>,
     style: &dyn EntityStyle,
@@ -318,12 +319,13 @@ pub fn build_scene_part(
     slope: Option<Slope>,
     selected: bool,
 ) -> SceneData {
-    build(map, selection, faces, texture_size, style, colorize, slope, Some(selected))
+    build(map, selection, live, faces, texture_size, style, colorize, slope, Some(selected))
 }
 
 fn build(
     map: &Map,
     selection: &BTreeSet<NodeId>,
+    live: &BTreeSet<NodeId>,
     faces: &BTreeSet<(NodeId, FaceId)>,
     texture_size: &dyn Fn(&str) -> Option<[u32; 2]>,
     style: &dyn EntityStyle,
@@ -349,7 +351,7 @@ fn build(
     while let Some((id, parent_selected, entity_color)) = stack.pop() {
         let Some(node) = map.get(id).filter(|_| visible.contains(&id)) else { continue };
         let selected = parent_selected || selection.contains(&id);
-        let drawn = part.is_none_or(|p| p == selected);
+        let drawn = part.is_none_or(|p| p == (selected || live.contains(&id)));
         let mut child_color = entity_color;
         match &node.kind {
             NodeKind::Brush(b) if drawn => {
@@ -953,7 +955,8 @@ mod tests {
         let (min, max) = entity_bounds(&NoStyle, map.get(sign).unwrap().kind.entity().unwrap());
         assert!(min.abs_diff_eq(DVec3::new(16.0, 24.0, -8.0), 1e-9) && max.abs_diff_eq(DVec3::new(48.0, 40.0, 8.0), 1e-9), "{min} {max}");
         for selection in [BTreeSet::from([sign]), BTreeSet::from([floor])] {
-            let [rest, own] = [false, true].map(|part| build_scene_part(&map, &selection, &BTreeSet::new(), &|_| None, &NoStyle, false, None, part));
+            let [rest, own] =
+                [false, true].map(|part| build_scene_part(&map, &selection, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &NoStyle, false, None, part));
             let (with, without) = if selection.contains(&sign) { (own, rest) } else { (rest, own) };
             assert_eq!(with.decals[&key].len(), 6, "the decal reaches a brush of the other share");
             assert!(without.decals.is_empty());
@@ -988,7 +991,8 @@ mod tests {
 
         let selection = BTreeSet::from([moved, door, spawn]);
         let whole = build_scene(&map, &selection, &BTreeSet::new(), &|_| None, &NoStyle, false, None);
-        let [rest, own] = [false, true].map(|part| build_scene_part(&map, &selection, &BTreeSet::new(), &|_| None, &NoStyle, false, None, part));
+        let [rest, own] =
+            [false, true].map(|part| build_scene_part(&map, &selection, &BTreeSet::new(), &BTreeSet::new(), &|_| None, &NoStyle, false, None, part));
         let count = |s: &SceneData| {
             let tris = |m: &BTreeMap<BatchKey, Vec<MeshVertex>>| m.values().map(Vec::len).sum::<usize>();
             [tris(&s.batches), tris(&s.points), s.edges.len(), s.selected_edges.len(), s.translucent.len()]

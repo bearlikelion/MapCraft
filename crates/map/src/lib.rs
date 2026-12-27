@@ -13,6 +13,7 @@ pub mod link;
 mod map;
 pub mod mesh_edit;
 pub mod mirror;
+mod miter;
 mod node;
 pub mod phong;
 
@@ -33,6 +34,7 @@ pub use entity::{Connection, Entity, parse_vec3};
 pub use link::Link;
 pub use map::{Changes, Edit, EditError, Map, ROOT};
 pub use mirror::{Axis, Mirror};
+pub use miter::{MiterError, MovingFace, mitered};
 pub use node::{Cordon, Generator, Group, Layer, Node, NodeKind, Prefab, PropertyOverride, Tag};
 pub use phong::Phong;
 

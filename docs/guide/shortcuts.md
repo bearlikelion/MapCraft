@@ -266,6 +266,8 @@ While you use one of these, its keys win over the ones above.
 | Transfer only the active face's material | `Ctrl+Alt+Click, Ctrl+Alt+Drag, Ctrl+Alt+Double-click` |
 | Pick a face from the Select or Move tool | `Shift+Click in the 3D view` |
 | Select the loop of faces through a face | `Double-click the face` |
+| Select the row of faces from the active face to another | `Shift+Click the other face` |
+| Extrude the picked faces together | `Shift+Drag` |
 
 ### Sculpt tool
 

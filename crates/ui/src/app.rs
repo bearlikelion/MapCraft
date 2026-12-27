@@ -145,11 +145,11 @@ pub struct MapCraftApp {
     pub(crate) drag: Drag,
     pub(crate) render_mode: RenderMode,
     pub(crate) scene_dirty: bool,
-    /// Selected nodes edits wrote since the scene was built, whose share of it is all that needs rebuilding.
+    /// Selected nodes, or those a face drag reshapes, that edits wrote since the scene was built, whose share of it is all that needs rebuilding.
     pub(crate) touched: BTreeSet<NodeId>,
     /// Those of `touched` that changed shape, whose phong neighbors redraw too.
     reshaped: BTreeSet<NodeId>,
-    /// The selection the scene was built whole with; `None` when the map draws through prefabs, mirrors, links or booleans.
+    /// The selection, with the brushes a face drag reshapes, the scene was built whole with; `None` when the map draws through prefabs, mirrors, links or booleans.
     scene_selection: Option<BTreeSet<NodeId>>,
     /// When a key last went to the editor, in egui's time.
     typed_at: f64,
@@ -350,6 +350,9 @@ pub(crate) struct Selected {
     pub(crate) own_box: Option<Option<Aabb>>,
     pub(crate) brushes: Option<std::rc::Rc<Vec<NodeId>>>,
     pub(crate) brush_entities: Option<std::rc::Rc<Vec<NodeId>>>,
+    /// The faces a face drag moves, where they are now, and the box around the brushes it made.
+    pub(crate) extruded: Option<std::rc::Rc<Vec<Vec<DVec3>>>>,
+    pub(crate) extruded_box: Option<Option<Aabb>>,
     pub(crate) faces: Option<std::rc::Rc<crate::panels::FaceSummary>>,
     /// The first zone's shape, and whether the others differ in height or growth; `None` unless all are zones.
     pub(crate) zones: Option<Option<(mapcraft_engine::ZoneShape, bool, bool)>>,
@@ -839,7 +842,8 @@ impl MapCraftApp {
         let touched = self.session.take_touched();
         let reshaped = self.session.take_reshaped();
         let (map, selection) = (&self.session.map, &self.session.selection);
-        let selected = |id: &NodeId| selection.contains(id) || map.ancestors(*id).iter().any(|a| selection.contains(a));
+        let live = self.extruding();
+        let selected = |id: &NodeId| selection.contains(id) || live.contains(id) || map.ancestors(*id).iter().any(|a| selection.contains(a));
         // An edit that wrote selected nodes alone, as a drag does each step, leaves the rest of the scene as built.
         match touched.filter(|t| !t.is_empty() && t.iter().all(selected)) {
             Some(t) => {
@@ -1042,18 +1046,20 @@ impl MapCraftApp {
         self.used_materials.take();
         self.update_display();
         let picked = self.shown_faces();
+        let live = self.extruding();
         let touched = std::mem::take(&mut self.touched);
         let reshaped = std::mem::take(&mut self.reshaped);
         let Some(gpu) = &mut self.gpu else { return };
         let map = self.display.as_ref().map_or(&self.session.map, |(m, _)| m);
         let selection = &self.session.selection;
+        let moving = selection | &live;
         // Smoothed normals reach across brushes, so moving a phong brush redraws its neighbors too.
         let smooth = reshaped.iter().any(|id| map.get(*id).is_some_and(|n| n.kind.brush().is_some())) && {
             let phong = mapcraft_map::Phong::of(map);
             reshaped.iter().any(|id| phong.covers(*id))
         };
         // With the selection and every node outside it as the scene was built with, only the selection's share is rebuilt.
-        let own = !self.scene_dirty && !smooth && self.display.is_none() && self.scene_selection.as_ref() == Some(selection);
+        let own = !self.scene_dirty && !smooth && self.display.is_none() && self.scene_selection.as_ref() == Some(&moving);
         let nodes: Vec<&mapcraft_map::Node> = if own { touched.iter().filter_map(|id| map.get(*id)).collect() } else { map.nodes().map(|(_, n)| n).collect() };
         let faces = nodes.iter().filter_map(|n| n.kind.brush()).flat_map(|b| &b.faces);
         let mut names: BTreeSet<String> = faces.flat_map(|f| [Some(f.material.as_str()), f.blend_layer()].into_iter().flatten().map(String::from)).collect();
@@ -1063,7 +1069,7 @@ impl MapCraftApp {
         let renderer = &gpu.renderer;
         let view = &self.prefs.get().view;
         let slope = view.slope_colors.then_some(mapcraft_render::Slope { walkable: view.slope_walkable, surfable: view.slope_surfable });
-        let build = |selected| build_scene_part(map, selection, &picked, &|m| renderer.material_size(m), &self.project, view.colorize, slope, selected);
+        let build = |selected| build_scene_part(map, selection, &live, &picked, &|m| renderer.material_size(m), &self.project, view.colorize, slope, selected);
         let rest = (!own).then(|| build(false));
         let scene = build(true);
         if self.environment_warnings != scene.environment_warnings {
@@ -1072,7 +1078,7 @@ impl MapCraftApp {
         }
         if let Some(rest) = &rest {
             gpu.renderer.set_rest(rest);
-            self.scene_selection = self.display.is_none().then(|| selection.clone());
+            self.scene_selection = self.display.is_none().then_some(moving);
         }
         gpu.renderer.set_selected(&scene);
         gpu.renderer.set_bake_stale(self.bake.stale(map, own.then_some(&touched)));
@@ -1426,7 +1432,7 @@ impl MapCraftApp {
             }
             self.session.face_selection = faces;
             self.session.selection.clear();
-        } else if !matches!(t, Tool::Face | Tool::Sculpt) {
+        } else if !matches!(t, Tool::Face | Tool::Sculpt | Tool::Extrude) {
             self.session.face_selection.clear();
         }
         self.tool = t;

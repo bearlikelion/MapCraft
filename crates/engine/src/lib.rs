@@ -48,6 +48,8 @@ pub enum EngineError {
     #[error(transparent)]
     Brush(#[from] mapcraft_map::BrushError),
     #[error(transparent)]
+    Miter(#[from] mapcraft_map::MiterError),
+    #[error(transparent)]
     Format(#[from] mapcraft_format::FormatError),
     #[error("nothing is selected")]
     NothingSelected,

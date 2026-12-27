@@ -101,6 +101,32 @@ pub enum Push {
     Offset(DVec3),
 }
 
+const NO_VOLUME: EngineError = EngineError::Refused("that would leave no volume");
+
+/// Whether a node makes its contents anew when it is edited or its source changes.
+fn rebuilds(kind: &NodeKind) -> bool {
+    matches!(kind, NodeKind::Group(g) if g.generator.is_some() || g.curve.is_some() || g.link.as_ref().is_some_and(|l| l.source.is_some()))
+}
+
+/// How many texels each face's texture shifts as its corners move to `tops`, so it still runs on across the bends to its neighbors `beside` it.
+fn texture_slip(faces: &[&Face], from: &[mapcraft_map::MovingFace], tops: &[Vec<DVec3>], beside: &[Vec<usize>]) -> Vec<Option<DVec2>> {
+    let mut slip = vec![None; faces.len()];
+    for seed in 0..faces.len() {
+        let mut next = if slip[seed].is_none() { vec![seed] } else { Vec::new() };
+        while let Some(i) = next.pop() {
+            let at = *slip[i].get_or_insert(DVec2::ZERO);
+            for &j in &beside[i] {
+                let moved = from[i].0.iter().zip(&tops[i]).find(|(p, _)| slip[j].is_none() && from[j].0.iter().any(|q| q.distance(**p) < mapcraft_geom::JOIN));
+                if let Some((p, to)) = moved {
+                    slip[j] = Some(at + (faces[i].texel(*to) - faces[i].texel(*p)) - (faces[j].texel(*to) - faces[j].texel(*p)));
+                    next.push(j);
+                }
+            }
+        }
+    }
+    slip
+}
+
 /// Which side of a clip plane to keep.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClipKeep {
@@ -616,9 +642,17 @@ impl Session {
         out
     }
 
+    /// Where a brush growing out of brush `id` goes: beside it, but outside the groups that rebuild their contents and would wipe it.
+    fn outgrowth_parent(&self, id: NodeId) -> NodeId {
+        let above = self.map.ancestors(id);
+        let outside = above.iter().rposition(|a| self.map.get(*a).is_some_and(|n| rebuilds(&n.kind))).map_or(0, |i| i + 1);
+        above.get(outside).copied().unwrap_or(self.active_parent)
+    }
+
     /// One step of a face drag. `faces` are the brushes as they were when the drag began, each
     /// with the face being dragged; `created` are the brushes the previous step added, which this
-    /// step replaces. Returns the brushes this step added. Steps sharing `coalesce` undo together.
+    /// step replaces. Neighboring faces that bend stay joined, stamps and pushes along the normal by a miter.
+    /// Returns the brushes this step added. Steps sharing `coalesce` undo together.
     pub fn extrude(
         &mut self,
         faces: &[(NodeId, Brush, FaceId)],
@@ -628,13 +662,16 @@ impl Session {
         coalesce: Option<&str>,
     ) -> Result<Vec<NodeId>, EngineError> {
         let mut e = self.map.edit();
-        for id in created {
-            if e.node(*id).is_some() {
-                e.remove(*id)?;
-            }
-        }
+        let mut spare: Vec<NodeId> = created.iter().copied().filter(|id| self.map.get(*id).is_some()).collect();
         let lock = self.texture_lock;
-        let mut out = Vec::new();
+        let label = match mode {
+            ExtrudeMode::Resize | ExtrudeMode::AlongNormal => "Extrude",
+            ExtrudeMode::Split => "Split",
+            ExtrudeMode::Stamp => "Stamp",
+            ExtrudeMode::Slide => "Slide",
+        };
+        let mut brushes: BTreeMap<NodeId, (&Brush, Vec<usize>)> = BTreeMap::new();
+        let mut moves = Vec::with_capacity(faces.len());
         for (id, orig, face_id) in faces {
             let Some(face) = orig.faces.iter().find(|f| f.id == *face_id) else { continue };
             let Some(plane) = face.plane() else { continue };
@@ -642,64 +679,98 @@ impl Session {
                 Push::Distance(d) => plane.normal * d,
                 Push::Offset(v) => v,
             };
-            let distance = shift.dot(plane.normal);
-            let still = if mode == ExtrudeMode::Slide { shift.length() } else { distance.abs() } < 1e-9;
-            let mut parent = e.node(*id).and_then(|n| n.parent).unwrap_or(self.active_parent);
+            brushes.entry(*id).or_insert((orig, Vec::new())).1.push(moves.len());
+            moves.push((*id, orig, face, plane.normal, shift, shift.dot(plane.normal)));
+        }
+        let outward = !moves.is_empty() && moves.iter().all(|m| m.5 > 1e-9);
+        // Growing two faces of one brush leaves no plane to split the new brushes off at, so they are stamped.
+        let mode = if mode == ExtrudeMode::Split && outward && brushes.len() < moves.len() { ExtrudeMode::Stamp } else { mode };
+        if mode == ExtrudeMode::Stamp && !outward {
+            return Err(EngineError::Refused("stamps go outward"));
+        }
+        let mut polygons = Vec::new();
+        let (mut tops, mut beside) = (Vec::new(), Vec::new());
+        if matches!(mode, ExtrudeMode::Stamp | ExtrudeMode::AlongNormal) && moves.iter().any(|m| m.5 > 1e-9) {
+            for (_, orig, face, normal, _, distance) in &moves {
+                let solid = orig.solid()?;
+                let polygon = orig.faces.iter().position(|f| f.id == face.id).and_then(|i| solid.faces.into_iter().nth(i)?).ok_or(NO_VOLUME)?;
+                polygons.push((polygon.0, *normal, *distance));
+            }
+            (tops, beside) = mapcraft_map::mitered(&polygons)?;
+        }
+        for (id, (orig, group)) in &brushes {
+            let picked = || group.iter().filter_map(|i| moves.get(*i));
+            let new = match mode {
+                ExtrudeMode::Stamp => continue,
+                ExtrudeMode::Split => None,
+                _ if picked().all(|m| (if mode == ExtrudeMode::Slide { m.4.length() } else { m.5.abs() }) < 1e-9) => None,
+                ExtrudeMode::Slide => {
+                    let ids: Vec<FaceId> = picked().map(|m| m.2.id).collect();
+                    let shift = picked().next().map_or(DVec3::ZERO, |m| m.4);
+                    Some(orig.slide_faces(&ids, shift, lock).ok_or(EngineError::Refused("the face would lose its shape there"))?)
+                }
+                ExtrudeMode::AlongNormal if picked().any(|m| m.5 > 0.0) => {
+                    let to: Vec<(FaceId, &[DVec3])> = group.iter().filter_map(|i| Some((moves.get(*i)?.2.id, tops.get(*i)?.as_slice()))).collect();
+                    Some(orig.sweep_faces(&to, lock).ok_or(NO_VOLUME)?)
+                }
+                ExtrudeMode::Resize | ExtrudeMode::AlongNormal => {
+                    let by: Vec<(FaceId, f64)> = picked().map(|m| (m.2.id, m.5)).collect();
+                    Some(orig.extrude_faces(&by, lock).ok_or(NO_VOLUME)?)
+                }
+            };
+            e.set_kind(*id, NodeKind::Brush(new.unwrap_or_else(|| (*orig).clone())))?;
+        }
+        let slip =
+            if mode == ExtrudeMode::Stamp { texture_slip(&moves.iter().map(|m| m.2).collect::<Vec<_>>(), &polygons, &tops, &beside) } else { Vec::new() };
+        let mut out = Vec::new();
+        for (i, (id, orig, face, normal, _, distance)) in moves.iter().enumerate() {
+            let tex = TexDefaults { material: face.material.clone(), scale: face.u.scale };
+            let new = match mode {
+                ExtrudeMode::Stamp => {
+                    let (base, top) = polygons.get(i).zip(tops.get(i)).ok_or(NO_VOLUME)?;
+                    let mut face = (*face).clone();
+                    let by = slip.get(i).copied().flatten().unwrap_or_default();
+                    face.u.offset += by.x;
+                    face.v.offset += by.y;
+                    Some(orig.stamp_face(&face, &base.0, top).ok_or(EngineError::Refused("the stamp has no volume"))?)
+                }
+                ExtrudeMode::Split if *distance > 1e-9 => {
+                    let grown = orig.extrude_faces(&[(face.id, *distance)], lock).ok_or(NO_VOLUME)?;
+                    grown.split(face.points, &tex)?.0
+                }
+                ExtrudeMode::Split if *distance < -1e-9 => {
+                    let Some(whole) = e.node(*id).and_then(|n| n.kind.brush()).cloned() else { continue };
+                    let (front, back) = whole.split(face.points.map(|p| p + *normal * *distance), &tex)?;
+                    // A cut past the whole brush leaves it as it was.
+                    let Some(mut kept) = back else { continue };
+                    kept.adopt_face(face, *normal * *distance, lock);
+                    e.set_kind(*id, NodeKind::Brush(kept))?;
+                    front
+                }
+                _ => None,
+            };
+            let Some(new) = new else { continue };
+            let mut parent = if *distance > 0.0 { self.outgrowth_parent(*id) } else { self.map.get(*id).and_then(|n| n.parent).unwrap_or(self.active_parent) };
             if self.extrude_top_level
                 && let Some(above) = e.node(parent).filter(|p| matches!(p.kind, NodeKind::Entity(_))).and_then(|p| p.parent)
             {
                 parent = above;
             }
-            let tex = mapcraft_map::TexDefaults { material: face.material.clone(), scale: face.u.scale };
-            let new = match mode {
-                ExtrudeMode::Stamp if distance < 1e-9 => return Err(EngineError::Refused("stamps go outward")),
-                _ if still => {
-                    e.set_kind(*id, NodeKind::Brush(orig.clone()))?;
-                    None
+            let new = NodeKind::Brush(new.with_new_ids());
+            // A brush of the previous step takes the new shape and keeps its id, so a drag redraws no more than what it moves.
+            out.push(match spare.iter().position(|id| self.map.get(*id).is_some_and(|n| n.parent == Some(parent))) {
+                Some(i) => {
+                    let id = spare.remove(i);
+                    e.set_kind(id, new)?;
+                    id
                 }
-                ExtrudeMode::Resize => {
-                    e.set_kind(*id, NodeKind::Brush(orig.extrude_face(*face_id, distance, lock).ok_or(EngineError::Refused("that would leave no volume"))?))?;
-                    None
-                }
-                ExtrudeMode::AlongNormal => {
-                    e.set_kind(*id, NodeKind::Brush(orig.sweep_face(*face_id, distance, lock).ok_or(EngineError::Refused("that would leave no volume"))?))?;
-                    None
-                }
-                ExtrudeMode::Slide => {
-                    let slid = orig.slide_face(*face_id, shift, lock).ok_or(EngineError::Refused("the face would lose its shape there"))?;
-                    e.set_kind(*id, NodeKind::Brush(slid))?;
-                    None
-                }
-                ExtrudeMode::Split if distance > 0.0 => {
-                    e.set_kind(*id, NodeKind::Brush(orig.clone()))?;
-                    let grown = orig.extrude_face(*face_id, distance, lock).ok_or(EngineError::Refused("that would leave no volume"))?;
-                    grown.split(face.points, &tex)?.0
-                }
-                ExtrudeMode::Split => {
-                    let moved = face.points.map(|p| p + plane.normal * distance);
-                    let (front, back) = orig.split(moved, &tex)?;
-                    // A cut past the whole brush leaves it as it was.
-                    let Some(mut kept) = back else {
-                        e.set_kind(*id, NodeKind::Brush(orig.clone()))?;
-                        continue;
-                    };
-                    kept.adopt_face(face, plane.normal * distance, lock);
-                    e.set_kind(*id, NodeKind::Brush(kept))?;
-                    front
-                }
-                ExtrudeMode::Stamp => Some(orig.stamp_face(*face_id, distance).ok_or(EngineError::Refused("the stamp has no volume"))?),
-            };
-            if let Some(b) = new {
-                out.push(e.insert(parent, NodeKind::Brush(b.with_new_ids()))?);
-            }
+                None => e.insert(parent, new)?,
+            });
+        }
+        for id in spare {
+            e.remove(id)?;
         }
         let c = e.finish();
-        let label = match mode {
-            ExtrudeMode::Resize | ExtrudeMode::AlongNormal => "Extrude",
-            ExtrudeMode::Split => "Split",
-            ExtrudeMode::Stamp => "Stamp",
-            ExtrudeMode::Slide => "Slide",
-        };
         self.apply_coalesced(label, c, coalesce);
         Ok(out)
     }
@@ -794,11 +865,9 @@ impl Session {
     /// Where pasted `frags` go: `into` or the active parent once one is set, else beside the selection when its nodes share a parent that can hold them.
     fn paste_parent(&self, frags: &[mapcraft_format::Fragment], into: Option<NodeId>) -> NodeId {
         let holds = |id: &NodeId| {
-            self.map.get(*id).is_some_and(|p| {
-                let built =
-                    matches!(&p.kind, NodeKind::Group(g) if g.generator.is_some() || g.curve.is_some() || g.link.as_ref().is_some_and(|l| l.source.is_some()));
-                !built && frags.iter().filter(|f| !matches!(f.kind, NodeKind::World(_))).all(|f| p.kind.can_contain(&f.kind))
-            })
+            self.map
+                .get(*id)
+                .is_some_and(|p| !rebuilds(&p.kind) && frags.iter().filter(|f| !matches!(f.kind, NodeKind::World(_))).all(|f| p.kind.can_contain(&f.kind)))
         };
         if let Some(id) = into.or((self.active_parent != ROOT).then_some(self.active_parent)) {
             return std::iter::once(id).chain(self.map.ancestors(id)).find(holds).unwrap_or(ROOT);
@@ -1820,6 +1889,184 @@ mod tests {
         s.extrude(&faces, Push::Offset(DVec3::X * 16.0), ExtrudeMode::Resize, &[], None).unwrap();
         assert_eq!(brush(&s, left).bounds().unwrap().max.x, 80.0);
         assert_eq!(brush(&s, right).bounds().unwrap().min.x, 80.0, "the seam slides");
+    }
+
+    /// The volume brushes `ids` fill twice.
+    fn overlap(s: &Session, ids: &[NodeId]) -> f64 {
+        let brushes: Vec<Brush> = ids.iter().map(|id| brush(s, *id)).collect();
+        let pairs = brushes.iter().enumerate().flat_map(|(i, a)| brushes[i + 1..].iter().map(move |b| (a, b)));
+        pairs.filter_map(|(a, b)| a.intersect(b)?.solid().ok()).map(|s| s.volume()).sum()
+    }
+
+    fn filled(s: &Session, ids: &[NodeId]) -> f64 {
+        ids.iter().map(|id| brush(s, *id).solid().unwrap().volume()).sum()
+    }
+
+    /// The faces of `ids` whose normal passes `keep` given the way out from the Z axis, as a drag takes them.
+    fn faces_of(s: &Session, ids: &[NodeId], keep: impl Fn(DVec3, DVec3) -> bool) -> Vec<(NodeId, Brush, FaceId)> {
+        let faces = ids.iter().flat_map(|id| {
+            let b = brush(s, *id);
+            let out = b.bounds().unwrap().center().with_z(0.0).normalize();
+            let keep = &keep;
+            b.faces.iter().filter(|f| keep(f.plane().unwrap().normal, out)).map(|f| (*id, b.clone(), f.id)).collect::<Vec<_>>()
+        });
+        faces.collect()
+    }
+
+    /// Both sides of a ring of sixteen blocks move out as rings of their own, exactly as large as rings with mitered corners are.
+    #[test]
+    fn a_bent_row_moves_out_with_mitered_joints() {
+        let mut s = session();
+        let shape = Shape::Arch { sides: 16, arc: 360.0, start: 0.0, thickness: 32.0 };
+        let ids = s.create_shape(shape, Aabb::new(DVec3::new(-512.0, -512.0, 0.0), DVec3::new(512.0, 512.0, 64.0))).unwrap();
+        let half = std::f64::consts::PI / 16.0;
+        let ring = |a: f64, b: f64| 16.0 * half.tan() * (b * b - a * a) * 64.0;
+        let (outer, inner) = (512.0 * half.cos(), 480.0 * half.cos());
+        for (side, d, want) in [(1.0, 128.0, ring(outer, outer + 128.0)), (-1.0, 128.0, ring(inner - 128.0, inner))] {
+            let faces = faces_of(&s, &ids, |n, out| n.dot(out) * side > 0.9);
+            for mode in [ExtrudeMode::Stamp, ExtrudeMode::Split, ExtrudeMode::Resize, ExtrudeMode::AlongNormal] {
+                let before = filled(&s, &ids);
+                let made = s.extrude(&faces, Push::Distance(d), mode, &[], None).unwrap();
+                let all: Vec<NodeId> = ids.iter().chain(&made).copied().collect();
+                assert_eq!(made.len(), if matches!(mode, ExtrudeMode::Stamp | ExtrudeMode::Split) { 16 } else { 0 });
+                assert!((filled(&s, &all) - before - want).abs() < want * 1e-6, "{mode:?} on side {side} fills the ring");
+                assert!(overlap(&s, &all) < want * 1e-6, "{mode:?} on side {side} fills nothing twice");
+                s.undo();
+            }
+        }
+        let inside = faces_of(&s, &ids, |n, out| n.dot(out) < -0.9);
+        for d in [inner + 1.0, 4000.0] {
+            let refused = s.extrude(&inside, Push::Distance(d), ExtrudeMode::Stamp, &[], None).unwrap_err();
+            assert_eq!(refused.to_string(), "the inside of the bend closes up 470 units out; stop before that");
+        }
+        assert_eq!(s.extrude(&inside, Push::Distance(469.0), ExtrudeMode::Stamp, &[], None).unwrap().len(), 16);
+    }
+
+    #[test]
+    fn a_stamped_row_keeps_its_texture_running() {
+        let mut s = session();
+        let tex = s.tex.clone();
+        let mut arch = Brush::arch(Aabb::new(DVec3::new(-512.0, -512.0, 0.0), DVec3::new(512.0, 512.0, 64.0)), 8, 180.0, 0.0, 32.0, &tex).unwrap();
+        mapcraft_map::wrap_runs(&mut arch);
+        // Out of order, so that no piece follows the one it touches.
+        let mut e = s.map.edit();
+        let ids: Vec<NodeId> = [0, 2, 4, 6, 1, 3, 5, 7].map(|i| e.insert(ROOT, NodeKind::Brush(arch[i].clone())).unwrap()).to_vec();
+        let c = e.finish();
+        s.apply("Arch", c);
+        for side in [1.0, -1.0] {
+            let faces = faces_of(&s, &ids, |n, out| n.dot(out) * side > 0.9);
+            let made = s.extrude(&faces, Push::Distance(100.0), ExtrudeMode::Stamp, &[], None).unwrap();
+            let tops: Vec<(Face, Vec<DVec3>)> = made
+                .iter()
+                .zip(&faces)
+                .map(|(id, (_, from, f))| {
+                    let (b, n) = (brush(&s, *id), from.faces.iter().find(|x| x.id == *f).unwrap().plane().unwrap().normal);
+                    let i = b.faces.iter().position(|x| x.plane().unwrap().normal.dot(n) > 0.999).unwrap();
+                    (b.faces[i].clone(), b.solid().unwrap().faces[i].clone().unwrap().0)
+                })
+                .collect();
+            let mut joints = 0;
+            for (i, (f, w)) in tops.iter().enumerate() {
+                for (g, v) in &tops[i + 1..] {
+                    for p in w.iter().filter(|p| v.iter().any(|q| q.distance(**p) < 1e-6)) {
+                        assert!(f.texel(*p).distance(g.texel(*p)) < 1e-6, "{} beside {}", f.texel(*p), g.texel(*p));
+                        joints += 1;
+                    }
+                }
+            }
+            assert_eq!(joints, 14, "seven joints with two corners each");
+        }
+    }
+
+    #[test]
+    fn a_twisted_row_moves_out_without_cracks() {
+        let mut s = session();
+        let tex = s.tex.clone();
+        // Pieces of a band 256 wide that climbs around a bend and banks as it goes, meeting on shared ends.
+        let end = |i: usize| {
+            let (turn, bank) = ((i as f64 * 6.0).to_radians(), (i as f64 * 5.0).to_radians());
+            let out = DVec3::new(turn.cos(), turn.sin(), 0.0);
+            let (across, up) = (out * bank.cos() + DVec3::Z * bank.sin(), DVec3::Z * bank.cos() - out * bank.sin());
+            [(-128.0, 0.0), (128.0, 0.0), (128.0, -64.0), (-128.0, -64.0)].map(|(x, z)| out * 1500.0 + DVec3::Z * i as f64 * 16.0 + across * x + up * z)
+        };
+        let mut e = s.map.edit();
+        let ids: Vec<NodeId> =
+            (0..8).map(|i| e.insert(ROOT, NodeKind::Brush(Brush::from_vertices(&[end(i), end(i + 1)].concat(), &[], &tex).unwrap())).unwrap()).collect();
+        let c = e.finish();
+        s.apply("Band", c);
+        let top = |s: &Session, id: NodeId, i: usize| {
+            let p = (end(i)[0] + end(i)[1] + end(i + 1)[0] + end(i + 1)[1]) / 4.0;
+            brush(s, id)
+                .faces
+                .iter()
+                .filter(|f| f.plane().unwrap().normal.z > 0.5)
+                .min_by(|a, b| a.plane().unwrap().distance(p).abs().total_cmp(&b.plane().unwrap().distance(p).abs()))
+                .unwrap()
+                .id
+        };
+        s.face_selection = BTreeSet::from([(ids[0], top(&s, ids[0], 0))]);
+        assert_eq!(s.select_faces_to((ids[7], top(&s, ids[7], 7))), 8);
+        assert_eq!(s.face_selection.len(), 16, "each twisted side is two triangles");
+        let faces: Vec<_> = s.face_selection.iter().map(|(id, f)| (*id, brush(&s, *id), *f)).collect();
+        let made = s.extrude(&faces, Push::Distance(64.0), ExtrudeMode::Stamp, &[], None).unwrap();
+        let (volume, twice) = (filled(&s, &made), overlap(&s, &made));
+        println!("twisted row: {volume:.0} filled, {twice:.3} twice");
+        assert!(twice < volume * 1e-3);
+        for pair in made.chunks(2).collect::<Vec<_>>().windows(2) {
+            let corners = |ids: &[NodeId]| ids.iter().flat_map(|id| brush(&s, *id).vertices().unwrap()).collect::<Vec<_>>();
+            let (a, b) = (corners(pair[0]), corners(pair[1]));
+            let mut shared: Vec<DVec3> = Vec::new();
+            for p in a.iter().filter(|p| b.iter().any(|q| q.distance(**p) < 1e-3)) {
+                if shared.iter().all(|q| q.distance(*p) > 1e-3) {
+                    shared.push(*p);
+                }
+            }
+            assert_eq!(shared.len(), 4, "neighbors meet on a whole side, so nothing gapes");
+        }
+    }
+
+    #[test]
+    fn faces_of_one_brush_move_together_and_new_brushes_leave_a_generator() {
+        let mut s = session();
+        let a = s.create_brush(Aabb::new(DVec3::ZERO, DVec3::splat(64.0))).unwrap();
+        let faces = vec![face_toward(&s, a, DVec3::Z), face_toward(&s, a, DVec3::X)];
+        for (mode, d, volume) in [
+            (ExtrudeMode::Resize, 16.0, 80.0 * 80.0 * 64.0),
+            (ExtrudeMode::AlongNormal, 16.0, 80.0 * 80.0 * 64.0),
+            (ExtrudeMode::Resize, -16.0, 48.0 * 48.0 * 64.0),
+            (ExtrudeMode::AlongNormal, -16.0, 48.0 * 48.0 * 64.0),
+        ] {
+            s.extrude(&faces, Push::Distance(d), mode, &[], None).unwrap();
+            assert!((filled(&s, &[a]) - volume).abs() < 1e-6, "{mode:?} by {d}: {}", filled(&s, &[a]));
+            s.undo();
+        }
+        for (mode, d) in [(ExtrudeMode::Split, 16.0), (ExtrudeMode::Split, -16.0), (ExtrudeMode::Stamp, 16.0)] {
+            let made = s.extrude(&faces, Push::Distance(d), mode, &[], None).unwrap();
+            let all = [vec![a], made].concat();
+            assert_eq!((all.len(), overlap(&s, &all)), (3, 0.0), "{mode:?} by {d}");
+            assert!((filled(&s, &all) - (64.0 + f64::max(d, 0.0)).powi(2) * 64.0).abs() < 1e-6);
+            s.undo();
+        }
+
+        let generator = mapcraft_map::Generator {
+            plugin: "surfsup".into(),
+            command: "surf_ramp".into(),
+            params: serde_json::json!({}),
+            origin: DVec3::ZERO,
+            angles: DVec3::ZERO,
+            stretch: None,
+        };
+        let block = |x: f64| {
+            mapcraft_format::Fragment::new(
+                NodeKind::Brush(Brush::cuboid(Aabb::new(DVec3::X * x, DVec3::new(x + 64.0, 64.0, 64.0)), &TexDefaults::default())),
+                Vec::new(),
+            )
+        };
+        let ramp = s.create_generator("Surf Ramp", generator.clone(), vec![block(0.0), block(64.0)]).unwrap();
+        let faces: Vec<_> = s.selected_brushes().into_iter().map(|id| face_toward(&s, id, DVec3::Z)).collect();
+        let made = s.extrude(&faces, Push::Distance(16.0), ExtrudeMode::Stamp, &[], None).unwrap();
+        s.regenerate(ramp, generator, vec![block(0.0), block(64.0), block(128.0)], None).unwrap();
+        assert!(made.iter().all(|id| s.map.get(*id).is_some_and(|n| n.parent == Some(ROOT))), "a cover outlives an edit of its ramp");
     }
 
     #[test]
