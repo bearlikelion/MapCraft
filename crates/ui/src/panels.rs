@@ -412,19 +412,19 @@ impl MapCraftApp {
             ui.label("Origin").on_hover_text("Offset from where the model puts it, in the prop's axes");
             ui.horizontal(|ui| {
                 for v in [&mut edit.origin.x, &mut edit.origin.y, &mut edit.origin.z] {
-                    ui.add(egui::DragValue::new(v).speed(1.0).max_decimals(3));
+                    crate::inspect::number(ui, egui::DragValue::new(v).speed(1.0).max_decimals(3));
                 }
             });
             ui.end_row();
             ui.label("Angles").on_hover_text("Pitch, yaw and roll about its own origin");
             ui.horizontal(|ui| {
                 for v in &mut edit.angles {
-                    ui.add(egui::DragValue::new(v).speed(1.0).max_decimals(3).suffix("°"));
+                    crate::inspect::number(ui, egui::DragValue::new(v).speed(1.0).max_decimals(3).suffix("°"));
                 }
             });
             ui.end_row();
             ui.label("Scale");
-            ui.add(egui::DragValue::new(&mut edit.scale).speed(0.01).range(0.001..=1000.0).max_decimals(4));
+            crate::inspect::number(ui, egui::DragValue::new(&mut edit.scale).speed(0.01).range(0.001..=1000.0).max_decimals(4));
             ui.end_row();
             ui.label("Visible").on_hover_text("A hidden mesh, and every mesh under it, is neither drawn nor collided with");
             let mut visible = !edit.hidden;

@@ -123,6 +123,7 @@ For a curtain, a bush or a hologram:
 ### The inspector
 
 - Drag a number to change it, or click it to type.
+  Math works in every number field: `128*3+16` becomes 400, with `+`, `-`, `*`, `/` and parentheses.
 - The pencil, **Only Changed**, hides every setting you did not touch.
 - **Fold All** (the double arrow) folds every section.
   Click a section's bar to fold just that one; MapCraft remembers it.

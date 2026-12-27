@@ -856,17 +856,72 @@ pub(crate) fn note(ui: &mut Ui, kind: Note, text: &str) {
     ui.painter().rect_filled(bar, egui::CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 }, color);
 }
 
-fn parse_finite(text: &str) -> Option<f64> {
-    let text: String = text.chars().filter(|c| !c.is_whitespace()).map(|c| if c == '\u{2212}' { '-' } else { c }).collect();
-    text.parse::<f64>().ok().filter(|v| v.is_finite())
+/// What the text of a number field comes to, with + - * / and parentheses worked out; `None` unless it is a finite number.
+fn parse_math(text: &str) -> Option<f64> {
+    fn eat(s: &mut &str, c: char) -> bool {
+        s.strip_prefix(c).map(|rest| *s = rest).is_some()
+    }
+    fn sum(s: &mut &str) -> Option<f64> {
+        let mut v = product(s)?;
+        loop {
+            if eat(s, '+') {
+                v += product(s)?;
+            } else if eat(s, '-') {
+                v -= product(s)?;
+            } else {
+                return Some(v);
+            }
+        }
+    }
+    fn product(s: &mut &str) -> Option<f64> {
+        let mut v = value(s)?;
+        loop {
+            if eat(s, '*') {
+                v *= value(s)?;
+            } else if eat(s, '/') {
+                v /= value(s)?;
+            } else {
+                return Some(v);
+            }
+        }
+    }
+    fn value(s: &mut &str) -> Option<f64> {
+        if eat(s, '-') {
+            return value(s).map(|v| -v);
+        }
+        if eat(s, '+') {
+            return value(s);
+        }
+        if eat(s, '(') {
+            return sum(s).filter(|_| eat(s, ')'));
+        }
+        let (number, rest) = s.split_at(s.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(s.len()));
+        *s = rest;
+        number.parse().ok()
+    }
+    let clean = |c| match c {
+        '\u{2212}' => '-',
+        '\u{d7}' => '*',
+        '\u{f7}' => '/',
+        c => c,
+    };
+    let text: String = text.chars().filter(|c| !c.is_whitespace()).map(clean).collect();
+    // Pasted text could nest deeper than the stack goes.
+    if text.len() > 256 {
+        return None;
+    }
+    let mut rest = text.as_str();
+    let v = sum(&mut rest).filter(|v| rest.is_empty() && v.is_finite())?;
+    // 0.29*100 comes a hair short of 29, which a whole number field would cut to 28.
+    Some(if (v - v.round()).abs() < v.abs() * 1e-12 { v.round() } else { v })
 }
 
-/// Every inspector DragValue: keeps stored values outside the range, refuses non-finite text, and applies typing on Enter or focus loss.
+/// Every inspector DragValue: keeps stored values outside the range, and applies typing on Enter or focus loss.
 fn drag<N: Numeric>(v: &mut N, range: RangeInclusive<N>, speed: f64) -> egui::DragValue<'_> {
-    egui::DragValue::new(v).range(range).speed(speed).clamp_existing_to_range(false).custom_parser(parse_finite).update_while_editing(false)
+    egui::DragValue::new(v).range(range).speed(speed).clamp_existing_to_range(false).update_while_editing(false)
 }
 
-/// Adds a number field that drops typed or pasted letters while it is being typed into.
+/// Adds a number field that works out math, and drops typed or pasted letters while it is being typed into.
 pub(crate) fn number(ui: &mut Ui, d: egui::DragValue<'_>) -> Response {
     // A DragValue takes the next auto id, so this is the id its text box focuses.
     let id = ui.next_auto_id();
@@ -874,14 +929,14 @@ pub(crate) fn number(ui: &mut Ui, d: egui::DragValue<'_>) -> Response {
         ui.input_mut(|i| {
             i.events.retain_mut(|e| match e {
                 egui::Event::Text(t) | egui::Event::Paste(t) => {
-                    t.retain(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | '\u{2212}'));
+                    t.retain(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | '*' | '/' | '(' | ')' | '\u{2212}' | '\u{d7}' | '\u{f7}'));
                     !t.is_empty()
                 }
                 _ => true,
             })
         });
     }
-    ui.add(d)
+    ui.add(d.custom_parser(parse_math))
 }
 
 fn unchange(r: &mut Response) {
@@ -1692,6 +1747,31 @@ mod tests {
         frame(vec![egui::Event::Text("4x2".into()), egui::Event::Paste("e1".into())], &mut v);
         frame(vec![], &mut v);
         assert_eq!(v, 421.0);
+        frame(vec![egui::Event::Text("*2-(4+2)".into())], &mut v);
+        frame(vec![], &mut v);
+        assert_eq!(v, 836.0, "math is worked out from what the field holds");
+    }
+
+    #[test]
+    fn number_fields_do_math() {
+        for (text, want) in [
+            ("128", 128.0),
+            (" -1.5 ", -1.5),
+            ("\u{2212}8", -8.0),
+            ("2+3*4", 14.0),
+            ("(2+3)*4", 20.0),
+            ("64/4/2", 8.0),
+            ("10-4-3", 3.0),
+            ("2*-3", -6.0),
+            ("-(2+1)", -3.0),
+            ("0.29*100", 29.0),
+            ("0.0000000001", 1e-10),
+        ] {
+            assert_eq!(parse_math(text), Some(want), "{text}");
+        }
+        for text in ["", "mixed", "2+", "(2", "2)", "2(3)", "1/0", "0/0", "1.2.3", "nan", &"(".repeat(100_000)] {
+            assert_eq!(parse_math(text), None, "{}", &text[..text.len().min(20)]);
+        }
     }
 
     #[test]

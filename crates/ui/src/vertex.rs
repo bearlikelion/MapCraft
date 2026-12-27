@@ -564,8 +564,11 @@ impl MapCraftApp {
         if ui.button("By Distance").on_hover_text(&tips[5]).clicked() {
             self.run_action("vertex.merge_by_distance");
         }
-        ui.add(egui::DragValue::new(&mut self.vertex.merge_distance).range(0.001..=mapcraft_engine::MAX_MERGE_DISTANCE).speed(0.05).max_decimals(3))
-            .on_hover_text("Merge by Distance welds corners closer than this many units");
+        crate::inspect::number(
+            ui,
+            egui::DragValue::new(&mut self.vertex.merge_distance).range(0.001..=mapcraft_engine::MAX_MERGE_DISTANCE).speed(0.05).max_decimals(3),
+        )
+        .on_hover_text("Merge by Distance welds corners closer than this many units");
         if ui.button("Bevel").on_hover_text(&tips[4]).clicked() {
             self.run_action("vertex.bevel");
         }

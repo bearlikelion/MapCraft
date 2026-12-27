@@ -172,7 +172,7 @@ impl Canvas {
                         .max_rect(Rect::from_min_size(p + Vec2::new(12.0, 38.0), Vec2::new(WIDTH - 24.0, 65.0))),
                     |ui| match node {
                         Node::Scalar { value } => {
-                            ui.add(egui::DragValue::new(value).speed(0.01));
+                            crate::inspect::number(ui, egui::DragValue::new(value).speed(0.01));
                         }
                         Node::Color { value } => {
                             ui.color_edit_button_rgb(value);

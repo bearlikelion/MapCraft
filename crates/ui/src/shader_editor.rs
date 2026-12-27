@@ -578,7 +578,7 @@ impl ShaderEditor {
         ui.horizontal_wrapped(|ui| {
             ui.label("Emission RGB");
             for value in &mut self.material.emission {
-                ui.add(egui::DragValue::new(value).range(0.0..=64.0).speed(0.01));
+                crate::inspect::number(ui, egui::DragValue::new(value).range(0.0..=64.0).speed(0.01));
             }
         });
         egui::Grid::new("material-strengths").num_columns(2).show(ui, |ui| strength_rows(ui, &mut self.material));

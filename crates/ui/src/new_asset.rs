@@ -322,7 +322,7 @@ impl MapCraftApp {
                 ui.label("Emission RGB");
                 ui.horizontal(|ui| {
                     for value in &mut new.material.emission {
-                        ui.add(egui::DragValue::new(value).range(0.0..=64.0).speed(0.01));
+                        crate::inspect::number(ui, egui::DragValue::new(value).range(0.0..=64.0).speed(0.01));
                     }
                 });
                 ui.end_row();
