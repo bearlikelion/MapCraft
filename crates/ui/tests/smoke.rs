@@ -2264,6 +2264,37 @@ fn alt_right_drag_orbits_the_point_under_the_pointer() {
 }
 
 #[test]
+fn middle_drag_turns_a_view_that_looks_down_an_axis_and_pans_any_other() {
+    use mapcraft_geom::DVec3;
+    let (mut h, _settings) = editor();
+    let drag = |h: &mut Harness<MapCraftApp>| {
+        let at = h.state().screen_for_test(0, DVec3::ZERO);
+        h.hover_at(at);
+        h.run_steps(1);
+        h.event(Event::PointerButton { pos: at, button: PointerButton::Middle, pressed: true, modifiers: Modifiers::NONE });
+        for k in 1..=8 {
+            h.hover_at(at + egui::vec2(k as f32 * 10.0, k as f32 * -5.0));
+            h.run_steps(1);
+        }
+        h.event(Event::PointerButton { pos: at + egui::vec2(80.0, -40.0), button: PointerButton::Middle, pressed: false, modifiers: Modifiers::NONE });
+        h.run_steps(1);
+    };
+    for eye in [DVec3::new(512.0, 0.0, 0.0), DVec3::new(0.0, -512.0, 0.0), DVec3::new(0.0, -0.8, 512.0)] {
+        h.state_mut().look_for_test(0, eye, DVec3::ZERO);
+        h.run_steps(1);
+        let (_, yaw, pitch) = h.state().camera_for_test(0);
+        drag(&mut h);
+        let (_, turned, tilted) = h.state().camera_for_test(0);
+        assert!((turned - yaw).abs() > 5.0 && (tilted - pitch).abs() > 1.0, "from {eye} the whole drag turns the view");
+        let before = h.state().camera_for_test(0);
+        drag(&mut h);
+        let after = h.state().camera_for_test(0);
+        assert_eq!((before.1, before.2), (after.1, after.2), "the next drag pans again");
+        assert!(before.0.distance(after.0) > 32.0);
+    }
+}
+
+#[test]
 fn f3_searches_and_runs_commands() {
     use mapcraft_geom::{Aabb, DVec3};
     let (mut h, _settings) = editor();

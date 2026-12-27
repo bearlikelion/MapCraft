@@ -127,6 +127,7 @@ Z points up.
 
 The small arrows in the corner of the 3D view show X (red), Y (green) and Z (blue).
 Click one to look along it, and click it again to look from the other end.
+Drag with the middle mouse button to turn away from it again.
 
 ### One or two views
 

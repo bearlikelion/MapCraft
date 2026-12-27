@@ -2153,13 +2153,15 @@ impl MapCraftApp {
         }
     }
 
-    /// Hold the right mouse button to look around (WASD moves, Q/E go down/up, Shift is faster), or Alt and it to orbit.
+    /// Hold the right mouse button to look around (WASD moves, Q/E go down/up, Shift is faster), or Alt and it to orbit. The middle button pans, or orbits a view that looks straight down an axis.
     fn fly(&mut self, ui: &egui::Ui, index: usize, response: &egui::Response) {
         let speed = self.prefs.get().view.fly_speed;
-        if response.drag_started_by(egui::PointerButton::Secondary) && ui.input(|i| i.modifiers.alt) {
+        let turn_away = response.drag_started_by(egui::PointerButton::Middle) && self.panes.get(index).is_some_and(|p| along_axis(&p.camera));
+        if turn_away || response.drag_started_by(egui::PointerButton::Secondary) && ui.input(|i| i.modifiers.alt) {
             self.orbit = self.orbit_pivot(ui, index, response).map(|p| (index, p));
         }
-        if !response.dragged_by(egui::PointerButton::Secondary) && self.orbit.is_some_and(|(v, _)| v == index) {
+        let turning = [egui::PointerButton::Secondary, egui::PointerButton::Middle].iter().any(|b| response.dragged_by(*b));
+        if !turning && self.orbit.is_some_and(|(v, _)| v == index) {
             self.orbit = None;
         }
         let pivot = self.orbit.filter(|(v, _)| *v == index).map(|(_, p)| p);
@@ -2275,6 +2277,11 @@ impl MapCraftApp {
 fn nearest_axis(v: DVec3) -> DVec3 {
     let flat = DVec3::new(v.x, v.y, 0.0);
     if flat.x.abs() >= flat.y.abs() { DVec3::X * flat.x.signum() } else { DVec3::Y * flat.y.signum() }
+}
+
+/// Whether a 3D view looks straight down a world axis, as a click on the axes in its corner leaves it; that stops 0.1 degrees short of vertical.
+fn along_axis(cam: &mapcraft_render::Camera) -> bool {
+    cam.forward().abs().max_element() > 0.999_995
 }
 
 /// The axes nearest the 3D view's right and up: up raises under a level camera and runs along the ground under a steep one, swapped by `other`.
