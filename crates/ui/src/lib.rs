@@ -27,6 +27,7 @@ mod new_asset;
 mod panels;
 mod plugins;
 mod prefs;
+mod presence;
 mod project;
 mod ruler;
 mod sdk_manager;

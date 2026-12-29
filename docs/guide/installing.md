@@ -86,6 +86,9 @@ An SDK without a sample map runs a check instead and lists what it found.
 
 - **Making maps for your own Godot game?**
   Your game needs the MapCraft addon; see [Play and share your map](godot.md#for-your-own-godot-game).
+- **Rather not show your map on Discord?**
+  While Discord runs, your friends see that you are in MapCraft and the name of the open map.
+  Under **Discord** in **Edit > Preferences**, hide the name or turn it all off.
 - **Want to build MapCraft yourself?**
   See [Building from source](../building.md).
 - **Keep SDKs in a folder of your own?**

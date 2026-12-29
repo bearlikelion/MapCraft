@@ -331,6 +331,7 @@ pub struct MapCraftApp {
     pub(crate) quit_confirmed: bool,
     /// Calls from agents through `mapcraft-cli mcp`.
     pub(crate) control: Option<crate::control::Channel>,
+    pub(crate) presence: Option<crate::presence::Presence>,
     pub(crate) pointfile: Option<Pointfile>,
     /// The view being orbited with Alt+right drag, and the point it turns about.
     pub(crate) orbit: Option<(usize, DVec3)>,
@@ -540,6 +541,7 @@ impl MapCraftApp {
             frame: 0,
             quit_confirmed: false,
             control: None,
+            presence: None,
             pointfile: None,
             orbit: None,
             looking: false,
@@ -553,6 +555,7 @@ impl MapCraftApp {
         app.sdk_manager.first_run = !app.sdks.iter().any(|i| i.sdk.is_ok());
         if options.settings_dir.is_none() && app.screenshot.is_none() {
             crate::updates::clean();
+            app.presence = Some(crate::presence::Presence::start());
             if app.prefs.get().check_updates {
                 app.check_updates(false);
             }
@@ -2701,9 +2704,12 @@ impl MapCraftApp {
         ctx.request_repaint();
     }
 
+    pub(crate) fn map_name(&self) -> String {
+        self.session.path.as_ref().and_then(|p| p.file_name()).map_or("Untitled".to_string(), |n| n.to_string_lossy().into_owned())
+    }
+
     fn title(&self) -> String {
-        let name = self.session.path.as_ref().and_then(|p| p.file_name()).map_or("Untitled".to_string(), |n| n.to_string_lossy().into_owned());
-        format!("{}{name} - {}", if self.session.is_dirty() { "*" } else { "" }, crate::BRAND)
+        format!("{}{} - {}", if self.session.is_dirty() { "*" } else { "" }, self.map_name(), crate::BRAND)
     }
 }
 
@@ -2827,6 +2833,7 @@ impl eframe::App for MapCraftApp {
         self.poll_models(ctx);
         self.check_missing_assets();
         self.poll_control();
+        self.update_presence();
         if let Some(ask) = self.clip_ask.take() {
             ctx.send_viewport_cmd(ask);
         }

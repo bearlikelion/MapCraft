@@ -971,6 +971,9 @@ impl MapCraftApp {
                 }
             });
             ui.checkbox(&mut prefs.check_updates, "Check for MapCraft and SDK updates at launch");
+            title(ui, "globe", "Discord");
+            ui.checkbox(&mut prefs.discord, "Show MapCraft as the game you are playing");
+            ui.add_enabled(prefs.discord, egui::Checkbox::new(&mut prefs.discord_map_name, "Show the name of the open map"));
             title(ui, "keyboard", "Shortcuts");
             grid("prefs-shortcuts").show(ui, |ui| {
                 ui.label("Preset");
