@@ -163,7 +163,7 @@ Custom descriptors appear in the Materials tab and the views, and saving one rel
 
 A pack with a `map.mcmap` entry is a whole level in one file.
 MapCraft leaves out the map's line breaks and indentation, and refuses a map that is not JSON with `"format": "mapcraft.map"`.
-The entry has the same 128 MiB limit as any other.
+The entry has the same 128 MiB limit as any other, counted after that spacing is gone.
 
 The Godot addon builds it when it is given the pack itself: `load("<name>.mcpck")`, or a `MapCraftMap` node whose `map_file` is the pack.
 

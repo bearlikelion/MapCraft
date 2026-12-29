@@ -336,7 +336,7 @@ fn pack_or_copy(map: &Path, to: &Path, mut entries: Vec<(String, Vec<u8>)>) -> R
         }
         (plain, packed)
     } else {
-        entries.push((pack::MAP_ENTRY.into(), without_spacing(read_limited(map, pack::MAX_ENTRY_SIZE)?)));
+        entries.push((pack::MAP_ENTRY.into(), without_spacing(read_limited(map, pack::MAX_PACK_SIZE)?)));
         pack::save(&packed, &entries).map_err(|e| format!("{}: {e}", packed.display()))?;
         (packed, plain)
     };
@@ -500,6 +500,20 @@ mod tests {
         let packed = without_spacing(text.as_bytes().to_vec());
         assert_eq!(String::from_utf8(packed.clone()).unwrap(), "{\"a b\":[1.50,\"x \\\" y\\\\\",true],\"c\":\" \"}");
         assert_eq!(serde_json::from_slice::<Value>(&packed).unwrap(), serde_json::from_str::<Value>(text).unwrap());
+    }
+
+    #[test]
+    fn a_map_too_big_only_for_its_spacing_still_packs() {
+        let dir = tempfile::tempdir().unwrap();
+        let map = dir.path().join("big.mcmap");
+        let text = br#"{"format":"mapcraft.map"}"#;
+        let mut spaced = vec![b' '; usize::try_from(pack::MAX_ENTRY_SIZE).unwrap()];
+        spaced.extend_from_slice(text);
+        std::fs::write(&map, spaced).unwrap();
+        let mut picture = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(1, 1).write_to(&mut picture, image::ImageFormat::Png).unwrap();
+        let written = pack_or_copy(&map, &map, vec![("materials/a.png".into(), picture.into_inner())]).unwrap();
+        assert!(pack::load(&written).unwrap().contains(&(pack::MAP_ENTRY.to_string(), text.to_vec())));
     }
 
     #[test]
