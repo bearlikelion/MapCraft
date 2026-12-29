@@ -72,6 +72,20 @@ If you see it, you are ready for the [Tutorial](../tutorial/README.md).
 
 An SDK without a sample map runs a check instead and lists what it found.
 
+## Choose what Discord shows
+
+While Discord runs on your computer, your friends see that you are in MapCraft, and the name of the map you have open.
+To show less:
+
+1. Open **Edit > Preferences** (`Ctrl+Comma`).
+2. Under **Discord**, turn off **Show the name of the open map**.
+   Your friends then see "Editing a map".
+3. To show nothing at all, turn off **Show MapCraft as the game you are playing**.
+
+![The Preferences key (1), and under Discord the box for the map's name (2) and the one for the game (3)](img/discord.webp)
+
+Only the file's name is shown, never its folder, and a change shows right away.
+
 ## If something goes wrong
 
 - **It does not start.**
@@ -86,9 +100,6 @@ An SDK without a sample map runs a check instead and lists what it found.
 
 - **Making maps for your own Godot game?**
   Your game needs the MapCraft addon; see [Play and share your map](godot.md#for-your-own-godot-game).
-- **Rather not show your map on Discord?**
-  While Discord runs, your friends see that you are in MapCraft and the name of the open map.
-  Under **Discord** in **Edit > Preferences**, hide the name or turn it all off.
 - **Want to build MapCraft yourself?**
   See [Building from source](../building.md).
 - **Keep SDKs in a folder of your own?**
