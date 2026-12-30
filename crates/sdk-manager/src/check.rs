@@ -48,13 +48,14 @@ pub fn samples(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Whether `program` can be started; like `Command`, finds `qbsp.exe` for `qbsp` on Windows.
 fn on_path(program: &str) -> bool {
+    let names = [program.to_string(), format!("{program}{}", std::env::consts::EXE_SUFFIX)];
     let p = Path::new(program);
     if p.is_absolute() || p.components().count() > 1 {
-        return p.is_file();
+        return names.iter().any(|n| Path::new(n).is_file());
     }
-    let exe = format!("{program}.exe");
-    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|d| d.join(program).is_file() || (cfg!(windows) && d.join(&exe).is_file())))
+    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|d| names.iter().any(|n| d.join(n).is_file())))
 }
 
 /// Checks the SDK in `dir` with the user's path settings: manifest, FGDs, plugins (loaded with
@@ -293,6 +294,14 @@ steps = [{ run = "no-such-launcher-anywhere" }]
         let items = check(p, &BTreeMap::new(), None);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].level, Level::Fail);
+    }
+
+    #[test]
+    fn finds_a_program_by_path_without_its_exe_suffix() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(format!("qbsp-2.0{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
+        assert!(on_path(&format!("{}/qbsp-2.0", dir.path().display())));
+        assert!(!on_path(&format!("{}/vis", dir.path().display())));
     }
 
     #[test]
